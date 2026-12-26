@@ -164,7 +164,7 @@ try:
     click(x + 70, y + 150, 2); shot("03-table")
     click(x + 70, y + 175, 2); click(x + 420, y + 260, button="right"); shot("03b-cell-menu"); press("escape"); time.sleep(.5)
     click(x + 420, y + 98, button="right"); shot("03c-header-menu"); press("escape"); time.sleep(.5)
-    click(x + 114, y + 68); shot("03d-sql-folder"); click(x + 80, y + 136); key(CMD, "enter"); shot("03e-sql-file")
+    click(x + 114, y + 68); shot("03d-sql-folder"); click(x + 80, y + 136); click(x + 80, y + 155); key(CMD, "enter"); shot("03e-sql-file")
     write(" "); key(CMD, "s"); say("the file now:", (work / "sql" / "by-city.sql").read_bytes()); click(x + 42, y + 68)
     key(CMD, "e")
     write("select status, count(*) as orders, sum(total) as money from orders group by status")
