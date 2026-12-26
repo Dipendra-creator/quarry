@@ -257,17 +257,92 @@ pub struct Statement {
     pub text: String,
 }
 
-/// Splits a script on top-level `;`, skipping quotes, comments and
-/// PostgreSQL dollar-quoted bodies. Empty statements are dropped.
-pub fn split_statements(script: &str) -> Vec<Statement> {
+/// What an engine reads as quotes and comments. A script must be cut, and
+/// judged, the way its server reads it: what one engine takes for a string
+/// can hold a second statement for another.
+#[derive(Clone, Copy, Debug, Default)]
+struct Lex {
+    /// `\'` stays inside a string.
+    backslash: bool,
+    /// PostgreSQL's `E'\''`.
+    e_strings: bool,
+    backtick: bool,
+    bracket: bool,
+    dollar: bool,
+    /// MySQL: `#` and `-- ` (only with a space) start comments, and
+    /// `/*! … */` is run, not skipped.
+    mysql: bool,
+}
+
+impl Lex {
+    fn of(kind: DriverKind) -> Self {
+        match kind.base() {
+            DriverKind::Postgres => Self { e_strings: true, dollar: true, ..Self::default() },
+            DriverKind::SqlServer => Self { bracket: true, ..Self::default() },
+            DriverKind::Sqlite => Self { backtick: true, bracket: true, ..Self::default() },
+            DriverKind::MySql | DriverKind::MariaDb => Self { backslash: true, backtick: true, mysql: true, ..Self::default() },
+            _ => Self::ANY,
+        }
+    }
+
+    /// For text whose engine is not known, as when it is only laid out.
+    const ANY: Self = Self { backslash: true, e_strings: true, backtick: true, bracket: false, dollar: true, mysql: false };
+
+    /// The end of the quoted text or comment that starts at `i`, if one does.
+    fn skip(self, script: &str, i: usize) -> Option<usize> {
+        self.comment(script.as_bytes(), i).or_else(|| self.quoted(script, i))
+    }
+
+    fn comment(self, b: &[u8], i: usize) -> Option<usize> {
+        match b[i] {
+            b'-' if b.get(i + 1) == Some(&b'-') && (!self.mysql || b.get(i + 2).is_none_or(|c| c.is_ascii_whitespace() || c.is_ascii_control())) => Some(skip_line(b, i)),
+            b'#' if self.mysql => Some(skip_line(b, i)),
+            b'/' if b.get(i + 1) == Some(&b'*') && !(self.mysql && (b.get(i + 2) == Some(&b'!') || b[i + 2..].starts_with(b"M!"))) => Some(skip_block_comment(b, i)),
+            _ => None,
+        }
+    }
+
+    fn quoted(self, script: &str, i: usize) -> Option<usize> {
+        let b = script.as_bytes();
+        let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'$' || b >= 0x80;
+        match b[i] {
+            b'\'' => {
+                let e = self.e_strings && i > 0 && matches!(b[i - 1], b'e' | b'E') && (i < 2 || !word(b[i - 2]));
+                Some(skip_quoted(b, i, self.backslash || e))
+            }
+            b'"' => Some(skip_quoted(b, i, self.mysql)),
+            b'`' if self.backtick => Some(skip_quoted(b, i, false)),
+            b'[' if self.bracket => Some(b[i..].iter().position(|c| *c == b']').map_or(b.len(), |p| i + p + 1)),
+            // `a$$` is a name.
+            b'$' if self.dollar && (i == 0 || !word(b[i - 1])) => Some(skip_dollar(script, i)),
+            _ => None,
+        }
+    }
+
+    fn without_comments(self, mut s: &str) -> &str {
+        loop {
+            s = s.trim_start();
+            match (!s.is_empty()).then(|| self.comment(s.as_bytes(), 0)).flatten() {
+                Some(end) => s = &s[end..],
+                None => return s,
+            }
+        }
+    }
+}
+
+/// Splits a script on top-level `;`, skipping quotes and comments. Empty
+/// statements are dropped. MySQL's own client takes `DELIMITER` lines, and
+/// dump files use them.
+fn split(lex: Lex, script: &str) -> Vec<Statement> {
     let bytes = script.as_bytes();
     let mut out = Vec::new();
     let mut start = 0;
     let mut i = 0;
+    let mut end = ";".to_string();
     let push = |out: &mut Vec<Statement>, from: usize, to: usize| {
         let raw = &script[from..to];
         let trimmed = raw.trim();
-        if !trimmed.is_empty() && !is_only_comments(trimmed) {
+        if !trimmed.is_empty() && !lex.without_comments(trimmed).is_empty() {
             let lead = raw.len() - raw.trim_start().len();
             out.push(Statement {
                 range: from + lead..from + lead + trimmed.len(),
@@ -276,22 +351,30 @@ pub fn split_statements(script: &str) -> Vec<Statement> {
         }
     };
     while i < bytes.len() {
-        match bytes[i] {
-            b'\'' | b'"' | b'`' => i = skip_quoted(bytes, i),
-            b'-' if bytes.get(i + 1) == Some(&b'-') => i = skip_line(bytes, i),
-            b'#' => i = skip_line(bytes, i),
-            b'/' if bytes.get(i + 1) == Some(&b'*') => i = skip_block_comment(bytes, i),
-            b'$' => i = skip_dollar(script, i),
-            b';' => {
-                push(&mut out, start, i);
-                i += 1;
-                start = i;
+        if lex.mysql && matches!(bytes[i], b'd' | b'D') && lex.without_comments(&script[start..i]).is_empty() {
+            let line = skip_line(bytes, i);
+            let mut words = script[i..line].split_whitespace();
+            if words.next().is_some_and(|w| w.eq_ignore_ascii_case("delimiter")) {
+                end = words.next().unwrap_or(";").to_string();
+                (i, start) = (line, line);
+                continue;
             }
-            _ => i += 1,
         }
+        if bytes[i..].starts_with(end.as_bytes()) {
+            push(&mut out, start, i);
+            i += end.len();
+            start = i;
+            continue;
+        }
+        i = lex.skip(script, i).unwrap_or(i + 1);
     }
     push(&mut out, start, bytes.len());
     out
+}
+
+/// [`split_for`] when the engine is not known.
+pub fn split_statements(script: &str) -> Vec<Statement> {
+    split(Lex::ANY, script)
 }
 
 /// The `:name` parameters of a script, in order, each as often as it is
@@ -300,17 +383,13 @@ pub fn parameters(kind: DriverKind, script: &str) -> Vec<(Range<usize>, String)>
     let bytes = script.as_bytes();
     let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b >= 0x80;
     let mut out = vec![];
+    let lex = Lex { bracket: kind == DriverKind::SqlServer, ..Lex::of(kind) };
     let (mut i, mut brackets) = (0, 0);
     while i < bytes.len() {
         match bytes[i] {
-            b'[' if kind == DriverKind::SqlServer => i = bytes[i..].iter().position(|b| *b == b']').map_or(bytes.len(), |p| i + p + 1),
+            _ if lex.skip(script, i).is_some() => i = lex.skip(script, i).unwrap_or(i + 1),
             b'[' => (brackets, i) = (brackets + 1, i + 1),
             b']' => (brackets, i) = ((brackets - 1).max(0), i + 1),
-            b'\'' | b'"' | b'`' => i = skip_quoted(bytes, i),
-            b'-' if bytes.get(i + 1) == Some(&b'-') => i = skip_line(bytes, i),
-            b'#' if kind.is_mysql() => i = skip_line(bytes, i),
-            b'/' if bytes.get(i + 1) == Some(&b'*') => i = skip_block_comment(bytes, i),
-            b'$' => i = skip_dollar(script, i),
             b':' => {
                 let start = i;
                 i += 1;
@@ -344,11 +423,11 @@ pub fn fill_parameters(kind: DriverKind, script: &str, value: impl Fn(&str) -> S
     out + &script[at..]
 }
 
-fn skip_quoted(bytes: &[u8], at: usize) -> usize {
+fn skip_quoted(bytes: &[u8], at: usize, backslash: bool) -> usize {
     let q = bytes[at];
     let mut i = at + 1;
     while i < bytes.len() {
-        if bytes[i] == b'\\' && q == b'\'' {
+        if bytes[i] == b'\\' && backslash {
             i += 2;
             continue;
         }
@@ -399,21 +478,8 @@ fn skip_dollar(script: &str, at: usize) -> usize {
     }
 }
 
-fn is_only_comments(s: &str) -> bool {
-    strip_leading_comments(s).trim().is_empty()
-}
-
-pub(crate) fn strip_leading_comments(mut s: &str) -> &str {
-    loop {
-        s = s.trim_start();
-        if s.starts_with("--") || s.starts_with('#') {
-            s = s.find('\n').map_or("", |p| &s[p + 1..]);
-        } else if s.starts_with("/*") {
-            s = s.find("*/").map_or("", |p| &s[p + 2..]);
-        } else {
-            return s;
-        }
-    }
+pub(crate) fn strip_leading_comments(s: &str) -> &str {
+    Lex::ANY.without_comments(s)
 }
 
 /// Splits a script the way `kind`'s own clients do. SQL Server scripts are
@@ -421,7 +487,8 @@ pub(crate) fn strip_leading_comments(mut s: &str) -> &str {
 /// `BEGIN … END` and `CASE … END` do not split, an `ELSE` stays with its
 /// `IF`, and a CREATE/ALTER of a procedure, function or trigger runs to the
 /// end of its batch, as SQL Server requires. So does what follows a DECLARE:
-/// a variable lives until the end of its batch.
+/// a variable lives until the end of its batch. In MySQL and SQLite the body
+/// of a trigger or procedure stays whole, also without a `DELIMITER`.
 pub fn split_for(kind: DriverKind, script: &str) -> Vec<Statement> {
     if kind == DriverKind::Redis {
         return crate::commands::redis_statements(script);
@@ -429,8 +496,13 @@ pub fn split_for(kind: DriverKind, script: &str) -> Vec<Statement> {
     if kind == DriverKind::MongoDb {
         return crate::mongo_shell::statements(script);
     }
+    let lex = Lex::of(kind);
     if kind != DriverKind::SqlServer {
-        return split_statements(script);
+        let mut out = split(lex, script);
+        if kind.is_mysql() || kind == DriverKind::Sqlite {
+            join_bodies(lex, script, &mut out);
+        }
+        return out;
     }
     let mut out = Vec::new();
     for batch in go_batches(script) {
@@ -439,17 +511,17 @@ pub fn split_for(kind: DriverKind, script: &str) -> Vec<Statement> {
         let mut depth = 0i32;
         let mut module = false;
         let mut declared = false;
-        for s in split_statements(text) {
-            let joins = module || declared || depth > 0 || first_keyword(&s.text) == "ELSE";
-            declared |= first_keyword(&s.text) == "DECLARE";
+        for s in split(lex, text) {
+            let joins = module || declared || depth > 0 || keyword(lex, &s.text) == "ELSE";
+            declared |= keyword(lex, &s.text) == "DECLARE";
             match ranges.last_mut() {
                 Some(last) if joins => last.end = s.range.end,
                 _ => {
-                    module = is_module_definition(&s.text);
+                    module = is_module_definition(lex, &s.text);
                     ranges.push(s.range.clone());
                 }
             }
-            depth = (depth + block_depth_change(&s.text)).max(0);
+            depth = (depth + block_depth_change(lex, &s.text)).max(0);
         }
         if module {
             if let Some(last) = ranges.last_mut() {
@@ -464,11 +536,42 @@ pub fn split_for(kind: DriverKind, script: &str) -> Vec<Statement> {
     out
 }
 
-/// Net `BEGIN`/`CASE` … `END` nesting a T-SQL fragment opens.
-fn block_depth_change(sql: &str) -> i32 {
-    let w = words(sql, false);
+/// Puts the statements back together that are one `CREATE TRIGGER`,
+/// `PROCEDURE`, `FUNCTION` or `EVENT` with a `BEGIN … END` body.
+fn join_bodies(lex: Lex, script: &str, list: &mut Vec<Statement>) {
+    let mut out: Vec<Statement> = Vec::with_capacity(list.len());
+    let mut depth = 0i32;
+    for s in list.drain(..) {
+        let joins = depth > 0;
+        if joins || makes_body(lex, &s.text) {
+            depth = (depth + block_depth_change(lex, &s.text)).max(0);
+        }
+        match out.last_mut() {
+            Some(last) if joins => {
+                last.range.end = s.range.end;
+                last.text = script[last.range.clone()].to_string();
+            }
+            _ => out.push(s),
+        }
+    }
+    *list = out;
+}
+
+fn makes_body(lex: Lex, sql: &str) -> bool {
+    let w = words(lex, sql, false);
+    w.first().is_some_and(|w| w == "CREATE")
+        && w.iter()
+            .take(12)
+            .find(|w| matches!(w.as_str(), "TRIGGER" | "PROCEDURE" | "FUNCTION" | "EVENT" | "TABLE" | "VIEW" | "INDEX" | "DATABASE" | "SCHEMA" | "USER"))
+            .is_some_and(|w| matches!(w.as_str(), "TRIGGER" | "PROCEDURE" | "FUNCTION" | "EVENT"))
+}
+
+/// Net `BEGIN`/`CASE` … `END` nesting a fragment opens.
+fn block_depth_change(lex: Lex, sql: &str) -> i32 {
+    let w = words(lex, sql, false);
     let mut depth = 0;
     for (i, word) in w.iter().enumerate() {
+        let before = i.checked_sub(1).map(|i| w[i].as_str());
         match word.as_str() {
             "BEGIN" => {
                 let next = w.get(i + 1).map(String::as_str);
@@ -476,8 +579,9 @@ fn block_depth_change(sql: &str) -> i32 {
                     depth += 1;
                 }
             }
-            "CASE" => depth += 1,
-            "END" => depth -= 1,
+            // MySQL closes these by name: END IF, END CASE.
+            "CASE" if before != Some("END") => depth += 1,
+            "END" if !matches!(w.get(i + 1).map(String::as_str), Some("IF" | "LOOP" | "WHILE" | "REPEAT")) || !lex.mysql => depth -= 1,
             _ => {}
         }
     }
@@ -532,8 +636,9 @@ fn inside_quote_or_comment(text: &str) -> bool {
 }
 
 /// CREATE [OR ALTER] / ALTER of a procedure, function or trigger.
-fn is_module_definition(sql: &str) -> bool {
-    let words: Vec<String> = strip_leading_comments(sql)
+fn is_module_definition(lex: Lex, sql: &str) -> bool {
+    let words: Vec<String> = lex
+        .without_comments(sql)
         .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
         .filter(|w| !w.is_empty())
         .take(4)
@@ -570,7 +675,11 @@ fn closest(stmts: Vec<Statement>, cursor: usize) -> Option<Statement> {
 
 /// First keyword of a statement, upper-cased (`SELECT`, `INSERT`, …).
 pub fn first_keyword(sql: &str) -> String {
-    strip_leading_comments(sql)
+    keyword(Lex::ANY, sql)
+}
+
+fn keyword(lex: Lex, sql: &str) -> String {
+    lex.without_comments(sql)
         .trim_start_matches('(')
         .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
         .find(|w| !w.is_empty())
@@ -587,51 +696,81 @@ pub fn is_read_only_for(kind: DriverKind, script: &str) -> bool {
             let statements = crate::mongo_shell::statements(script);
             !statements.is_empty() && statements.iter().all(|s| crate::mongo_shell::is_read(&s.text))
         }
-        _ => is_read_only(script),
+        _ => {
+            let lex = Lex::of(kind);
+            // Servers can be set up to read `\'` the other way, so both must do.
+            only_reads(kind, lex, script) && only_reads(kind, Lex { backslash: !lex.backslash, ..lex }, script)
+        }
     }
 }
 
-/// True when every statement only reads (SELECT/SHOW/EXPLAIN/…).
+/// [`is_read_only_for`] when the engine is not known.
 pub fn is_read_only(sql: &str) -> bool {
-    let stmts = split_statements(sql);
+    only_reads(DriverKind::Postgres, Lex::ANY, sql)
+}
+
+/// True when every statement only reads (SELECT/SHOW/EXPLAIN/…).
+fn only_reads(kind: DriverKind, lex: Lex, sql: &str) -> bool {
+    let changes = |w: &String| {
+        matches!(
+            w.as_str(),
+            "INSERT" | "UPDATE" | "DELETE" | "MERGE" | "INTO" | "CREATE" | "DROP" | "ALTER" | "TRUNCATE" | "EXEC" | "EXECUTE" | "CALL"
+        )
+    };
+    let stmts = split(lex, sql);
     !stmts.is_empty()
         && stmts.iter().all(|s| {
-            let kw = first_keyword(&s.text);
+            // SQL Server needs no `;` between two statements.
+            if kind == DriverKind::SqlServer {
+                let w = words(lex, &s.text, true);
+                let more = |w: &String| changes(w) || matches!(w.as_str(), "GRANT" | "REVOKE" | "DENY" | "BACKUP" | "RESTORE" | "KILL" | "SHUTDOWN" | "DBCC" | "BULK" | "RECONFIGURE" | "ENABLE" | "DISABLE" | "WRITETEXT" | "UPDATETEXT");
+                if w.iter().any(more) {
+                    return false;
+                }
+            }
+            let kw = keyword(lex, &s.text);
             match kw.as_str() {
                 // EXPLAIN ANALYZE runs the statement it explains.
-                "EXPLAIN" if words(&s.text, false).iter().any(|w| w == "ANALYZE" || w == "ANALYSE") => !words(&s.text, false)
-                    .iter()
-                    .any(|w| matches!(w.as_str(), "INSERT" | "UPDATE" | "DELETE" | "MERGE" | "INTO" | "CREATE" | "DROP" | "ALTER" | "TRUNCATE")),
-                "SELECT" | "SHOW" | "EXPLAIN" | "DESCRIBE" | "DESC" | "VALUES" | "TABLE" => {
-                    !top_level_words(&s.text).iter().any(|w| w == "INTO")
-                }
-                "WITH" => !words(&s.text, false)
+                "EXPLAIN" if words(lex, &s.text, false).iter().any(|w| w == "ANALYZE" || w == "ANALYSE") => !words(lex, &s.text, false).iter().any(changes),
+                "SELECT" | "SHOW" | "EXPLAIN" | "DESCRIBE" | "DESC" | "VALUES" | "TABLE" => !words(lex, &s.text, true).iter().any(|w| w == "INTO"),
+                "WITH" => !words(lex, &s.text, false)
                     .iter()
                     .any(|w| matches!(w.as_str(), "INSERT" | "UPDATE" | "DELETE" | "MERGE" | "INTO")),
-                "PRAGMA" => !s.text.contains('='),
+                "PRAGMA" => pragma_reads(&words(lex, &s.text, true), &s.text),
                 _ => false,
             }
         })
 }
 
+/// `PRAGMA name(value)` sets a value just as `=` does, but for the few that
+/// take a table's name.
+fn pragma_reads(words: &[String], text: &str) -> bool {
+    let name = words.iter().skip(1).last().map(String::as_str).unwrap_or_default();
+    if text.contains('=') || matches!(name, "OPTIMIZE" | "WAL_CHECKPOINT" | "INCREMENTAL_VACUUM") {
+        return false;
+    }
+    !text.contains('(')
+        || matches!(
+            name,
+            "TABLE_INFO" | "TABLE_XINFO" | "TABLE_LIST" | "INDEX_LIST" | "INDEX_INFO" | "INDEX_XINFO" | "FOREIGN_KEY_LIST" | "FOREIGN_KEY_CHECK" | "INTEGRITY_CHECK" | "QUICK_CHECK"
+        )
+}
+
 /// Upper-cased words outside quotes, comments and parentheses.
 pub fn top_level_words(sql: &str) -> Vec<String> {
-    words(sql, true)
+    words(Lex::ANY, sql, true)
 }
 
 /// Upper-cased words outside quotes and comments; with `top_only`, also
 /// outside parentheses.
-fn words(sql: &str, top_only: bool) -> Vec<String> {
+fn words(lex: Lex, sql: &str, top_only: bool) -> Vec<String> {
     let bytes = sql.as_bytes();
     let mut words = Vec::new();
     let mut depth = 0i32;
     let mut i = 0;
     while i < bytes.len() {
         match bytes[i] {
-            b'\'' | b'"' | b'`' => i = skip_quoted(bytes, i),
-            b'-' if bytes.get(i + 1) == Some(&b'-') => i = skip_line(bytes, i),
-            b'/' if bytes.get(i + 1) == Some(&b'*') => i = skip_block_comment(bytes, i),
-            b'$' => i = skip_dollar(sql, i),
+            _ if lex.skip(sql, i).is_some() => i = lex.skip(sql, i).unwrap_or(i + 1),
             b'(' => {
                 depth += 1;
                 i += 1;
@@ -823,7 +962,7 @@ fn tokenize(sql: &str) -> Vec<String> {
     while i < bytes.len() {
         let start = i;
         i = match bytes[i] {
-            b'\'' | b'"' | b'`' => skip_quoted(bytes, i),
+            b'\'' | b'"' | b'`' => skip_quoted(bytes, i, bytes[i] == b'\''),
             b'-' if bytes.get(i + 1) == Some(&b'-') => skip_line(bytes, i),
             b'/' if bytes.get(i + 1) == Some(&b'*') => skip_block_comment(bytes, i),
             b'$' => skip_dollar(sql, i).max(i + 1),
@@ -853,6 +992,59 @@ fn tokenize(sql: &str) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::query::Sort;
+
+    #[test]
+    fn a_second_statement_does_not_hide() {
+        use DriverKind::*;
+        // Each server here runs the DROP.
+        for (kind, sql) in [
+            (Postgres, r"SELECT 'C:\'; DROP TABLE t; --'"),
+            (Postgres, "SELECT 5 # 1; DROP TABLE t"),
+            (Postgres, "SELECT 1 AS a$$; DROP TABLE t; --$$"),
+            (Postgres, "SELECT 1 AS \"a\\\"; DROP TABLE t; --\""),
+            (Sqlite, r"SELECT 'C:\'; DROP TABLE t; --'"),
+            (Sqlite, "SELECT 1 AS [a'b]; DROP TABLE t; --'"),
+            (Sqlite, "SELECT 1 AS $$; DROP TABLE t; --$$"),
+            (SqlServer, "SELECT 1 AS [a'b]; DROP TABLE t; --'"),
+            (SqlServer, "SELECT 1 DROP TABLE t"),
+            (SqlServer, "SELECT 1\nEXEC sp_who"),
+            (MySql, "SELECT 5--1; DROP TABLE t"),
+            (MySql, "SELECT 1 AS $$; DROP TABLE t; -- $$"),
+            (MySql, r#"SELECT "\\"; DROP TABLE t; -- ""#),
+            (MySql, r"SELECT '\'; DROP TABLE t; -- '"),
+            (MySql, "SELECT 1 /*! INTO OUTFILE '/tmp/x' */"),
+            (MySql, "/*!50000 DROP TABLE t */"),
+            (Sqlite, "PRAGMA user_version(3)"),
+        ] {
+            assert!(!is_read_only_for(kind, sql), "{kind:?}: {sql}");
+        }
+        for (kind, sql) in [
+            (Postgres, r"SELECT data #>> '{a}', E'it\'s; fine' FROM t"),
+            (Postgres, "SELECT $a$ ; DROP TABLE t $a$"),
+            (MySql, r"SELECT 'it''s; fine', `a;b` FROM t # ; drop"),
+            (SqlServer, "SELECT [delete], 'drop; it' FROM [a;b] -- drop"),
+            (Sqlite, "PRAGMA table_info('t')"),
+            (Sqlite, "PRAGMA main.journal_mode"),
+        ] {
+            assert!(is_read_only_for(kind, sql), "{kind:?}: {sql}");
+        }
+        assert_eq!(split_for(Postgres, r"SELECT 'C:\'; SELECT a #> b; SELECT 3").len(), 3);
+    }
+
+    #[test]
+    fn bodies_of_triggers_and_procedures_stay_whole() {
+        use DriverKind::*;
+        let texts = |kind, sql: &str| split_for(kind, sql).into_iter().map(|s| s.text).collect::<Vec<_>>();
+        let trigger = "CREATE TRIGGER a AFTER INSERT ON t BEGIN INSERT INTO l VALUES (CASE WHEN 1 THEN 2 END); DELETE FROM x; END";
+        assert_eq!(texts(Sqlite, &format!("BEGIN; {trigger}; SELECT 1; COMMIT")), ["BEGIN", trigger, "SELECT 1", "COMMIT"]);
+        let procedure = "CREATE DEFINER=`a;`@`%` PROCEDURE p()\nBEGIN\n  IF x THEN SET a = 1; END IF;\n  CASE a WHEN 1 THEN SELECT 1; END CASE;\n  WHILE a DO SET a = 0; END WHILE;\nEND";
+        assert_eq!(texts(MySql, &format!("{procedure};\nSELECT 2")), [procedure, "SELECT 2"]);
+        let dump = format!("DELIMITER ;;\n/*!50003 {procedure} */;;\nDELIMITER ;\nSELECT 2; select delimiter from t");
+        assert_eq!(texts(MySql, &dump), [format!("/*!50003 {procedure} */"), "SELECT 2".into(), "select delimiter from t".into()]);
+        let old = "/*!50003 CREATE*/ /*!50017 DEFINER=`root`@`%`*/ /*!50003 TRIGGER a BEFORE INSERT ON t FOR EACH ROW BEGIN SET NEW.a = 1; END */";
+        assert_eq!(texts(MariaDb, &format!("{old}; SELECT 1")), [old, "SELECT 1"]);
+        assert_eq!(texts(MySql, "CREATE TABLE a (event int); CREATE EVENT e ON SCHEDULE EVERY 1 DAY DO SELECT 1; SELECT 2").len(), 3);
+    }
 
     #[test]
     fn parameters_are_found_and_filled() {
