@@ -8,12 +8,13 @@
 //!   quarry-mcp                       attach to the app if it is running
 //!   quarry-mcp --attach [bridge.json]  require the app (the app's own assistant uses this)
 //!   quarry-mcp --standalone          never attach
+//!   quarry-mcp --only dev            use only the connection "dev" (id or name; repeat for more)
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use quarry_ai::bridge::{self, BridgeClient};
-use quarry_ai::{APP_HIDDEN, Toolbox};
+use quarry_ai::{APP_HIDDEN, Scope, Toolbox};
 use quarry_core::session::SessionManager;
 use quarry_core::store::ConnectionStore;
 use serde_json::{Value, json};
@@ -23,7 +24,7 @@ use tokio::sync::Mutex;
 const PROTOCOL_VERSION: &str = "2025-06-18";
 
 enum Backend {
-    Local(Toolbox),
+    Local(Toolbox, Scope),
     App(Mutex<BridgeClient>),
 }
 
@@ -31,19 +32,23 @@ enum Backend {
 async fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let attach = args.iter().position(|a| a == "--attach");
-    let info = attach.and_then(|i| args.get(i + 1)).map(PathBuf::from).unwrap_or_else(bridge::info_path);
+    let scope = only(&args)?;
+    let info = attach.and_then(|i| args.get(i + 1)).filter(|a| !a.starts_with("--")).map(PathBuf::from).unwrap_or_else(bridge::info_path);
     let backend = if args.iter().any(|a| a == "--standalone") {
         None
     } else {
         match BridgeClient::connect(&info).await {
-            Ok(client) => Some(Backend::App(Mutex::new(client))),
+            Ok(mut client) => {
+                client.limit(scope.clone());
+                Some(Backend::App(Mutex::new(client)))
+            }
             Err(e) if attach.is_some() => return Err(e.context("--attach: cannot reach the Quarry app")),
             Err(_) => None,
         }
     };
     let backend = match backend {
         Some(b) => b,
-        None => Backend::Local(Toolbox::new(ConnectionStore::load()?, Arc::new(SessionManager::default()))),
+        None => Backend::Local(Toolbox::new(ConnectionStore::load()?, Arc::new(SessionManager::default())), scope),
     };
 
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
@@ -62,6 +67,22 @@ async fn main() -> anyhow::Result<()> {
         }
     }
     Ok(())
+}
+
+/// The `--only <connection>` arguments. A mistyped limit must not mean no limit.
+fn only(args: &[String]) -> anyhow::Result<Scope> {
+    let mut names = Vec::new();
+    for (i, a) in args.iter().enumerate() {
+        if let Some(name) = a.strip_prefix("--only=") {
+            names.push(name.to_string());
+        } else if a == "--only" {
+            names.push(args.get(i + 1).filter(|n| !n.starts_with("--")).cloned().unwrap_or_default());
+        }
+    }
+    if names.iter().any(|n| n.trim().is_empty()) {
+        anyhow::bail!("--only needs the name or id of a connection");
+    }
+    Ok(if names.is_empty() { Scope::all() } else { Scope::only(names) })
 }
 
 /// `None` for notifications, which get no reply.
@@ -89,7 +110,7 @@ async fn handle(backend: &Backend, msg: Value) -> Option<Value> {
             let name = params.get("name").and_then(Value::as_str).unwrap_or_default();
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
             let outcome = match backend {
-                Backend::Local(toolbox) => toolbox.call(name, args).await,
+                Backend::Local(toolbox, scope) => toolbox.call_scoped(name, args, scope).await,
                 Backend::App(client) => client.lock().await.call(name, args).await,
             };
             Ok(match outcome {

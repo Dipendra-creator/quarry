@@ -10,7 +10,12 @@
 //! [`WriteGate`]. The standalone MCP server's gate treats a connection whose
 //! safe mode is anything but `Silent` as read-only; the app's gate
 //! ([`ApprovalGate`]) asks the user.
+//!
+//! Read limits: a connection can be hidden from AI tools or have private
+//! columns ([`quarry_core::AiAccess`]), and a client can be restricted to some
+//! connections ([`Scope`]). [`access`] enforces them for every caller.
 
+pub mod access;
 pub mod assistant;
 pub mod bridge;
 
@@ -18,13 +23,16 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use quarry_core::changes::{ColumnValues, KeyKind, RowChange};
-use quarry_core::query::{BrowseRequest, Filter, Sort};
+use quarry_core::query::{ANY_COLUMN, BrowseRequest, Filter, RAW_SQL, Sort};
 use quarry_core::session::{Outcome, Session, SessionManager};
 use quarry_core::store::ConnectionStore;
-use quarry_core::{ConnectionConfig, DriverKind, Item, ItemKind, SafeMode, TableRef, Value, sql};
+use quarry_core::{AiAccess, ConnectionConfig, DriverKind, Item, ItemKind, SafeMode, TableRef, TableStructure, Value, sql};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json, json};
 use tokio::sync::{mpsc, oneshot};
+
+pub use access::Scope;
+use access::{check_sql, ensure_not_private, readable_table};
 
 const MAX_ROWS: usize = 1000;
 const DEFAULT_ROWS: usize = 100;
@@ -241,7 +249,7 @@ impl Toolbox {
             },
             Tool {
                 name: "describe_table",
-                description: "Columns (type, nullable, default, primary key, references), indexes and foreign keys of a table.",
+                description: "Columns (type, nullable, default, primary key, references), indexes and foreign keys of a table. Columns marked private hold values you cannot read or use: leave them out of queries.",
                 input_schema: object(table_args(json!({})), &["connection", "table"]),
             },
             Tool {
@@ -375,15 +383,20 @@ impl Toolbox {
     }
 
     pub async fn call(&self, name: &str, args: Json) -> Result<Json> {
-        let a = Args(args);
+        self.call_scoped(name, args, &Scope::all()).await
+    }
+
+    /// [`Self::call`] for a client that may use only the connections in `scope`.
+    pub async fn call_scoped(&self, name: &str, args: Json, scope: &Scope) -> Result<Json> {
+        let a = Args { json: args, scope: scope.clone() };
         match name {
-            "list_connections" => Ok(self.list_connections()),
+            "list_connections" => Ok(self.list_connections(scope)),
             "connect" => {
                 let s = self.session(&a).await?;
                 Ok(json!({"id": s.config.id, "server": s.title(), "database": s.database(), "schema": s.schema()}))
             }
             "disconnect" => {
-                let c = self.config(a.str("connection")?)?;
+                let c = self.config(a.str("connection")?, scope)?;
                 self.sessions.disconnect(&c.id);
                 Ok(json!({"disconnected": c.id}))
             }
@@ -407,7 +420,7 @@ impl Toolbox {
             }
             "describe_table" => {
                 let s = self.session(&a).await?;
-                Ok(serde_json::to_value(s.structure(&self.table(&s, &a)?).await?)?)
+                Ok(self.structure_json(&s, &s.structure(&self.table(&s, &a)?).await?)?)
             }
             "get_ddl" => {
                 let s = self.session(&a).await?;
@@ -420,30 +433,47 @@ impl Toolbox {
             }
             "schema_overview" => {
                 let s = self.session(&a).await?;
-                Ok(serde_json::to_value(s.overview(a.opt_str("schema")).await?)?)
+                let tables = s.overview(a.opt_str("schema")).await?;
+                Ok(Json::Array(tables.iter().map(|t| self.structure_json(&s, t)).collect::<Result<_>>()?))
             }
             "select_rows" => self.select_rows(&a).await,
             "count_rows" => {
                 let s = self.session(&a).await?;
                 let filters = a.parse::<Vec<Filter>>("filters")?.unwrap_or_default();
-                Ok(json!({"count": s.count(&self.table(&s, &a)?, &filters).await?}))
+                let table = self.table(&s, &a)?;
+                let access = self.access(&s);
+                if access.has_private() {
+                    let structure = self.private_read(&s, &access, &table, &filters, &[], &[]).await?;
+                    if s.kind().is_sql() {
+                        let visible = visible_columns(&access, &structure);
+                        let r = s.driver().execute(&s.dialect().count_query(&structure.table, &filters, &visible)).await?;
+                        let n = r.rows.first().and_then(|r| r.first()).map(Value::display).unwrap_or_default();
+                        return Ok(json!({"count": n.parse::<u64>().unwrap_or_default()}));
+                    }
+                }
+                Ok(json!({"count": s.count(&table, &filters).await?}))
             }
             "search_data" => {
                 let s = self.session(&a).await?;
-                let hits = s
-                    .search(
-                        a.str("term")?,
-                        a.opt_str("schema"),
-                        a.opt_u64("max_tables").unwrap_or(50) as usize,
-                        a.opt_u64("rows_per_table").unwrap_or(10) as u32,
-                    )
-                    .await?;
-                Ok(serde_json::to_value(hits)?)
+                let (tables, rows) = (a.opt_u64("max_tables").unwrap_or(50) as usize, a.opt_u64("rows_per_table").unwrap_or(10) as u32);
+                let access = self.access(&s);
+                if access.has_private() {
+                    return self.private_search(&s, &access, a.str("term")?, a.opt_str("schema"), tables, rows).await;
+                }
+                Ok(serde_json::to_value(s.search(a.str("term")?, a.opt_str("schema"), tables, rows).await?)?)
             }
             "explain_query" => {
                 let s = self.session(&a).await?;
-                let analyze = a.0.get("analyze").and_then(Json::as_bool).unwrap_or(false);
-                let r = s.explain(a.str("sql")?, analyze).await?;
+                let analyze = a.json.get("analyze").and_then(Json::as_bool).unwrap_or(false);
+                let access = self.access(&s);
+                let sql = match access.has_private() {
+                    true => match check_sql(&s, &access, a.str("sql")?).await?.as_slice() {
+                        [one] => one.clone(),
+                        _ => bail!("explain one query at a time"),
+                    },
+                    false => a.str("sql")?.to_string(),
+                };
+                let r = s.explain(&sql, analyze).await?;
                 // PostgreSQL, MySQL and SQL Server (SHOWPLAN_TEXT) return the plan as lines of one column.
                 if r.columns.len() == 1 {
                     let lines: Vec<String> = r.rows.iter().map(|row| row[0].display()).collect();
@@ -466,7 +496,7 @@ impl Toolbox {
             }
             "delete_rows" => {
                 let keys = a
-                    .0
+                    .json
                     .get("keys")
                     .and_then(Json::as_array)
                     .ok_or_else(|| anyhow!("keys must be an array of objects"))?
@@ -485,8 +515,12 @@ impl Toolbox {
                 let changes: Vec<quarry_core::alter::StructureChange> =
                     a.parse("changes")?.ok_or_else(|| anyhow!("missing array argument \"changes\""))?;
                 let statements = s.dialect().structure_sql(&table, &changes)?;
-                if a.0.get("dry_run").and_then(Json::as_bool).unwrap_or(false) {
+                if a.json.get("dry_run").and_then(Json::as_bool).unwrap_or(false) {
                     return Ok(json!({"sql": statements}));
+                }
+                // A new column or a rename could copy or expose a private one.
+                if self.access(&s).has_private() {
+                    bail!("this connection has private columns, so tools cannot change its structure. Show the user the statements from dry_run instead");
                 }
                 s.ensure_writable()?;
                 self.gate.allow(&s, &statements.join("\n")).await?;
@@ -497,26 +531,50 @@ impl Toolbox {
                 let table = self.table(&s, &a)?;
                 let csv = match (a.opt_str("csv"), a.opt_str("path")) {
                     (Some(text), _) => text.to_string(),
-                    (None, Some(path)) => std::fs::read_to_string(path).with_context(|| format!("could not read {path}"))?,
+                    (None, Some(path)) => {
+                        // Quarry's own files name the connections, hidden ones too.
+                        let inside = |p: &std::path::Path| p.canonicalize().ok().zip(quarry_core::store::config_dir().canonicalize().ok());
+                        if inside(std::path::Path::new(path)).is_some_and(|(p, dir)| p.starts_with(dir)) {
+                            bail!("{path} is one of Quarry's own files");
+                        }
+                        std::fs::read_to_string(path).with_context(|| format!("could not read {path}"))?
+                    }
                     (None, None) => bail!("give either csv or path"),
                 };
                 let rows = csv.lines().count().saturating_sub(1);
+                let delimiter = a.opt_str("delimiter").and_then(|d| d.chars().next()).unwrap_or(',');
+                let access = self.access(&s);
+                if access.has_private() {
+                    readable_table(&s, &table).await?;
+                    for column in quarry_core::import::parse_csv(&csv, delimiter).first().into_iter().flatten() {
+                        ensure_not_private(&access, &table, column.trim())?;
+                    }
+                }
                 s.ensure_writable()?;
                 self.gate.allow(&s, &format!("-- insert {rows} CSV rows into {}", table.qualified())).await?;
-                let delimiter = a.opt_str("delimiter").and_then(|d| d.chars().next()).unwrap_or(',');
-                Ok(json!({"imported": s.import_csv(&table, &csv, delimiter, true).await?}))
+                let imported = s.import_csv(&table, &csv, delimiter, true).await.map_err(|e| private_error(&access, e))?;
+                Ok(json!({"imported": imported}))
             }
             "query_history" => {
                 let s = self.session(&a).await?;
+                // The user's own statements may spell out private values.
+                if self.access(&s).has_private() {
+                    bail!("this connection has private columns, so its history is not shown to tools");
+                }
                 Ok(serde_json::to_value(s.history(a.opt_u64("limit").unwrap_or(50) as usize))?)
             }
             "list_saved_queries" => {
-                let c = self.config(a.str("connection")?)?;
+                let c = self.config(a.str("connection")?, scope)?;
                 let saved = quarry_core::store::SavedQueries::load()?;
-                Ok(serde_json::to_value(saved.for_connection(&c.id))?)
+                let names = self.current_access(&c).column_names();
+                let shown = saved.for_connection(&c.id).into_iter().filter(|q| {
+                    let text = q.sql.to_lowercase();
+                    !names.iter().any(|n| text.contains(n.as_str()))
+                });
+                Ok(serde_json::to_value(shown.collect::<Vec<_>>())?)
             }
             "save_query" => {
-                let c = self.config(a.str("connection")?)?;
+                let c = self.config(a.str("connection")?, scope)?;
                 let mut saved = quarry_core::store::SavedQueries::load()?;
                 let q = quarry_core::store::SavedQuery {
                     id: ConnectionConfig::default().id,
@@ -532,34 +590,75 @@ impl Toolbox {
         }
     }
 
-    fn list_connections(&self) -> Json {
+    /// The limits set on a connection now: the saved ones, which the user may
+    /// have changed since it was opened, or the open one's if it was never saved.
+    pub fn current_access(&self, c: &ConnectionConfig) -> AiAccess {
         let mut store = self.store.lock().unwrap();
         let _ = store.reload();
+        store.list.connections.iter().find(|s| s.id == c.id).unwrap_or(c).ai.clone()
+    }
+
+    fn access(&self, s: &Session) -> AiAccess {
+        self.current_access(&s.config)
+    }
+
+    /// Whether AI tools may know about a connection.
+    pub fn is_visible(&self, c: &ConnectionConfig, scope: &Scope) -> bool {
+        !self.current_access(c).hidden && scope.includes(c)
+    }
+
+    /// The connections this client may use, open ones that were never saved
+    /// first, each with its session if it is open.
+    fn connections(&self, scope: &Scope) -> Vec<(ConnectionConfig, Option<Arc<Session>>)> {
         let live = self.sessions.all();
-        // Open connections first, including ones never saved.
-        let unsaved = live.iter().filter(|s| store.find(&s.config.id).is_none()).map(|s| &s.config);
-        Json::Array(
-            unsaved
-                .chain(store.list.connections.iter())
-                .map(|c| {
-                    let session = live.iter().find(|s| s.config.id == c.id);
-                    json!({
-                        "id": c.id, "name": c.display_name(), "driver": c.driver, "host": c.host,
-                        "database": match session {
-                            Some(s) => s.database(),
-                            None if c.driver.is_file_based() => c.file_path.clone(),
-                            None => c.database.clone(),
-                        },
-                        "tag": c.tag, "safe_mode": session.map_or(c.safe_mode, |s| s.safe_mode()),
-                        "connected": session.is_some()
-                    })
-                })
-                .collect(),
-        )
+        let mut store = self.store.lock().unwrap();
+        let _ = store.reload();
+        let saved = &store.list.connections;
+        let unsaved = live.iter().filter(|s| !saved.iter().any(|c| c.id == s.config.id)).map(|s| &s.config);
+        unsaved
+            .chain(saved)
+            .filter(|c| !c.ai.hidden && scope.includes(c))
+            .map(|c| (c.clone(), live.iter().find(|s| s.config.id == c.id).cloned()))
+            .collect()
+    }
+
+    /// A connection by id, else by name. A hidden one is not found, with the
+    /// same message as one that does not exist.
+    fn find(&self, id_or_name: &str, scope: &Scope) -> Result<(ConnectionConfig, Option<Arc<Session>>)> {
+        let all = self.connections(scope);
+        let at = all
+            .iter()
+            .position(|(c, _)| c.id == id_or_name)
+            // Of connections with the same name, the open one.
+            .or_else(|| all.iter().position(|(c, s)| s.is_some() && c.display_name().eq_ignore_ascii_case(id_or_name)))
+            .or_else(|| all.iter().position(|(c, _)| c.display_name().eq_ignore_ascii_case(id_or_name)))
+            .ok_or_else(|| anyhow!("no saved connection named or with id {id_or_name:?}; see list_connections"))?;
+        Ok(all.into_iter().nth(at).unwrap())
+    }
+
+    fn list_connections(&self, scope: &Scope) -> Json {
+        let row = |(c, session): (ConnectionConfig, Option<Arc<Session>>)| {
+            json!({
+                "id": c.id, "name": c.display_name(), "driver": c.driver, "host": c.host,
+                "database": match &session {
+                    Some(s) => s.database(),
+                    None if c.driver.is_file_based() => c.file_path.clone(),
+                    None => c.database.clone(),
+                },
+                "tag": c.tag, "safe_mode": session.as_ref().map_or(c.safe_mode, |s| s.safe_mode()),
+                "connected": session.is_some()
+            })
+        };
+        Json::Array(self.connections(scope).into_iter().map(row).collect())
     }
 
     fn save_connection(&self, a: &Args) -> Result<Json> {
         let mut store = self.store.lock().unwrap();
+        let _ = store.reload();
+        // A new connection to the same server or file would have none of the limits.
+        if a.scope.is_limited() || store.list.connections.iter().any(|c| c.ai.is_limited()) {
+            bail!("the user limits what AI tools can see, so tools cannot add or change connections. Ask them to do it in Quarry");
+        }
         let driver = DriverKind::parse(a.str("driver")?).ok_or_else(|| anyhow!("unknown driver"))?;
         let mut c = match a.opt_str("id") {
             Some(id) => store.resolve(id).ok_or_else(|| anyhow!("no connection {id}"))?,
@@ -590,36 +689,89 @@ impl Toolbox {
         Ok(json!({"id": id}))
     }
 
-    fn config(&self, id_or_name: &str) -> Result<ConnectionConfig> {
-        if let Some(s) = self.live(id_or_name) {
-            return Ok(s.config.clone());
-        }
-        let mut store = self.store.lock().unwrap();
-        let _ = store.reload();
-        store
-            .resolve(id_or_name)
-            .ok_or_else(|| anyhow!("no saved connection named or with id {id_or_name:?}; see list_connections"))
-    }
-
-    /// An open connection, by id or name.
-    fn live(&self, id_or_name: &str) -> Option<Arc<Session>> {
-        self.sessions.get(id_or_name).or_else(|| {
-            self.sessions.all().into_iter().find(|s| s.config.display_name().eq_ignore_ascii_case(id_or_name))
-        })
+    fn config(&self, id_or_name: &str, scope: &Scope) -> Result<ConnectionConfig> {
+        Ok(self.find(id_or_name, scope)?.0)
     }
 
     async fn session(&self, a: &Args) -> Result<Arc<Session>> {
-        let key = a.str("connection")?;
-        if let Some(s) = self.live(key) {
+        let (config, live) = self.find(a.str("connection")?, &a.scope)?;
+        if let Some(s) = live {
             return Ok(s);
         }
-        let config = self.config(key)?;
+        // With its passwords, from the keychain.
+        let config = self.store.lock().unwrap().resolve(&config.id).unwrap_or(config);
         let writable = self.gate.opens_writable(&config);
         let s = self.sessions.connect(config).await?;
         if writable {
             s.set_read_only(false).await?;
         }
         Ok(s)
+    }
+
+    /// A table's structure as JSON, with private columns marked: their names
+    /// are shown so that the model knows to leave them out.
+    fn structure_json(&self, s: &Session, t: &TableStructure) -> Result<Json> {
+        let access = self.access(s);
+        let mut out = serde_json::to_value(t)?;
+        if access.has_private() {
+            for c in out["columns"].as_array_mut().into_iter().flatten() {
+                if access.is_private(&t.table, c["name"].as_str().unwrap_or_default()) {
+                    c["private"] = json!(true);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Checks a read of one table on a connection with private columns: a
+    /// base table, and no private column in the filters, sort or columns.
+    async fn private_read(
+        &self,
+        s: &Session,
+        access: &AiAccess,
+        table: &TableRef,
+        filters: &[Filter],
+        sort: &[Sort],
+        columns: &[String],
+    ) -> Result<TableStructure> {
+        let structure = readable_table(s, table).await?;
+        for f in filters {
+            if f.column == RAW_SQL {
+                bail!("this connection has private columns, so filters name a column and an operator; \"{RAW_SQL}\" cannot be used");
+            }
+            if f.column == ANY_COLUMN && !s.kind().is_sql() {
+                bail!("this connection has private columns, so filters must name a column");
+            }
+            ensure_not_private(access, &structure.table, &f.column)?;
+        }
+        for column in sort.iter().map(|s| &s.column).chain(columns) {
+            ensure_not_private(access, &structure.table, column)?;
+        }
+        Ok(structure)
+    }
+
+    /// `search_data` that neither looks in private columns nor returns them.
+    async fn private_search(&self, s: &Session, access: &AiAccess, term: &str, schema: Option<&str>, max_tables: usize, rows: u32) -> Result<Json> {
+        if !s.kind().is_sql() {
+            bail!("this connection has private columns, so tools cannot search every field; use select_rows with a filter");
+        }
+        let mut hits = Vec::new();
+        for item in s.list_items(schema).await?.into_iter().filter(|i| i.kind == ItemKind::Table).take(max_tables) {
+            let structure = s.structure(&item.table).await?;
+            let columns = visible_columns(access, &structure);
+            if columns.is_empty() {
+                continue;
+            }
+            let any = Filter { column: ANY_COLUMN.into(), op: quarry_core::FilterOp::ContainsCi, value: term.into(), enabled: true };
+            let req = BrowseRequest { table: item.table.clone(), filters: vec![any], sort: vec![], limit: rows, offset: 0, columns: columns.clone() };
+            // Written here rather than by Session::browse, which searches every column.
+            if let Ok(r) = s.driver().execute(&s.dialect().select_query(&req, &columns)).await {
+                if !r.rows.is_empty() {
+                    hits.push(json!({"table": item.table, "columns": columns, "rows": r.rows}));
+                }
+            }
+        }
+        Ok(Json::Array(hits))
     }
 
     fn table(&self, s: &Session, a: &Args) -> Result<TableRef> {
@@ -629,7 +781,7 @@ impl Toolbox {
     async fn select_rows(&self, a: &Args) -> Result<Json> {
         let s = self.session(a).await?;
         let limit = a.opt_u64("limit").map_or(DEFAULT_ROWS, |l| l as usize).min(MAX_ROWS);
-        let req = BrowseRequest {
+        let mut req = BrowseRequest {
             table: self.table(&s, a)?,
             filters: a.parse("filters")?.unwrap_or_default(),
             sort: a.parse::<Vec<Sort>>("sort")?.unwrap_or_default(),
@@ -637,13 +789,54 @@ impl Toolbox {
             offset: a.opt_u64("offset").unwrap_or(0),
             columns: a.parse("columns")?.unwrap_or_default(),
         };
+        let access = self.access(&s);
+        if access.has_private() {
+            let structure = self.private_read(&s, &access, &req.table, &req.filters, &req.sort, &req.columns).await?;
+            req.table = structure.table.clone();
+            let visible = visible_columns(&access, &structure);
+            if req.columns.is_empty() {
+                req.columns = visible.clone();
+            }
+            if req.columns.is_empty() {
+                bail!("every column of {} is private", req.table.qualified());
+            }
+            let mut r = if s.kind().is_sql() {
+                if req.sort.is_empty() {
+                    let key = structure.primary_key().into_iter().filter(|c| visible.contains(c));
+                    req.sort = key.map(|column| Sort { column, descending: false }).collect();
+                }
+                s.driver().execute(&s.dialect().select_query(&req, &visible)).await?
+            } else {
+                s.browse(&req).await?
+            };
+            // Documents may hold fields that the sampled structure did not show.
+            let keep: Vec<bool> = r.columns.iter().map(|c| ensure_not_private(&access, &req.table, &c.name).is_ok()).collect();
+            let mut at = keep.iter();
+            r.columns.retain(|_| *at.next().unwrap_or(&false));
+            for row in &mut r.rows {
+                let mut at = keep.iter();
+                row.retain(|_| *at.next().unwrap_or(&false));
+            }
+            return Ok(json!({"sql": r.statement, "row_count": r.rows.len(), "rows": r.rows_as_objects(limit)}));
+        }
         let r = s.browse(&req).await?;
         Ok(json!({"sql": r.statement, "row_count": r.rows.len(), "rows": r.rows_as_objects(limit)}))
     }
 
     async fn run_sql(&self, a: &Args) -> Result<Json> {
         let s = self.session(a).await?;
-        let script = a.str("sql")?;
+        let access = self.access(&s);
+        let checked;
+        let script = if access.has_private() {
+            checked = check_sql(&s, &access, a.str("sql")?).await?.join(";\n");
+            checked.as_str()
+        } else {
+            a.str("sql")?
+        };
+        // SQLite can open any file as another database, a hidden connection's too.
+        if sql::top_level_words(script).iter().any(|w| w == "ATTACH") && (a.scope.is_limited() || self.any_limits()) {
+            bail!("the user limits which databases AI tools can see, so ATTACH cannot be used");
+        }
         if !sql::is_read_only_for(s.kind(), script) {
             // Refused here, before the user is asked to approve something that cannot run.
             s.ensure_writable()?;
@@ -676,17 +869,49 @@ impl Toolbox {
         build: impl FnOnce(&[String]) -> Result<(Vec<RowChange>, KeyKind)>,
     ) -> Result<Json> {
         let s = self.session(a).await?;
-        let table = self.table(&s, a)?;
-        let pk = s.structure(&table).await?.primary_key();
-        let (changes, key_kind) = build(&pk)?;
+        let mut table = self.table(&s, a)?;
+        let access = self.access(&s);
+        let structure = if access.has_private() { readable_table(&s, &table).await? } else { s.structure(&table).await? };
+        let (changes, key_kind) = build(&structure.primary_key())?;
+        if access.has_private() {
+            table = structure.table.clone();
+            for change in &changes {
+                let (key, values): (&[_], &[_]) = match change {
+                    RowChange::Insert { values } => (&[], values),
+                    RowChange::Update { key, values } => (key, values),
+                    RowChange::Delete { key } => (key, &[]),
+                };
+                key.iter().chain(values).try_for_each(|(column, _)| ensure_not_private(&access, &table, column))?;
+            }
+        }
         let statements = s.changes_sql(&table, &changes, key_kind);
-        if a.0.get("dry_run").and_then(Json::as_bool).unwrap_or(false) {
+        if a.json.get("dry_run").and_then(Json::as_bool).unwrap_or(false) {
             return Ok(json!({"sql": statements}));
         }
         s.ensure_writable()?;
         self.gate.allow(&s, &statements.join("\n")).await?;
-        Ok(json!({"executed": s.apply_changes(&table, &changes, key_kind).await?}))
+        let executed = s.apply_changes(&table, &changes, key_kind).await.map_err(|e| private_error(&access, e))?;
+        Ok(json!({"executed": executed}))
     }
+
+    /// Whether the user limited any connection for AI tools.
+    fn any_limits(&self) -> bool {
+        let mut store = self.store.lock().unwrap();
+        let _ = store.reload();
+        store.list.connections.iter().any(|c| c.ai.is_limited())
+    }
+}
+
+fn visible_columns(access: &AiAccess, t: &TableStructure) -> Vec<String> {
+    t.columns.iter().map(|c| c.name.clone()).filter(|c| !access.is_private(&t.table, c)).collect()
+}
+
+/// A refused change can quote the whole row ("Failing row contains …").
+fn private_error(access: &AiAccess, e: anyhow::Error) -> anyhow::Error {
+    if !access.has_private() {
+        return e;
+    }
+    anyhow!("the database refused the change, and nothing was changed. Its message is kept from tools because it can quote private columns; the user can make the change in Quarry to see it")
 }
 
 fn check_key(key: &ColumnValues, pk: &[String]) -> Result<()> {
@@ -705,7 +930,10 @@ fn to_row(v: &Json) -> Result<ColumnValues> {
 }
 
 /// Typed access to tool arguments with clear errors for the model.
-struct Args(Json);
+struct Args {
+    json: Json,
+    scope: Scope,
+}
 
 impl Args {
     fn str(&self, key: &str) -> Result<&str> {
@@ -713,19 +941,19 @@ impl Args {
     }
 
     fn opt_str(&self, key: &str) -> Option<&str> {
-        self.0.get(key).and_then(Json::as_str).filter(|s| !s.is_empty())
+        self.json.get(key).and_then(Json::as_str).filter(|s| !s.is_empty())
     }
 
     fn opt_u64(&self, key: &str) -> Option<u64> {
-        self.0.get(key).and_then(Json::as_u64)
+        self.json.get(key).and_then(Json::as_u64)
     }
 
     fn row(&self, key: &str) -> Result<ColumnValues> {
-        to_row(self.0.get(key).ok_or_else(|| anyhow!("missing object argument {key:?}"))?)
+        to_row(self.json.get(key).ok_or_else(|| anyhow!("missing object argument {key:?}"))?)
     }
 
     fn parse<T: serde::de::DeserializeOwned>(&self, key: &str) -> Result<Option<T>> {
-        match self.0.get(key) {
+        match self.json.get(key) {
             None | Some(Json::Null) => Ok(None),
             Some(v) => serde_json::from_value(v.clone()).map(Some).with_context(|| format!("invalid {key}")),
         }

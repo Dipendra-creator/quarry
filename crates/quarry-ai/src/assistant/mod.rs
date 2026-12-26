@@ -14,7 +14,7 @@ use quarry_core::Session;
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::UnboundedSender;
 
-use crate::{Toolbox, WritePolicy};
+use crate::{Scope, Toolbox, WritePolicy};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -150,17 +150,23 @@ pub struct Chat {
     history: Vec<serde_json::Value>,
     /// CLI backends: the CLI's session id, for resuming.
     cli_session: Option<String>,
+    /// The connection has private columns.
+    private: bool,
 }
 
 impl Chat {
     pub fn new(session: Arc<Session>) -> Self {
-        Self { session, provider: None, history: vec![], cli_session: None }
+        Self { session, provider: None, history: vec![], cli_session: None, private: false }
     }
 
     /// Sends a user message and runs the turn to its end, reporting progress
     /// on `events`. After an error or cancellation the conversation continues
     /// from the last complete step.
     pub async fn send(&mut self, settings: &AiSettings, env: &AiEnv, text: &str, events: &UnboundedSender<ChatEvent>) -> Result<()> {
+        if !env.toolbox.is_visible(&self.session.config, &Scope::all()) {
+            anyhow::bail!("{} is hidden from AI tools. To use the assistant here, edit the connection and turn on \"Visible to AI\".", self.session.config.display_name());
+        }
+        self.private = env.toolbox.current_access(&self.session.config).has_private();
         // A different backend cannot read the other one's history.
         if self.provider != Some(settings.provider) {
             self.provider = Some(settings.provider);
@@ -178,11 +184,17 @@ impl Chat {
         let s = &self.session;
         let schema = s.schema().map(|x| format!(", schema \"{x}\"")).unwrap_or_default();
         let only_tools = if cli { "\nUse only the quarry tools to reach the database. Do not run shell commands or read files.\n" } else { "" };
+        let private = if self.private {
+            "\nSome columns are private: describe_table and schema_overview mark them. Their values are out of your reach. Leave those columns out of every query, name the columns you need instead of using *, and read base tables, not views. If a question needs a private column, say so.\n"
+        } else {
+            ""
+        };
         let access = if s.read_only() {
             "\nThe connection is in read-only mode: every change is refused. Read and write SQL as asked, but if the user wants a change made, tell them to switch the title bar's toggle to Full access first.\n"
         } else {
             ""
         };
+        let access = &format!("{private}{access}");
         if s.kind() == quarry_core::DriverKind::Redis {
             return self.redis_prompt(only_tools, access);
         }

@@ -4,7 +4,8 @@
 //! config dir, which only the user can read.
 //!
 //! Protocol: one JSON object per line each way.
-//! Request `{"token", "tool", "arguments"}`, reply `{"ok": …}` or `{"error": "…"}`.
+//! Request `{"token", "tool", "arguments", "only"}`, where `only` (optional)
+//! lists the connections the client is limited to; reply `{"ok": …}` or `{"error": "…"}`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -17,7 +18,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpStream};
 
-use crate::{APP_HIDDEN, Toolbox};
+use crate::{APP_HIDDEN, Scope, Toolbox};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct BridgeInfo {
@@ -62,10 +63,14 @@ async fn handle(stream: TcpStream, toolbox: Arc<Toolbox>, token: String) -> Resu
             bail!("wrong token");
         }
         let name = request["tool"].as_str().unwrap_or_default();
+        let scope = match &request["only"] {
+            Json::Null => Scope::all(),
+            only => Scope::only(serde_json::from_value(only.clone())?),
+        };
         let reply = if APP_HIDDEN.contains(&name) {
             json!({"error": format!("{name} is not available while the Quarry app manages the connections")})
         } else {
-            match toolbox.call(name, request["arguments"].clone()).await {
+            match toolbox.call_scoped(name, request["arguments"].clone(), &scope).await {
                 Ok(v) => json!({"ok": v}),
                 Err(e) => json!({"error": format!("{e:#}")}),
             }
@@ -80,6 +85,7 @@ pub struct BridgeClient {
     lines: Lines<BufReader<OwnedReadHalf>>,
     write: OwnedWriteHalf,
     token: String,
+    scope: Scope,
 }
 
 impl BridgeClient {
@@ -89,11 +95,16 @@ impl BridgeClient {
         let info: BridgeInfo = serde_json::from_str(&text)?;
         let stream = TcpStream::connect(("127.0.0.1", info.port)).await.context("the Quarry app is not running")?;
         let (read, write) = stream.into_split();
-        Ok(Self { lines: BufReader::new(read).lines(), write, token: info.token })
+        Ok(Self { lines: BufReader::new(read).lines(), write, token: info.token, scope: Scope::all() })
+    }
+
+    /// Limits every later call to the connections in `scope`.
+    pub fn limit(&mut self, scope: Scope) {
+        self.scope = scope;
     }
 
     pub async fn call(&mut self, tool: &str, arguments: Json) -> Result<Json> {
-        let request = json!({"token": self.token, "tool": tool, "arguments": arguments});
+        let request = json!({"token": self.token, "tool": tool, "arguments": arguments, "only": self.scope.names()});
         self.write.write_all(format!("{request}\n").as_bytes()).await?;
         let line = self.lines.next_line().await?.ok_or_else(|| anyhow!("the Quarry app closed the connection"))?;
         let mut reply: Json = serde_json::from_str(&line)?;

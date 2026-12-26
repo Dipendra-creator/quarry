@@ -440,6 +440,75 @@ pub struct ConnectionConfig {
     pub page_size: u32,
     /// "Over SSH": reach the database through this SSH server.
     pub ssh: Option<crate::ssh::SshConfig>,
+    /// What AI tools may see of this connection.
+    pub ai: AiAccess,
+}
+
+/// Limits on what AI tools (the assistant and MCP agents) may see of a
+/// connection. The app itself always shows everything.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AiAccess {
+    /// AI tools behave as if the connection did not exist.
+    pub hidden: bool,
+    /// Columns whose values AI tools never get, as `column` (in any table),
+    /// `table.column` or `schema.table.column`. Case does not matter.
+    pub private_columns: Vec<String>,
+}
+
+impl AiAccess {
+    /// Whether any limit is set.
+    pub fn is_limited(&self) -> bool {
+        self.hidden || self.has_private()
+    }
+
+    pub fn has_private(&self) -> bool {
+        self.patterns().next().is_some()
+    }
+
+    /// Reads the form's text: names separated by commas, semicolons or new lines.
+    pub fn parse_columns(text: &str) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for p in text.split([',', ';', '\n']).map(str::trim).filter(|p| !p.is_empty()) {
+            if !out.iter().any(|o| o.eq_ignore_ascii_case(p)) {
+                out.push(p.to_string());
+            }
+        }
+        out
+    }
+
+    /// Each entry as (schema, table, column), lower-cased.
+    fn patterns(&self) -> impl Iterator<Item = (Option<String>, Option<String>, String)> + '_ {
+        self.private_columns.iter().filter(|p| !p.trim().is_empty()).map(|p| {
+            let clean = |s: &str| s.trim().trim_matches(|c| matches!(c, '"' | '`' | '[' | ']')).to_lowercase();
+            // The column is what follows the last dot; a table may not be named.
+            let mut parts: Vec<String> = p.split('.').map(clean).collect();
+            let column = parts.pop().unwrap_or_default();
+            let table = parts.pop().filter(|t| !t.is_empty() && t != "*");
+            let schema = parts.pop().filter(|s| !s.is_empty() && s != "*");
+            (schema, table, column)
+        })
+    }
+
+    /// Whether AI tools must not see the values of `column` in `table`.
+    pub fn is_private(&self, table: &crate::schema::TableRef, column: &str) -> bool {
+        let (name, column) = (table.name.to_lowercase(), column.to_lowercase());
+        let schema = table.schema.as_deref().map(str::to_lowercase);
+        self.patterns().any(|(s, t, c)| {
+            c == column
+                && t.is_none_or(|t| t == name)
+                // A table without a schema (MySQL, SQLite) may be the one meant.
+                && s.is_none_or(|s| schema.as_ref().is_none_or(|x| *x == s))
+        })
+    }
+
+    /// Lower-cased names of the private columns, whatever their table.
+    pub fn column_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.patterns().map(|(_, _, c)| c).collect();
+        names.sort();
+        names.dedup();
+        names
+    }
 }
 
 impl Default for ConnectionConfig {
@@ -464,6 +533,7 @@ impl Default for ConnectionConfig {
             show_system_schemas: false,
             page_size: 300,
             ssh: None,
+            ai: AiAccess::default(),
         }
     }
 }
@@ -520,4 +590,27 @@ pub struct ConnectionGroup {
 
 fn yes() -> bool {
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::schema::TableRef;
+
+    #[test]
+    fn private_columns() {
+        let ai = AiAccess { hidden: false, private_columns: AiAccess::parse_columns("Email, users.phone,\n public.cards.number; email") };
+        assert_eq!(ai.private_columns.len(), 3, "duplicates are dropped");
+        let t = |s: Option<&str>, n: &str| TableRef::new(s, n);
+        assert!(ai.is_private(&t(Some("public"), "Users"), "EMAIL"));
+        assert!(ai.is_private(&t(None, "people"), "email"), "a bare name means every table");
+        assert!(ai.is_private(&t(None, "users"), "phone") && !ai.is_private(&t(None, "people"), "phone"));
+        assert!(ai.is_private(&t(Some("public"), "cards"), "number") && !ai.is_private(&t(Some("old"), "cards"), "number"));
+        assert!(ai.is_private(&t(None, "cards"), "number"), "no schema to tell apart: private");
+        assert!(ai.is_limited() && !AiAccess::default().is_limited());
+        assert_eq!(ai.column_names(), ["email", "number", "phone"]);
+        // Connection files written before this setting existed still load.
+        let old: ConnectionConfig = serde_json::from_str(r#"{"id": "x", "name": "Old", "driver": "sqlite"}"#).unwrap();
+        assert!(!old.ai.is_limited());
+    }
 }

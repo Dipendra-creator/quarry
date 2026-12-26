@@ -21,7 +21,7 @@ pub mod store;
 pub mod value;
 
 pub use changes::{KeyKind, RowChange};
-pub use model::{ConnTag, ConnectionConfig, ConnectionGroup, DriverKind, SafeMode, SslMode};
+pub use model::{AiAccess, ConnTag, ConnectionConfig, ConnectionGroup, DriverKind, SafeMode, SslMode};
 pub use query::{BrowseRequest, Filter, FilterOp, QueryResult, ResultColumn, Sort};
 pub use schema::{ColumnInfo, ForeignKeyInfo, IndexInfo, Item, ItemKind, TableRef, TableStructure};
 pub use session::{Outcome, Session, SessionManager, StatementOutcome};
