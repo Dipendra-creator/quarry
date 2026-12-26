@@ -101,6 +101,13 @@ through `quarry-ai`.
   table from a file, `address` a connection from a URL, `tabs` keeps open tabs, and `looks` how each table was left.
 - `clip`, `choices` and `hint` serve the grid: blocks of cells as text, what a cell can be
   set to, and what a value may mean.
+- `origin` finds out which table and row each cell of a query's result comes from, so that it
+  can be changed there; when it is not sure, it says why and nothing can be edited. `links`
+  reads the foreign keys of a schema at once. `profile` sums up a column.
+- `workbench` puts results, tables and files into a SQLite file of Quarry's own. `everywhere`
+  runs one reading query on several databases and puts the answers together. `madeup` fills a
+  table with made-up rows that keep its keys, unique indexes and plain checks. `sqlfiles` lists
+  and writes `.sql` files.
 - `types` translates column types between engines through a common form. `copy` plans and
   runs a copy of tables, `compare` finds differences in structure and rows, and `dump`
   writes a database as an SQL script. `testcopy` builds on `copy`: it picks some rows and
@@ -133,11 +140,13 @@ segmented footers, pill tabs and driver badges.
 | `data_view.rs` + `grid.rs` | Table data with staged edits, and the structure view |
 | `document_view.rs` | JSON view of MongoDB collections and Redis keys |
 | `query_editor.rs`, `completion.rs` | SQL editor, result tabs and autocomplete |
+| `result_edits.rs` | Changing the rows of a query's result |
+| `workbench.rs`, `everywhere.rs`, `fill.rs`, `summary.rs` | Their dialogs: the workbench, several databases, made-up rows, a column's summary |
 | `row_detail.rs` | Every field of the selected row |
 | `picker.rs` | Open Anything and the database switcher |
 | `plan_view.rs` | How a query is run, as steps |
 | `viewer.rs`, `find_value.rs`, `new_table.rs` | The whole value of a cell, a value in every table, and new tables |
-| `processes.rs` | Running server sessions |
+| `processes.rs` | Running server sessions, and which one holds up others |
 | `guard.rs` | Safe-mode confirmation |
 | `preferences.rs`, `shortcuts.rs` | Preferences and keyboard shortcuts |
 | `backup.rs` | Backup and restore |

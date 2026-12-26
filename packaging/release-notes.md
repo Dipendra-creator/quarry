@@ -1,5 +1,27 @@
 Native database client, SQL editor and AI assistant for PostgreSQL, MySQL, MariaDB, Microsoft SQL Server, SQLite, CockroachDB, YugabyteDB, TiDB, ClickHouse, Redis and MongoDB. MIT licensed.
 
+## What's new in 0.6.0
+
+**The workbench.** Put query results, tables and CSV, Excel, OpenDocument or JSON files side by side and join them with SQL, whatever database each came from. It is a SQLite database on your computer. Choose Add to the workbench in an Export menu, or Open data files in the connections window.
+
+**Edit the rows of a query's result.** Double-click a cell, also in a join. Quarry works out which row of which table it is, stages the change and shows the SQL first, as in a table. Where it cannot be sure, it says why and changes nothing.
+
+**One query on several databases.** Run on Several Databases, in the Run menu, asks the databases of a server, the schemas of a PostgreSQL database or several connections, and shows one result that says where each row is from. Only queries that read.
+
+**A folder of SQL files** in the Queries list, such as one your team shares with git. Ctrl+S writes the open file, and asks first if someone else changed it since.
+
+**Made-up rows.** Fill a table to try something out. Foreign keys, unique columns and simple checks are kept.
+
+**Joins written for you.** After JOIN, autocomplete offers the tables that a foreign key links, with the ON part.
+
+**Rows that point here.** Beside a row, see how many rows of other tables belong to it, and open them.
+
+**Who holds up whom.** The process list says which session others wait for. PostgreSQL, MySQL, MariaDB and SQL Server.
+
+**Columns.** Right-click a header to pin or hide a column, or to see a summary of its values.
+
+**Also new:** find a text in a result (Ctrl+F), keep a result to compare it with the next run, and refresh a materialized view from the sidebar.
+
 ## What's new in 0.5.0
 
 **ClickHouse.** Connect to ClickHouse or ClickHouse Cloud, browse, query, chart, see plans, import files and make tables from them. Rows are read-only in the grid, because ClickHouse is not made for changing single rows.

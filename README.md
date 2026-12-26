@@ -159,7 +159,8 @@ and a Vulkan-capable graphics driver are required.
 Settings live in `%APPDATA%\Quarry` on Windows, `~/Library/Application Support/Quarry` on
 macOS and `~/.config/Quarry` on Linux: `connections.json`, `queries.json`,
 `history.jsonl`, `settings.json`, `keymap.json` (your keyboard shortcuts), `backups.json`,
-`dashboards.json`, `known_hosts`, `tabs` (the tabs to open again) and `tables` (how each table was left). Set `QUARRY_CONFIG_DIR` to use another
+`dashboards.json`, `known_hosts`, `tabs` (the tabs to open again), `tables` (how each table was left)
+and `workbench.db` (the rows you put in the workbench). Set `QUARRY_CONFIG_DIR` to use another
 folder. Passwords and API keys never go into these files. They are stored in Windows
 Credential Manager, the macOS Keychain or the Linux kernel keyring, under the service name
 `quarry`.
@@ -198,9 +199,13 @@ OpenAI API instead, open Preferences → AI (<kbd>Ctrl</kbd>+<kbd>,</kbd>).
   as tab-separated text, CSV, JSON, a Markdown table, `INSERT` or `UPDATE` statements or a
   list for `IN (…)`, paste a block from a spreadsheet, and see the sum, average, least and
   greatest of what is selected.
+- **Columns:** pin the ones you compare with, hide the ones you do not need, and ask for a
+  summary of one: how many values, how many different ones, the least, the greatest and the
+  most common. Right-click a column's header.
 - **The whole value** of a cell in a window of its own, with JSON laid out and what it may
   mean: the moment behind a Unix time, the text behind base64, what a token says.
-- **Row detail pane** showing every field of the selected row, editable for tables.
+- **Row detail pane** showing every field of the selected row, editable for tables, and
+  under it the rows of other tables that point to this one, with a count and a click to see them.
 - **Structure:** columns, indexes and foreign keys. Adding, editing and dropping columns and
   indexes are staged as `ALTER` statements. Plus a DDL view. Triggers are in the sidebar,
   under the table they belong to, and tables and views can be renamed there.
@@ -209,6 +214,9 @@ OpenAI API instead, open Preferences → AI (<kbd>Ctrl</kbd>+<kbd>,</kbd>).
   table and fills it. Dropping a file on the window does the same.
 - **Find a value** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>) looks for a text or number in
   every column of every table.
+- **Made-up rows:** fill a table with up to 100,000 of them to try something out. Foreign keys
+  point to rows that are there, unique columns stay unique, simple checks are kept, and
+  a column that has rows gets values like those. You see what each column gets first.
 - **Clone a table** with its indexes and links, with or without its rows, from its menu in
   the sidebar. Triggers and permissions stay behind.
 - **Import and export:** export to CSV, Excel, JSON, Markdown or SQL, and import CSV or JSON
@@ -245,7 +253,14 @@ the grid, with its filters and inline editing, when you want rows and columns.
 
 <img src="docs/assets/screenshots/ask-ai.png" alt="The SQL editor with a highlighted query, its 64 result rows below, and the Ask AI menu open with Explain, Optimize and Fix." width="100%">
 
-- Syntax highlighting and autocomplete for keywords, tables, columns and `alias.column`.
+- Syntax highlighting and autocomplete for keywords, tables, columns and `alias.column`. After
+  `JOIN` it offers the tables that a foreign key links, with the `ON` written out.
+- **Edit the rows of a result.** Where Quarry can tell which row of which table a cell comes
+  from, also through joins, a double click changes it, with the same staging and preview as
+  in a table. Where it cannot, it says why. <kbd>Ctrl</kbd>+<kbd>F</kbd> finds a text in the result.
+- **Run on several databases:** one query that reads, on the databases of a server, the
+  schemas of a PostgreSQL database or several connections. The rows come back as one
+  result that says where each is from.
 - Run the statement under the cursor or the selection (<kbd>Ctrl</kbd>+<kbd>Enter</kbd>), or
   everything (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd>), with an automatic `LIMIT`.
 - **Stop** a running query. PostgreSQL, MySQL, MariaDB, SQLite and ClickHouse end the
@@ -254,7 +269,7 @@ the grid, with its filters and inline editing, when you want rows and columns.
   until you press Commit or Roll back. For PostgreSQL, MySQL, MariaDB, SQL Server and SQLite.
 - A result tab per statement, with messages and errors, and what the server says on the way
   (`RAISE NOTICE`, warnings) on PostgreSQL, MySQL and MariaDB. A long script gets a summary
-  of all its statements. Export results.
+  of all its statements. Export results, or keep one to compare it with the next run.
 - **Show plan** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd>): how the server would run a query,
   as steps in plain words with the share of the work each one has, and what stands out, such
   as a whole table read for a few rows. **Run and measure** adds real times. For every SQL
@@ -264,7 +279,9 @@ the grid, with its filters and inline editing, when you want rows and columns.
 
 - Write `:name` in a query, and Quarry asks for its value when you run it. What you typed
   last is there the next time.
-- Beautify and uglify, save to the Queries list or to a `.sql` file, and open `.sql` files.
+- **A folder of `.sql` files** in the sidebar, such as one that your team shares with git.
+  <kbd>Ctrl</kbd>+<kbd>S</kbd> writes the open file, and asks first if someone else changed it since.
+- Beautify and uglify, and save to the Queries list or to a `.sql` file.
 - **Ask AI** explains, optimizes or fixes the current query in one click.
 
 ### Charts and dashboards
@@ -279,6 +296,15 @@ the grid, with its filters and inline editing, when you want rows and columns.
 - **Add to dashboard** keeps the query, never its results. Dashboards refresh when you ask,
   or every few minutes while their window is open. Only queries that just read can be on
   one, on connections of their own that are read-only.
+
+### The workbench: join anything with anything
+
+Put a query's result, a table or a CSV, Excel, OpenDocument or JSON file into the
+**workbench**, and join them there with SQL: orders from PostgreSQL with customers from MySQL and a
+price list from Excel. It is a SQLite database on your computer. The rows are copies, up to
+500,000 at a time, and adding the same one again takes its newest rows. Choose **Add to the
+workbench…** in an Export menu, or **Open data files…** in the connections window. When a
+connection has limits for AI, AI tools do not see the workbench that holds its rows.
 
 ### Undo, and a look before you leap
 
@@ -349,7 +375,8 @@ MariaDB, SQL Server and SQLite.
   skip the prompt for `SELECT`/`SHOW`/`EXPLAIN`.
 - **Workspace:** several connections in one window, preview tabs, tabs that come back with
   their connection, unsaved SQL included, an Items / Queries / History sidebar, a console log, a database switcher (<kbd>Ctrl</kbd>+<kbd>K</kbd>),
-  Open Anything (<kbd>Ctrl</kbd>+<kbd>P</kbd>) and a process list (<kbd>Ctrl</kbd>+<kbd>.</kbd>).
+  Open Anything (<kbd>Ctrl</kbd>+<kbd>P</kbd>) and a process list (<kbd>Ctrl</kbd>+<kbd>.</kbd>) that says which session
+  holds up the others (PostgreSQL, MySQL, MariaDB and SQL Server).
 - **Themes:** Quarry and Classic, each light and dark, or whatever your system uses. The
   text of tables and SQL grows and shrinks with <kbd>Ctrl</kbd>+<kbd>=</kbd> and
   <kbd>Ctrl</kbd>+<kbd>-</kbd>.
