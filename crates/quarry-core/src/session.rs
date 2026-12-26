@@ -551,11 +551,24 @@ impl Session {
         let structure = self.structure(table).await?;
         let rows = crate::import::parse_csv(csv, delimiter);
         let statements = crate::import::insert_statements(self.dialect(), table, &structure, &rows, empty_as_null, 500)?;
-        self.driver().execute_batch(&statements).await?;
-        let what = format!("imported {} rows into {}", rows.len().saturating_sub(1), table.qualified());
+        self.import_all(table, &statements, rows.len().saturating_sub(1)).await
+    }
+
+    /// The same for a JSON list of objects, or an object per line.
+    pub async fn import_json(&self, table: &TableRef, json: &str) -> Result<usize> {
+        self.ensure_writable()?;
+        let structure = self.structure(table).await?;
+        let (header, rows) = crate::import::parse_json(json)?;
+        let statements = crate::import::insert_rows(self.dialect(), table, &structure, &header, &rows, 500)?;
+        self.import_all(table, &statements, rows.len()).await
+    }
+
+    async fn import_all(&self, table: &TableRef, statements: &[String], rows: usize) -> Result<usize> {
+        self.driver().execute_batch(statements).await?;
+        let what = format!("imported {} into {}", crate::chart::count(rows as u64, "row"), table.qualified());
         self.record_history(&format!("-- {what}"));
-        self.note_change(&what, "A CSV import cannot be undone from here. Delete the rows it added.");
-        Ok(rows.len().saturating_sub(1))
+        self.note_change(&what, "An import cannot be undone from here. Delete the rows it added.");
+        Ok(rows)
     }
 
     /// The server's plan for `statement`. `analyze` runs it to report real

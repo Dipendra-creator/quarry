@@ -74,6 +74,26 @@ impl Dialect {
         }
     }
 
+    /// What someone typed for a parameter, as SQL: a number, `NULL`, or text.
+    /// Quotes around it make it text whatever it looks like.
+    pub fn typed(self, input: &str) -> String {
+        let t = input.trim();
+        if t.eq_ignore_ascii_case("null") {
+            return "NULL".into();
+        }
+        if t.len() >= 2 && t.starts_with('\'') && t.ends_with('\'') {
+            return self.string_literal(&t[1..t.len() - 1].replace("''", "'"));
+        }
+        // 007 is a code, not a number.
+        let plain = t.strip_prefix('-').unwrap_or(t);
+        let (whole, part) = plain.split_once('.').unwrap_or((plain, "0"));
+        let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+        if digits(whole) && digits(part) && (whole == "0" || !whole.starts_with('0')) {
+            return if t.starts_with('-') { format!("({t})") } else { t.into() };
+        }
+        self.string_literal(input)
+    }
+
     /// `expr` cast to text where the server needs it for LIKE on any type.
     fn as_text(self, column: &str) -> String {
         match self.base() {
@@ -272,6 +292,56 @@ pub fn split_statements(script: &str) -> Vec<Statement> {
     }
     push(&mut out, start, bytes.len());
     out
+}
+
+/// The `:name` parameters of a script, in order, each as often as it is
+/// used. Quotes, comments, casts (`::int`), `:=` and array slices are not.
+pub fn parameters(kind: DriverKind, script: &str) -> Vec<(Range<usize>, String)> {
+    let bytes = script.as_bytes();
+    let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b >= 0x80;
+    let mut out = vec![];
+    let (mut i, mut brackets) = (0, 0);
+    while i < bytes.len() {
+        match bytes[i] {
+            b'[' if kind == DriverKind::SqlServer => i = bytes[i..].iter().position(|b| *b == b']').map_or(bytes.len(), |p| i + p + 1),
+            b'[' => (brackets, i) = (brackets + 1, i + 1),
+            b']' => (brackets, i) = ((brackets - 1).max(0), i + 1),
+            b'\'' | b'"' | b'`' => i = skip_quoted(bytes, i),
+            b'-' if bytes.get(i + 1) == Some(&b'-') => i = skip_line(bytes, i),
+            b'#' if kind.is_mysql() => i = skip_line(bytes, i),
+            b'/' if bytes.get(i + 1) == Some(&b'*') => i = skip_block_comment(bytes, i),
+            b'$' => i = skip_dollar(script, i),
+            b':' => {
+                let start = i;
+                i += 1;
+                if bytes.get(i) == Some(&b':') {
+                    i += 1;
+                    continue;
+                }
+                let end = i + bytes[i..].iter().take_while(|b| word(**b)).count();
+                let name = &script[i..end];
+                let joined = start > 0 && (word(bytes[start - 1]) || matches!(bytes[start - 1], b')' | b']'));
+                if brackets == 0 && !joined && name.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_') {
+                    out.push((start..end, name.to_string()));
+                }
+                i = end.max(i);
+            }
+            _ => i += 1,
+        }
+    }
+    out
+}
+
+/// The script with each `:name` replaced by what `value` gives for it.
+pub fn fill_parameters(kind: DriverKind, script: &str, value: impl Fn(&str) -> String) -> String {
+    let mut out = String::new();
+    let mut at = 0;
+    for (range, name) in parameters(kind, script) {
+        out.push_str(&script[at..range.start]);
+        out.push_str(&Dialect(kind).typed(&value(&name)));
+        at = range.end;
+    }
+    out + &script[at..]
 }
 
 fn skip_quoted(bytes: &[u8], at: usize) -> usize {
@@ -783,6 +853,26 @@ fn tokenize(sql: &str) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::query::Sort;
+
+    #[test]
+    fn parameters_are_found_and_filled() {
+        let names = |kind, sql: &str| parameters(kind, sql).into_iter().map(|p| p.1).collect::<Vec<_>>();
+        let pg = DriverKind::Postgres;
+        assert_eq!(names(pg, "select * from t where a = :a and b>=:b_2 or c = :a"), ["a", "b_2", "a"]);
+        assert!(names(pg, "select a::int, ':x', \":y\", arr[1:n], arr[:n], arr[i :n] -- :z\n, /* :w */ $$ :v $$").is_empty());
+        assert_eq!(names(pg, "select data #>> '{a}', :q::date"), ["q"]);
+        assert!(names(DriverKind::MySql, "set @a := 1; # :b\nselect 1").is_empty());
+        assert!(names(DriverKind::SqlServer, "select [a :b] from t").is_empty());
+        let fill = |kind, sql: &str, v: &str| fill_parameters(kind, sql, |_| v.to_string());
+        assert_eq!(fill(pg, "a = :x and b < 5-:x;", "-3"), "a = (-3) and b < 5-(-3);");
+        assert_eq!(fill(pg, "a = :x", "O'Hara; drop table t"), "a = 'O''Hara; drop table t'");
+        assert_eq!(fill(pg, "a = :x", "007"), "a = '007'");
+        assert_eq!(fill(pg, "a = :x", "'12'"), "a = '12'");
+        assert_eq!(fill(pg, "a = :x", "12.50"), "a = 12.50");
+        assert_eq!(fill(pg, "a is :x", "null"), "a is NULL");
+        assert_eq!(fill(DriverKind::MySql, "a = :x", "a\\'b"), "a = 'a\\\\''b'");
+        assert_eq!(fill(DriverKind::SqlServer, "é = :naïve, 1", ""), "é = N'', 1");
+    }
 
     #[test]
     fn splits_respecting_quotes_comments_and_dollars() {

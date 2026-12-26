@@ -4,8 +4,10 @@ use std::rc::Rc;
 
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::v_flex;
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::*;
+
+use crate::theme::PaletteExt as _;
 
 pub fn error(title: &str, message: &str, window: &mut Window, cx: &mut App) {
     let (title, message) = (SharedString::from(title.to_string()), SharedString::from(message.to_string()));
@@ -71,4 +73,40 @@ pub fn ask(
             })
     });
     window.focus(&focus, cx);
+}
+
+/// Asks for the values of a query's parameters; `fields`: each name with
+/// what was typed for it last.
+pub fn ask_values(fields: Vec<(String, String)>, window: &mut Window, cx: &mut App, on_ok: impl Fn(Vec<(String, String)>, &mut Window, &mut App) + 'static) {
+    let inputs: Rc<Vec<(SharedString, Entity<InputState>)>> =
+        Rc::new(fields.into_iter().map(|(name, last)| (name.into(), cx.new(|cx| InputState::new(window, cx).default_value(last)))).collect());
+    let on_ok = Rc::new(on_ok);
+    let focus = inputs.first().map(|i| i.1.read(cx).focus_handle(cx));
+    window.open_alert_dialog(cx, move |alert, _, cx| {
+        let (on_ok, inputs, shown, p) = (on_ok.clone(), inputs.clone(), inputs.clone(), cx.palette().clone());
+        alert
+            .title("Values for this query")
+            .content(move |content, _, _| {
+                content.child(
+                    v_flex()
+                        .gap(px(8.))
+                        .child(
+                            v_flex().id("values").max_h(px(360.)).overflow_y_scroll().gap(px(8.)).children(shown.iter().map(|(name, input)| {
+                                h_flex().gap(px(10.)).child(div().w(px(130.)).flex_shrink_0().truncate().child(name.clone())).child(Input::new(input))
+                            })),
+                        )
+                        .child(div().text_size(px(11.)).text_color(p.secondary_text).child("A number goes in as a number, NULL as NULL and the rest as text. To make a number text, write it as '42'.")),
+                )
+            })
+            .ok_text("Run")
+            .show_cancel(true)
+            .on_ok(move |_, window, cx| {
+                let values = inputs.iter().map(|(n, i)| (n.to_string(), i.read(cx).value().to_string())).collect();
+                on_ok(values, window, cx);
+                true
+            })
+    });
+    if let Some(focus) = focus {
+        window.focus(&focus, cx);
+    }
 }

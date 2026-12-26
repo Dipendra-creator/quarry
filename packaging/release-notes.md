@@ -10,6 +10,12 @@ Native database client, SQL editor and AI assistant for PostgreSQL, MySQL, Maria
 
 **Tools for whole databases**, for PostgreSQL, MySQL, MariaDB, SQL Server and SQLite: compare two databases and get the SQL that brings one in line (Quarry never runs it), copy tables between engines, move a whole database and compare every row afterwards, make a safe test copy with made-up names, emails and phones, and examine a database with the doctor.
 
+**A diagram of your tables**, with a line for every foreign key, to look at or save as SVG.
+
+**Values in queries.** Write :name in a query and Quarry asks for its value when you run it.
+
+**Import JSON** into a table, beside CSV: a list of objects, or an object per line.
+
 **Automatic backups** every few hours, days or weeks while Quarry is open. Backups now also work over SSH, for SQL Server and CockroachDB, and without the database's own tools for PostgreSQL, MySQL and MariaDB: Quarry then writes an SQL script itself.
 
 **Move connections** to another computer in one file, locked with a passphrase. You choose whether passwords go in.

@@ -196,7 +196,8 @@ OpenAI API instead, open Preferences → AI (<kbd>Ctrl</kbd>+<kbd>,</kbd>).
 - **Row detail pane** showing every field of the selected row, editable for tables.
 - **Structure:** columns, indexes and foreign keys. Adding, editing and dropping columns and
   indexes are staged as `ALTER` statements. Plus a DDL view.
-- **Import and export:** export to CSV, JSON or SQL, and import CSV.
+- **Import and export:** export to CSV, JSON or SQL, and import CSV or JSON (a list of
+  objects, or an object per line).
 
 ### Redis and MongoDB
 
@@ -233,6 +234,8 @@ the grid, with its filters and inline editing, when you want rows and columns.
 - Run the statement under the cursor or the selection (<kbd>Ctrl</kbd>+<kbd>Enter</kbd>), or
   everything (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd>), with an automatic `LIMIT`.
 - A result tab per statement, with messages and errors. Export results.
+- Write `:name` in a query, and Quarry asks for its value when you run it. What you typed
+  last is there the next time.
 - Beautify and uglify, save to the Queries list or to a `.sql` file, and open `.sql` files.
 - **Ask AI** explains, optimizes or fixes the current query in one click.
 
@@ -272,6 +275,7 @@ MariaDB, SQL Server and SQLite.
 
 | Tool | What it does | What to know |
 | --- | --- | --- |
+| **Diagram** | Draws a schema's tables with a line for every foreign key. Click a table to see only its links, and save the drawing as SVG | One schema at a time |
 | **Compare databases** | Finds what differs in structure and, if you want, in rows, and writes the SQL that brings the second in line | Quarry never runs that SQL. Statements that can lose data are comments until you turn them on. Triggers, permissions, comments and check constraints are not compared |
 | **Copy tables** | Copies tables between any two of the engines, such as MySQL to PostgreSQL, with types, keys, indexes and links | Shows a plan with everything it has to change first. A copy cannot be undone |
 | **Move a database** | Copies every table, then compares every row with the original. Views and functions move too between two servers of the same engine | The original stays as it is. Triggers, users and permissions are not moved, and what needs your hand is listed |
@@ -279,6 +283,8 @@ MariaDB, SQL Server and SQLite.
 | **Database doctor** | Finds missing and doubled indexes, tables full of dead rows, row numbers that run out, transactions left open and the slowest queries, with SQL that solves what can be solved | It only reads. Slow queries need `pg_stat_statements` on PostgreSQL and the performance schema on MariaDB |
 | **Automatic backups** | Backs up connections every few hours, days or weeks, and keeps the newest | Only while Quarry is open; a missed one runs when you open it again. The files are not encrypted. The connection's password must be stored |
 | **Move connections** | Your connections in one file for another computer, locked with a passphrase ([`age`](https://age-encryption.org)) | You choose whether passwords go in. Without the passphrase the file cannot be opened, by anyone |
+
+<img src="docs/assets/screenshots/diagram.png" alt="A diagram of six tables. Lines with a fork at the many side go from orders to customers, from order_items to orders and products, and from products to categories." width="100%">
 
 ### Connect anywhere, safely
 
@@ -614,10 +620,9 @@ Features TablePlus has that Quarry does not have yet:
 - [ ] Drivers: ClickHouse, DuckDB, Oracle, Redshift, Greenplum, Vertica, Cassandra,
       Snowflake, BigQuery, libSQL/Turso, Cloudflare D1, DynamoDB, Elasticsearch
 - [ ] Redis Cluster and Sentinel, and searching keys on the server beyond the first 10,000
-- [ ] ER diagram, user and privilege management
-- [ ] Query parameters and variables, JSON viewer and quick look, map view
+- [ ] User and privilege management
+- [ ] JSON viewer and quick look, map view
 - [ ] Create Table and Clone Table dialogs (today: SQL templates from the sidebar "+" menu)
-- [ ] Import of SQL dumps and JSON through dialogs (today: open a `.sql` file and run it)
 - [ ] Plugins, more UI languages
 
 ## Contributing

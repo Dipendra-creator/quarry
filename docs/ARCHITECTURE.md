@@ -95,6 +95,8 @@ through `quarry-ai`.
   Its tests compare what it says with what real servers do. `doctor` examines a database.
 - `chart` turns a result into labels and series, and keeps `dashboards.json`. It draws
   nothing.
+- `diagram` places a schema's tables and links, without drawing them on the screen, and
+  writes the SVG.
 - `transfer` writes and reads the locked file of connections (`age`, scrypt passphrase).
 - `runtime()` is a shared Tokio runtime for hosts that are not built on Tokio, such as
   GPUI.

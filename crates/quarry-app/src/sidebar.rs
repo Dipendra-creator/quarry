@@ -311,7 +311,7 @@ impl Sidebar {
         );
     }
 
-    fn import_csv(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+    fn import_file(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let item = self.items[ix].clone();
         let session = self.session.clone();
         let rx = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
@@ -328,7 +328,11 @@ impl Sidebar {
                             let table = item.table.clone();
                             let r = db(async move {
                                 let text = std::fs::read_to_string(&path)?;
-                                let tsv = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("tsv"));
+                                let is = |kinds: &[&str]| path.extension().is_some_and(|e| kinds.iter().any(|k| e.eq_ignore_ascii_case(k)));
+                                if is(&["json", "jsonl", "ndjson"]) {
+                                    return session.import_json(&table, &text).await;
+                                }
+                                let tsv = is(&["tsv"]);
                                 let delimiter = if tsv { '\t' } else { ',' };
                                 session.import_csv(&table, &text, delimiter, true).await
                             })
@@ -473,8 +477,8 @@ impl Sidebar {
                         if item.kind == ItemKind::Table {
                             let this = this.clone();
                             m = m
-                                .item(PopupMenuItem::new("Import CSV...").on_click(move |_, window, cx| {
-                                    let _ = this.update(cx, |s, cx| s.import_csv(ix, window, cx));
+                                .item(PopupMenuItem::new("Import CSV or JSON...").on_click(move |_, window, cx| {
+                                    let _ = this.update(cx, |s, cx| s.import_file(ix, window, cx));
                                 }))
                                 .item(act("Truncate...", true));
                         }

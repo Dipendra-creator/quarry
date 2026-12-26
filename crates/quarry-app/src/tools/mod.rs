@@ -13,12 +13,14 @@ pub mod backups;
 mod compare;
 mod connections;
 mod copy;
+mod diagram;
 mod doctor;
 mod endpoint;
 mod testcopy;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Page {
+    Diagram,
     Compare,
     CopyTables,
     MoveDatabase,
@@ -29,10 +31,11 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Page; 7] = [Page::Compare, Page::CopyTables, Page::MoveDatabase, Page::TestCopy, Page::Doctor, Page::Backups, Page::Connections];
+    pub const ALL: [Page; 8] = [Page::Diagram, Page::Compare, Page::CopyTables, Page::MoveDatabase, Page::TestCopy, Page::Doctor, Page::Backups, Page::Connections];
 
     pub fn label(self) -> &'static str {
         match self {
+            Page::Diagram => "Diagram",
             Page::Compare => "Compare databases",
             Page::CopyTables => "Copy tables",
             Page::MoveDatabase => "Move a database",
@@ -45,6 +48,7 @@ impl Page {
 
     pub fn icon(self) -> IconName {
         match self {
+            Page::Diagram => IconName::Workflow,
             Page::Compare => IconName::GitCompareArrows,
             Page::CopyTables => IconName::CopyPlus,
             Page::MoveDatabase => IconName::Truck,
@@ -57,6 +61,7 @@ impl Page {
 
     fn about(self) -> &'static str {
         match self {
+            Page::Diagram => "See a database's tables, and which refers to which.",
             Page::Compare => "Find what differs between two databases, and get the SQL that brings the second in line.",
             Page::CopyTables => "Copy tables from one database to another, also between engines, such as MySQL to PostgreSQL.",
             Page::MoveDatabase => "Copy a whole database to another place, then compare every row with the original. The original stays as it is.",
@@ -69,6 +74,7 @@ impl Page {
 
     fn build(self, window: &mut Window, cx: &mut App) -> AnyView {
         match self {
+            Page::Diagram => cx.new(|cx| diagram::Diagram::new(window, cx)).into(),
             Page::Compare => cx.new(|cx| compare::Compare::new(window, cx)).into(),
             Page::CopyTables => cx.new(|cx| copy::Copy::new(copy::Mode::Tables, window, cx)).into(),
             Page::MoveDatabase => cx.new(|cx| copy::Copy::new(copy::Mode::Database, window, cx)).into(),

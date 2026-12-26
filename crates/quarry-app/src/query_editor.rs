@@ -1,5 +1,6 @@
 //! SQL editor tab with per-statement result tabs.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
@@ -61,6 +62,8 @@ pub struct QueryEditor {
     show: Show,
     /// The chart that was last set up here, for the next run.
     chart_spec: Option<ChartSpec>,
+    /// What was typed last for each `:name` in the SQL.
+    values: HashMap<String, String>,
     running: bool,
     limit: Option<u32>,
     focus: FocusHandle,
@@ -101,6 +104,7 @@ impl QueryEditor {
             active: 0,
             show: Show::Data,
             chart_spec: None,
+            values: HashMap::new(),
             running: false,
             limit,
             focus: cx.focus_handle(),
@@ -210,6 +214,44 @@ Find the cause and give me a corrected query:
         }
         // Ctrl+Enter while autocomplete is showing runs the query; close the list.
         self.editor.update(cx, |e, cx| e.dismiss_completion_overlay(cx));
+        self.with_values(script, window, cx, |this, script, window, cx| this.run_filled(script, window, cx));
+    }
+
+    /// Asks for the values of the script's `:name` parameters, if it has any,
+    /// and goes on with the script that has them filled in.
+    fn with_values(&mut self, script: String, window: &mut Window, cx: &mut Context<Self>, then: impl Fn(&mut Self, String, &mut Window, &mut Context<Self>) + 'static) {
+        let kind = self.session.kind();
+        let mut names: Vec<String> = vec![];
+        if kind.is_sql() {
+            for (_, name) in sql::parameters(kind, &script) {
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+        }
+        if names.is_empty() {
+            return then(self, script, window, cx);
+        }
+        let last = names.iter().map(|n| (n.clone(), self.values.get(n).cloned().unwrap_or_default())).collect();
+        let this = cx.entity().downgrade();
+        let then = std::rc::Rc::new(then);
+        prompt::ask_values(last, window, cx, move |values, window, cx| {
+            let (this, script, then) = (this.clone(), script.clone(), then.clone());
+            // The next question opens once this one has closed.
+            window.defer(cx, move |window, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    let filled = sql::fill_parameters(kind, &script, |n| values.iter().find(|v| v.0 == n).map(|v| v.1.clone()).unwrap_or_default());
+                    this.values.extend(values);
+                    then(this, filled, window, cx);
+                });
+            });
+        });
+    }
+
+    fn run_filled(&mut self, script: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.running {
+            return;
+        }
         let this = cx.entity().downgrade();
         let session = self.session.clone();
         let limit = self.limit;
@@ -539,7 +581,7 @@ Find the cause and give me a corrected query:
                             .item(PopupMenuItem::new("Check what it would do").on_click(move |_, window, cx| {
                                 let _ = c.update(cx, |e, cx| {
                                     if let Some(sql) = e.current_sql(cx) {
-                                        crate::risk::check(e.session.clone(), sql, window, cx);
+                                        e.with_values(sql, window, cx, |e, sql, window, cx| crate::risk::check(e.session.clone(), sql, window, cx));
                                     }
                                 });
                             }))
