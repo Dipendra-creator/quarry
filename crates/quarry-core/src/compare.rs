@@ -33,6 +33,9 @@ pub struct Difference {
     /// "column email is missing", "type is int here, bigint there", …
     pub what: String,
     pub sql: Vec<String>,
+    /// What must run before everything else: a view is dropped first, because
+    /// the columns it shows cannot change under it.
+    pub before: Vec<String>,
     /// Running it can lose data: a drop, a narrower type.
     pub loses_data: bool,
     /// Why there is no SQL for it.
@@ -120,6 +123,7 @@ pub async fn structure(source: &Session, target: &Session, source_schema: Option
                 what: if t.notes.is_empty() { "table is missing".into() } else { format!("table is missing ({})", t.notes.join("; ")) },
                 sql,
                 loses_data: false,
+                before: vec![],
                 by_hand: None,
             });
         }
@@ -130,6 +134,7 @@ pub async fn structure(source: &Session, target: &Session, source_schema: Option
                 what: "the new table's links to other tables".into(),
                 sql: t.foreign_keys.clone(),
                 loses_data: false,
+                before: vec![],
                 by_hand: None,
             });
         }
@@ -151,6 +156,7 @@ pub async fn structure(source: &Session, target: &Session, source_schema: Option
             what: "table is only in the second database".into(),
             sql: vec![format!("DROP TABLE {};", d.table(t))],
             loses_data: true,
+            before: vec![],
             by_hand: None,
         });
     }
@@ -162,6 +168,21 @@ pub async fn structure(source: &Session, target: &Session, source_schema: Option
     Ok(out)
 }
 
+fn keyword(kind: ItemKind) -> &'static str {
+    match kind {
+        ItemKind::MaterializedView => "MATERIALIZED VIEW",
+        ItemKind::View => "VIEW",
+        ItemKind::Sequence => "SEQUENCE",
+        ItemKind::Procedure => "PROCEDURE",
+        _ => "FUNCTION",
+    }
+}
+
+/// A column's default; MariaDB spells none as NULL.
+fn default_of(c: &ColumnInfo) -> Option<String> {
+    c.default.clone().filter(|d| !d.eq_ignore_ascii_case("null"))
+}
+
 /// Views, functions, procedures and sequences: by name, and by their text
 /// where both sides speak the same SQL.
 async fn others(source: &Session, target: &Session, a: &[Item], b: &[Item], out: &mut StructureDiff) {
@@ -170,7 +191,8 @@ async fn others(source: &Session, target: &Session, a: &[Item], b: &[Item], out:
     let label = |k: ItemKind| k.section().trim_end_matches('s').to_lowercase();
     // A schema's name inside a definition is not a difference.
     let clean = |text: &str, schema: &Option<String>| {
-        let mut t = text.to_string();
+        // SQL Server keeps the comments above a view with it.
+        let mut t = crate::sql::strip_leading_comments(text).trim_end().trim_end_matches(';').to_string();
         if let Some(s) = schema {
             for q in [format!("\"{s}\"."), format!("[{s}]."), format!("{s}.")] {
                 t = t.replace(&q, "");
@@ -191,30 +213,39 @@ async fn others(source: &Session, target: &Session, a: &[Item], b: &[Item], out:
             if !differs {
                 continue;
             }
-            let sql: Vec<String> = ddl.filter(|_| same_schema).map(|d| format!("{};", d.trim_end().trim_end_matches(';'))).into_iter().collect();
+            let mut sql: Vec<String> = ddl.filter(|_| same_schema).map(|d| format!("{};", d.trim_end().trim_end_matches(';'))).into_iter().collect();
+            let replaced = matches!(kind, ItemKind::Function | ItemKind::Procedure) && target.kind().is_postgres();
+            let before = match other {
+                Some(o) if !replaced && !sql.is_empty() => vec![format!("DROP {} {};", keyword(kind), target.dialect().table(&o.table))],
+                _ => vec![],
+            };
+            let by_hand = match kind {
+                ItemKind::Sequence if other.is_some() => {
+                    sql.clear();
+                    Some("compare the two sequences' settings and change them with ALTER SEQUENCE")
+                }
+                _ if !sql.is_empty() => None,
+                _ if same_engine => Some("it names another schema; adapt its definition by hand"),
+                _ => Some("the engines' SQL differs; write it by hand"),
+            };
             out.differences.push(Difference {
                 action: if other.is_some() { Action::Change } else { Action::Add },
                 object: i.name().to_string(),
                 what: format!("{} {}", label(kind), if other.is_some() { "is defined differently" } else { "is missing" }),
-                by_hand: sql.is_empty().then(|| if same_engine { "it names another schema; adapt its definition by hand" } else { "the engines' SQL differs; write it by hand" }.into()),
+                before: if sql.is_empty() { vec![] } else { before },
+                by_hand: by_hand.map(str::to_string),
                 sql,
                 loses_data: false,
             });
         }
         for i in b.iter().filter(|i| i.kind == kind && !a.iter().any(|o| o.kind == kind && o.name().eq_ignore_ascii_case(i.name()))) {
-            let word = match kind {
-                ItemKind::MaterializedView => "MATERIALIZED VIEW",
-                ItemKind::View => "VIEW",
-                ItemKind::Sequence => "SEQUENCE",
-                ItemKind::Procedure => "PROCEDURE",
-                _ => "FUNCTION",
-            };
             out.differences.push(Difference {
                 action: Action::Remove,
                 object: i.name().to_string(),
                 what: format!("{} is only in the second database", label(kind)),
-                sql: vec![format!("DROP {word} {};", target.dialect().table(&i.table))],
+                sql: vec![format!("DROP {} {};", keyword(kind), target.dialect().table(&i.table))],
                 loses_data: true,
+                before: vec![],
                 by_hand: None,
             });
         }
@@ -231,7 +262,7 @@ fn table(from: DriverKind, a: &TableStructure, enums: &HashMap<String, Vec<Strin
             Ok(s) => (s, None),
             Err(e) => (vec![], Some(format!("{e:#}"))),
         };
-        out.push(Difference { action, object: b.table.name.clone(), what, sql, loses_data, by_hand });
+        out.push(Difference { action, object: b.table.name.clone(), what, sql, before: vec![], loses_data, by_hand });
     };
     let column = |name: &str| b.columns.iter().find(|c| c.name == name).or_else(|| b.columns.iter().find(|c| c.name.eq_ignore_ascii_case(name)));
     let in_key = |c: &str| a.columns.iter().any(|x| x.name == c && x.primary_key) || a.indexes.iter().any(|i| i.columns.iter().any(|x| x == c));
@@ -245,10 +276,10 @@ fn table(from: DriverKind, a: &TableStructure, enums: &HashMap<String, Vec<Strin
         name: name.to_string(),
         data_type: wanted(c),
         nullable: c.nullable,
-        default: if is_sequence_default(&c.default) { None } else if same_engine { copy::same_engine_default(from, c) } else { None },
+        default: if is_sequence_default(&c.default) { None } else if same_engine { default_of(c).and(copy::same_engine_default(from, c)) } else { None },
         comment: None,
     };
-    let as_is = |c: &ColumnInfo| ColumnDef { name: c.name.clone(), data_type: c.data_type.clone(), nullable: c.nullable, default: copy::same_engine_default(to, c), comment: c.comment.clone() };
+    let as_is = |c: &ColumnInfo| ColumnDef { name: c.name.clone(), data_type: c.data_type.clone(), nullable: c.nullable, default: default_of(c).and(copy::same_engine_default(to, c)), comment: c.comment.clone() };
 
     for c in &a.columns {
         let Some(o) = column(&c.name) else {
@@ -276,9 +307,9 @@ fn table(from: DriverKind, a: &TableStructure, enums: &HashMap<String, Vec<Strin
         if c.nullable != o.nullable && !(c.primary_key && o.primary_key) {
             parts.push(if c.nullable { "allows NULL, here it does not" } else { "does not allow NULL, here it does" }.to_string());
         }
-        if same_engine && !auto(c) && !auto(o) && c.default != o.default && !c.is_generated() && !o.is_generated() {
+        if same_engine && !auto(c) && !auto(o) && default_of(c) != default_of(o) && !c.is_generated() && !o.is_generated() {
             let show = |d: &Option<String>| d.clone().unwrap_or_else(|| "none".into());
-            parts.push(format!("default is {}, here {}", show(&c.default), show(&o.default)));
+            parts.push(format!("default is {}, here {}", show(&default_of(c)), show(&default_of(o))));
         }
         if same_engine && c.is_generated() != o.is_generated() {
             parts.push(if c.is_generated() { "is computed, here it is not" } else { "is ordinary data, here it is computed" }.to_string());
@@ -388,7 +419,7 @@ fn table(from: DriverKind, a: &TableStructure, enums: &HashMap<String, Vec<Strin
 
 /// The script that would make the target like the source. What can lose data
 /// is there too, but commented out, unless `with_losses`.
-pub fn script(diff: &StructureDiff, source: &str, target: &str, with_losses: bool) -> String {
+pub fn script(diff: &StructureDiff, kind: DriverKind, source: &str, target: &str, with_losses: bool) -> String {
     let mut out = format!("-- Makes \"{target}\" like \"{source}\". Made by Quarry, which has run none of it.\n-- Read it, back up \"{target}\" first, and run it there.\n");
     // Drops of links and indexes first, so the columns they use can change.
     let rank = |d: &Difference| match d.action {
@@ -396,13 +427,21 @@ pub fn script(diff: &StructureDiff, source: &str, target: &str, with_losses: boo
         Action::Remove if d.what.starts_with("index") => 1,
         Action::Add if d.what.starts_with("table") => 2,
         Action::Add if d.what.starts_with("column") => 3,
-        Action::Change => 4,
         Action::Add if d.what.starts_with("link") || d.what.starts_with("the new table") => 6,
+        _ if ["view", "materialized", "function", "procedure"].iter().any(|k| d.what.starts_with(k)) && d.action != Action::Remove => 8,
+        Action::Change => 4,
         Action::Add => 5,
         Action::Remove => 7,
     };
     let mut all: Vec<&Difference> = diff.differences.iter().collect();
     all.sort_by_key(|d| rank(d));
+    // SQL Server: a view must start its batch, and a variable lasts until the end of one.
+    let go = if kind == DriverKind::SqlServer { "GO\n" } else { "" };
+    let first: Vec<&String> = all.iter().flat_map(|d| &d.before).collect();
+    if !first.is_empty() {
+        out.push_str("\n-- Dropped first, and made again below\n");
+        first.iter().for_each(|s| out.push_str(&format!("{s}\n{go}")));
+    }
     for d in all {
         out.push_str(&format!("\n-- {}: {}\n", d.object, d.what.replace('\n', " ")));
         if let Some(why) = &d.by_hand {
@@ -415,6 +454,7 @@ pub fn script(diff: &StructureDiff, source: &str, target: &str, with_losses: boo
             } else {
                 out.push_str(s);
                 out.push('\n');
+                out.push_str(go);
             }
         }
     }

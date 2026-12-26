@@ -333,7 +333,7 @@ fn is_only_comments(s: &str) -> bool {
     strip_leading_comments(s).trim().is_empty()
 }
 
-fn strip_leading_comments(mut s: &str) -> &str {
+pub(crate) fn strip_leading_comments(mut s: &str) -> &str {
     loop {
         s = s.trim_start();
         if s.starts_with("--") || s.starts_with('#') {
@@ -350,7 +350,8 @@ fn strip_leading_comments(mut s: &str) -> &str {
 /// cut into batches at `GO` lines first. Inside a batch, semicolons within
 /// `BEGIN … END` and `CASE … END` do not split, an `ELSE` stays with its
 /// `IF`, and a CREATE/ALTER of a procedure, function or trigger runs to the
-/// end of its batch, as SQL Server requires.
+/// end of its batch, as SQL Server requires. So does what follows a DECLARE:
+/// a variable lives until the end of its batch.
 pub fn split_for(kind: DriverKind, script: &str) -> Vec<Statement> {
     if kind == DriverKind::Redis {
         return crate::commands::redis_statements(script);
@@ -367,8 +368,10 @@ pub fn split_for(kind: DriverKind, script: &str) -> Vec<Statement> {
         let mut ranges: Vec<Range<usize>> = Vec::new();
         let mut depth = 0i32;
         let mut module = false;
+        let mut declared = false;
         for s in split_statements(text) {
-            let joins = module || depth > 0 || first_keyword(&s.text) == "ELSE";
+            let joins = module || declared || depth > 0 || first_keyword(&s.text) == "ELSE";
+            declared |= first_keyword(&s.text) == "DECLARE";
             match ranges.last_mut() {
                 Some(last) if joins => last.end = s.range.end,
                 _ => {
