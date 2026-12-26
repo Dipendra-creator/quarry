@@ -55,6 +55,8 @@ gpui_kit::actions!(
         ExtendDown,
         ExtendLeft,
         ExtendRight,
+        PickValue,
+        ViewValue,
     ]
 );
 
@@ -136,6 +138,8 @@ pub const BUILT_IN: &[(&str, &str)] = &[
     ("Find in the SQL editor", if MAC { "cmd-f" } else { "ctrl-f" }),
     ("Previous word (→ for the next)", if MAC { "alt-left" } else { "ctrl-left" }),
     ("Select more cells", "shift-down"),
+    ("Show the whole value of a cell", "space"),
+    ("Pick a cell's value from a list", "alt-down"),
     ("New line in the AI chat", "shift-enter"),
 ];
 
@@ -305,6 +309,8 @@ fn grid_keys() -> Vec<KeyBinding> {
         KeyBinding::new("shift-down", ExtendDown, on),
         KeyBinding::new("shift-left", ExtendLeft, on),
         KeyBinding::new("shift-right", ExtendRight, on),
+        KeyBinding::new("alt-down", PickValue, on),
+        KeyBinding::new("space", ViewValue, on),
     ]
 }
 

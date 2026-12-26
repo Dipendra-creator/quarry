@@ -18,7 +18,7 @@ use quarry_core::schema::TableRef;
 use quarry_core::sql::Dialect;
 use quarry_core::{DriverKind, ResultColumn, Value};
 
-use crate::actions::{CopyCells, ExtendDown, ExtendLeft, ExtendRight, ExtendUp, SelectAllCells};
+use crate::actions::{CopyCells, ExtendDown, ExtendLeft, ExtendRight, ExtendUp, SelectAllCells, ViewValue};
 use crate::theme::{PaletteExt as _, UI_TEXT};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,6 +56,8 @@ pub enum GridCommand {
     SetValue(Value),
     Paste,
     EditCell(usize, usize),
+    /// From the values its column can have.
+    Pick(usize, usize),
     /// The selected rows.
     Duplicate,
     Delete,
@@ -125,6 +127,8 @@ pub struct GridDelegate {
     pub references: Vec<bool>,
     /// Right-aligned columns (numbers, also decimals kept as text).
     pub numeric: Vec<bool>,
+    /// Columns whose values come from a list.
+    pub lists: Vec<bool>,
     /// Columns that cannot be edited even when the grid is editable.
     pub readonly_cols: Vec<usize>,
     pub widths: Vec<Pixels>,
@@ -145,6 +149,7 @@ impl GridDelegate {
             editing: None,
             references: vec![],
             numeric: vec![],
+            lists: vec![],
             readonly_cols: vec![],
             widths: vec![],
             on_command: None,
@@ -154,6 +159,7 @@ impl GridDelegate {
     pub fn set_data(&mut self, columns: Vec<ResultColumn>, rows: Vec<Vec<Value>>) {
         self.widths = columns.iter().enumerate().map(|(i, c)| guess_width(c, &rows, i)).collect();
         self.references = vec![false; columns.len()];
+        self.lists = vec![false; columns.len()];
         self.numeric = columns.iter().map(|c| is_numeric_type(&c.type_name)).collect();
         self.block = None;
         self.drag = None;
@@ -167,6 +173,11 @@ impl GridDelegate {
         let (rows, cols) = (self.rows.len().checked_sub(1)?, self.columns.len().checked_sub(1)?);
         let fit = |c: (usize, usize)| (c.0.min(rows), c.1.min(cols));
         self.block.map(|b| Block { from: fit(b.from), to: fit(b.to) })
+    }
+
+    /// The cell that was selected last.
+    pub fn current(&self) -> Option<(usize, usize)> {
+        self.block().map(|b| b.to)
     }
 
     pub fn copy(&self, format: CopyFormat) -> Option<String> {
@@ -461,6 +472,7 @@ fn fill_menu(table: &Grid, menu: PopupMenu, window: &mut Window, cx: &mut Contex
     let (row, col) = block.to;
     let many = block.rows().count() > 1;
     let sql = d.origin.as_ref().is_some_and(|o| o.kind.is_sql());
+    let list = d.lists.get(col) == Some(&true);
     let (editable, references, on) = (d.editable, d.references.get(col).copied().unwrap_or(false), d.on_command.clone());
     let copy = |format: CopyFormat, table: Grid| {
         move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
@@ -471,7 +483,13 @@ fn fill_menu(table: &Grid, menu: PopupMenu, window: &mut Window, cx: &mut Contex
     };
     let t = table.clone();
     let rows = table.clone();
+    let shown = table.clone();
     let mut menu = menu
+        .item(PopupMenuItem::new("Show whole value").on_click(move |_, window, cx| {
+            let shown = shown.clone();
+            window.defer(cx, move |window, cx| show_value(&shown, window, cx));
+        }))
+        .separator()
         .item(PopupMenuItem::new("Copy").on_click(copy(CopyFormat::Cells, table.clone())))
         .submenu("Copy as", window, cx, move |menu, _, _| {
             let formats = CopyFormat::ALL.into_iter().filter(|f| *f != CopyFormat::Cells && (sql || !f.needs_sql()));
@@ -502,6 +520,7 @@ fn fill_menu(table: &Grid, menu: PopupMenu, window: &mut Window, cx: &mut Contex
             .separator()
             .item(item("Paste", Rc::new(|| GridCommand::Paste)))
             .item(item("Edit cell", Rc::new(move || GridCommand::EditCell(row, col))))
+            .when(list, |m| m.item(item("Pick a value...", Rc::new(move || GridCommand::Pick(row, col)))))
             .item(item("Set to NULL", Rc::new(|| GridCommand::SetValue(Value::Null))))
             .item(item("Set to empty text", Rc::new(|| GridCommand::SetValue(Value::Text(String::new())))))
             .separator()
@@ -509,6 +528,27 @@ fn fill_menu(table: &Grid, menu: PopupMenu, window: &mut Window, cx: &mut Contex
             .item(item(if many { "Delete rows" } else { "Delete row" }, Rc::new(|| GridCommand::Delete)));
     }
     menu
+}
+
+/// The selected cell's value in a dialog, where it can be edited too.
+pub fn show_value(table: &Grid, window: &mut Window, cx: &mut App) {
+    let d = table.read(cx).delegate();
+    let Some((row, col)) = d.current() else { return };
+    let (name, value) = (d.columns[col].name.clone(), d.rows[row].value(col).clone());
+    let on = d.on_command.clone().filter(|_| d.can_edit(col) && d.rows[row].state != RowState::Deleted);
+    let was_null = value.is_null();
+    let table = table.clone();
+    let save = on.map(|on| {
+        Rc::new(move |text: String, window: &mut Window, cx: &mut App| {
+            // Nothing typed into a NULL leaves it one.
+            if (was_null && text.is_empty()) || table.read(cx).delegate().block().is_none_or(|b| !b.contains(row, col)) {
+                return;
+            }
+            table.update(cx, |t, _| t.delegate_mut().block = Some(Block { from: (row, col), to: (row, col) }));
+            on(GridCommand::SetValue(Value::Text(text)), window, cx);
+        }) as Rc<dyn Fn(String, &mut Window, &mut App)>
+    });
+    crate::viewer::open(&name, &value, save, window, cx);
 }
 
 /// Keeps the block of cells in step with what the library selected.
@@ -552,7 +592,7 @@ pub fn view(table: &Grid, cx: &App) -> Div {
         }
     };
     let (up, down, left, right) = (extend(-1, 0), extend(1, 0), extend(0, -1), extend(0, 1));
-    let (copied, all) = (table.clone(), table.clone());
+    let (copied, all, shown) = (table.clone(), table.clone(), table.clone());
     div()
         .size_full()
         .on_action(move |_: &CopyCells, _, cx| {
@@ -560,6 +600,7 @@ pub fn view(table: &Grid, cx: &App) -> Div {
                 cx.write_to_clipboard(ClipboardItem::new_string(text));
             }
         })
+        .on_action(move |_: &ViewValue, window, cx| show_value(&shown, window, cx))
         .on_action(move |_: &SelectAllCells, _, cx| {
             all.update(cx, |t, cx| {
                 let d = t.delegate_mut();

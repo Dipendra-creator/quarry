@@ -386,8 +386,11 @@ impl DataView {
     fn mark_references(&mut self, cx: &mut Context<Self>) {
         let Some(s) = &self.structure else { return };
         let refs: Vec<String> = s.columns.iter().filter(|c| c.references.is_some()).map(|c| c.name.clone()).collect();
+        let kind = self.session.kind();
+        let lists: Vec<String> = s.columns.iter().filter(|c| kind.is_sql() && quarry_core::choices::may_have(kind, c)).map(|c| c.name.clone()).collect();
         self.table.update(cx, |t, cx| {
             let d = t.delegate_mut();
+            d.lists = d.columns.iter().map(|c| lists.contains(&c.name)).collect();
             d.references = d.columns.iter().map(|c| refs.contains(&c.name)).collect();
             cx.notify();
         });
@@ -563,6 +566,8 @@ impl DataView {
             }
             GridCommand::Paste => self.paste(grid, cx),
             GridCommand::EditCell(r, c) => self.edit_cell(grid, r, c, window, cx),
+            GridCommand::Pick(r, c) if grid == Grid::Data => self.pick_value(r, c, window, cx),
+            GridCommand::Pick(..) => {}
             GridCommand::Duplicate => self.duplicate_rows(grid, cx),
             GridCommand::Delete => self.delete_rows(grid, cx),
             GridCommand::OpenReference(r, c) => self.open_reference(r, c, cx),
@@ -930,6 +935,42 @@ impl DataView {
             Some(look) => crate::risk::checked(session, look, sql, window, cx, run),
             None => guard::guarded(&session, &sql, window, cx, run),
         }
+    }
+
+    /// A list to choose a cell's value from.
+    fn pick_value(&mut self, row: usize, col: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let d = self.table.read(cx).delegate();
+        let (Some(s), true, Some(name)) = (self.structure.clone(), d.can_edit(col) && d.lists.get(col) == Some(&true), d.columns.get(col).map(|c| c.name.clone())) else { return };
+        let now = d.rows.get(row).map(|r| r.value(col).display()).unwrap_or_default();
+        let session = self.session.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let r = db(async move { session.choices(&s, &name).await }).await;
+            let _ = this.update_in(cx, |_, window, cx| {
+                let choices = match r {
+                    Ok(c) if c.is_empty() => return prompt::info("No list", "This column has no list of values.", window, cx),
+                    Ok(c) => c,
+                    Err(e) => return prompt::error("Could not read the values", &format!("{e:#}"), window, cx),
+                };
+                let items = choices
+                    .iter()
+                    .map(|c| {
+                        let value = c.value.display();
+                        crate::picker::PickerItem {
+                            icon: if value == now { IconName::Check } else { IconName::Circle },
+                            label: if c.about.is_empty() { value } else { format!("{value}  {}", c.about) },
+                            detail: String::new(),
+                        }
+                    })
+                    .collect();
+                let this = cx.entity().downgrade();
+                let title = if choices.len() as u32 >= quarry_core::choices::MOST { "Pick a value (the first 1000)" } else { "Pick a value" };
+                crate::picker::open(title, "Search...", items, window, cx, move |i, _, cx| {
+                    let value = choices[i].value.clone();
+                    let _ = this.update(cx, |v, cx| v.set_cell(Grid::Data, row, col, value, cx));
+                });
+            });
+        })
+        .detach();
     }
 
     fn open_reference(&mut self, row: usize, col: usize, cx: &mut Context<Self>) {
@@ -1329,6 +1370,11 @@ impl Render for DataView {
         };
         v_flex()
             .key_context("DataView")
+            .on_action(cx.listener(|v, _: &crate::actions::PickValue, window, cx| {
+                if let Some((r, c)) = v.table.read(cx).delegate().current().filter(|_| v.mode == Mode::Data) {
+                    v.pick_value(r, c, window, cx);
+                }
+            }))
             .on_action(cx.listener(|v, _: &crate::actions::PasteCells, _, cx| v.paste(if v.mode == Mode::Structure { Grid::Columns } else { Grid::Data }, cx)))
             .track_focus(&self.focus)
             .size_full()

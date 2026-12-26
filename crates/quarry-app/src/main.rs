@@ -28,6 +28,7 @@ mod state;
 mod theme;
 mod tools;
 mod update;
+mod viewer;
 mod welcome;
 mod widgets;
 mod workspace;
