@@ -85,6 +85,9 @@ pub fn open_script(session: Arc<Session>, title: String, sql: String, cx: &mut A
     });
 }
 
+/// The width of everything in the title bar but the title, the window's own buttons included.
+const TITLE_BAR_BUTTONS: f32 = 890.;
+
 pub struct WorkspaceWindow {
     workspaces: Vec<Entity<ConnWorkspace>>,
     active: usize,
@@ -128,8 +131,17 @@ impl WorkspaceWindow {
         self.workspaces.get(self.active)
     }
 
-    fn render_title_bar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_title_bar(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = cx.palette().clone();
+        // The title takes what the buttons leave. Were it wider, it would push the window's own buttons off the edge.
+        let mut room = f32::from(window.viewport_size().width) - TITLE_BAR_BUTTONS;
+        if crate::update::Updates::label(cx).is_some() {
+            room -= 190.;
+        }
+        let access_labels = room >= 150.;
+        if !access_labels {
+            room += 125.;
+        }
         let Some(ws) = self.current().cloned() else { return TitleBar::new() };
         let w = ws.read(cx);
         let has_changes = w.has_changes(cx);
@@ -198,7 +210,7 @@ impl WorkspaceWindow {
                     h_flex()
                         .h(px(30.))
                         .min_w(px(0.))
-                        .max_w(px(560.))
+                        .max_w(px(room.clamp(60., 560.)))
                         .px(px(14.))
                         .gap(px(6.))
                         .rounded(px(6.))
@@ -213,7 +225,7 @@ impl WorkspaceWindow {
                     )
                     .child({
                         let ws = ws.clone();
-                        crate::widgets::access_toggle(read_only, cx, move |read_only, window, cx| {
+                        crate::widgets::access_toggle(read_only, access_labels, cx, move |read_only, window, cx| {
                             ws.update(cx, |w, cx| w.set_access(read_only, window, cx));
                         })
                     }),
@@ -290,7 +302,7 @@ impl Render for WorkspaceWindow {
             .text_color(p.text)
             .on_action(cx.listener(|_, _: &OpenConnections, _, cx| welcome::open(cx)))
             .on_action(cx.listener(|_, _: &Preferences, window, cx| crate::preferences::open(window, cx)))
-            .child(self.render_title_bar(cx))
+            .child(self.render_title_bar(window, cx))
             .child(
                 h_flex()
                     .flex_1()
