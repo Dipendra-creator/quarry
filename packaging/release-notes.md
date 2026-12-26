@@ -1,5 +1,10 @@
 Native database client, SQL editor and AI assistant for PostgreSQL, MySQL, MariaDB, Microsoft SQL Server, SQLite, CockroachDB, YugabyteDB, TiDB, ClickHouse, Redis and MongoDB. MIT licensed.
 
+## What's new in 0.6.1
+
+- After you undo a saved change, open query results show the rows as they are again, without running the query a second time. The same after you roll back a transaction.
+- On Linux with X11 and a screen scaled above 100%, a file can be dropped anywhere on the window. Before, only the top left part took it.
+
 ## What's new in 0.6.0
 
 **The workbench.** Put query results, tables and CSV, Excel, OpenDocument or JSON files side by side and join them with SQL, whatever database each came from. It is a SQLite database on your computer. Choose Add to the workbench in an Export menu, or Open data files in the connections window.

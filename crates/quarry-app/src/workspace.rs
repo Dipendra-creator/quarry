@@ -13,7 +13,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use quarry_core::sqlfiles::SqlFile;
 use quarry_core::tabs::{OpenTab, OpenTabs};
-use quarry_core::{Filter, Item, ItemKind, SafeMode, Session};
+use quarry_core::{Filter, Item, ItemKind, SafeMode, Session, TableRef};
 
 use crate::actions::*;
 use crate::assistant::{AssistantEvent, AssistantPanel};
@@ -453,6 +453,8 @@ pub struct ConnWorkspace {
     show_assistant: bool,
     tabs: Vec<Tab>,
     tab_scroll: ScrollHandle,
+    /// Files that are being dragged over the window.
+    dragged: Option<Vec<std::path::PathBuf>>,
     active_tab: Option<usize>,
     /// Tabs that were closed, the newest last.
     closed: Vec<OpenTab>,
@@ -497,6 +499,7 @@ impl ConnWorkspace {
             console: vec![],
             query_counter: 0,
             focus_handle: cx.focus_handle(),
+            dragged: None,
             _subs: subs,
         }
     }
@@ -1026,7 +1029,7 @@ impl ConnWorkspace {
                     if !commit {
                         // Tables and rows from before it are back.
                         this.sidebar.update(cx, |s, cx| s.reload(window, cx));
-                        this.rows_changed(window, cx);
+                        this.rows_changed(None, window, cx);
                     }
                 }
                 Err(e) => prompt::error(if commit { "Could not commit" } else { "Could not roll back" }, &format!("{e:#}"), window, cx),
@@ -1246,6 +1249,16 @@ impl ConnWorkspace {
     }
 
     /// Files let go over the window: SQL opens, a table of data becomes one.
+    /// On X11 the position of a dragged file comes unscaled, so on a screen
+    /// with 2x scaling a drop past the first quarter of the window counts as
+    /// one outside of it. The window only hears of drops on itself.
+    fn dropped_outside(&mut self, ev: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let paths = self.dragged.take();
+        if let Some(paths) = paths.filter(|_| cx.has_active_drag() && outside(ev.position, window.viewport_size())) {
+            self.dropped(paths, window, cx);
+        }
+    }
+
     fn dropped(&mut self, paths: Vec<std::path::PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         for path in paths {
             let kind = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
@@ -1329,13 +1342,14 @@ impl ConnWorkspace {
         crate::saved_changes::open(self.session.clone(), cx.entity().downgrade(), window, cx);
     }
 
-    /// Rows changed behind the open tabs: show them, unless edits are staged.
-    pub fn rows_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Rows changed behind the open tabs, those of `table` or of any: show
+    /// them, unless edits are staged.
+    pub fn rows_changed(&mut self, table: Option<&TableRef>, window: &mut Window, cx: &mut Context<Self>) {
         for t in &self.tabs {
-            if let TabContent::Data(d) = &t.content {
-                if !d.read(cx).has_changes(cx) {
-                    d.update(cx, |d, cx| d.reload(window, cx));
-                }
+            match &t.content {
+                TabContent::Data(d) if !d.read(cx).has_changes(cx) => d.update(cx, |d, cx| d.reload(window, cx)),
+                TabContent::Query(q) => q.update(cx, |q, cx| q.rows_changed(table, window, cx)),
+                _ => {}
             }
         }
         self.sidebar.update(cx, |s, cx| s.refresh_history(cx));
@@ -1517,6 +1531,9 @@ impl Render for ConnWorkspace {
         h_flex()
             .key_context("Workspace")
             .on_drop(cx.listener(|w, paths: &ExternalPaths, window, cx| w.dropped(paths.paths().to_vec(), window, cx)))
+            .on_drag_move(cx.listener(|w, ev: &DragMoveEvent<ExternalPaths>, _, cx| w.dragged = Some(ev.drag(cx).paths().to_vec())))
+            .capture_any_mouse_down(cx.listener(|w, _, _, _| w.dragged = None))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|w, ev, window, cx| w.dropped_outside(ev, window, cx)))
             .track_focus(&self.focus_handle)
             .size_full()
             .on_action(cx.listener(|w, _: &FindValue, window, cx| w.find_value(window, cx)))
@@ -1609,5 +1626,26 @@ impl Focusable for ConnWorkspace {
     }
 }
 
+/// Whether a place is beyond the right or bottom edge of a window of this size.
+fn outside(at: Point<Pixels>, window: Size<Pixels>) -> bool {
+    at.x >= window.width || at.y >= window.height
+}
+
 #[allow(dead_code)]
 fn _kind(_: ItemKind) {}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::{point, px, size};
+
+    use super::outside;
+
+    #[test]
+    fn a_drop_past_the_edge_is_told_from_one_inside() {
+        let window = size(px(1000.), px(600.));
+        // As X11 gives it with 2x scaling: 700 and 400 of the window's own.
+        assert!(outside(point(px(1400.), px(800.)), window));
+        assert!(outside(point(px(200.), px(800.)), window) && outside(point(px(1400.), px(100.)), window));
+        assert!(!outside(point(px(999.), px(599.)), window));
+    }
+}

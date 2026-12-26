@@ -271,10 +271,6 @@ async fn mysql() {
         None,
     ).await);
 
-    let found = s.find_items("SER:").await.unwrap();
-    assert_eq!(found.iter().map(|i| (i.name(), i.kind)).collect::<Vec<_>>(), [("user:1", ItemKind::HashKey)]);
-    assert!(s.find_items("*").await.unwrap().is_empty(), "a star is a star");
-
     let items = s.list_items(None).await.unwrap();
     let kinds: Vec<(&str, ItemKind)> = items.iter().map(|i| (i.name(), i.kind)).collect();
     for expected in [("authors", ItemKind::Table), ("books", ItemKind::Table), ("cheap", ItemKind::View), ("hello", ItemKind::Procedure)] {
@@ -858,6 +854,10 @@ async fn redis() {
          XADD events 2-0 kind logout user ann",
         None,
     ).await);
+
+    let found = s.find_items("SER:").await.unwrap();
+    assert_eq!(found.iter().map(|i| (i.name(), i.kind)).collect::<Vec<_>>(), [("user:1", ItemKind::HashKey)]);
+    assert!(s.find_items("*").await.unwrap().is_empty(), "a star is a star");
 
     let items = s.list_items(None).await.unwrap();
     let kinds: Vec<(&str, ItemKind)> = items.iter().map(|i| (i.name(), i.kind)).collect();
