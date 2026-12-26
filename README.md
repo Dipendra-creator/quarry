@@ -306,6 +306,8 @@ price list from Excel. It is a SQLite database on your computer. The rows are co
 workbench…** in an Export menu, or **Open data files…** in the connections window. When a
 connection has limits for AI, AI tools do not see the workbench that holds its rows.
 
+<img src="docs/assets/screenshots/workbench.png" alt="The workbench with the tables orders, customers and sales_targets. One query joins all three and shows, for every city, its manager, what was sold and how much of the target that is." width="100%">
+
 ### Undo, and a look before you leap
 
 <img src="docs/assets/screenshots/risk.png" alt="Quarry stops a CREATE INDEX: the table of 400,000 rows could not be written until it is done. It offers the same index built CONCURRENTLY." width="100%">
