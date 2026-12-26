@@ -6,11 +6,14 @@ use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, Textar
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use quarry_core::Value;
+use gpui_kit::assets::IconName;
+use quarry_core::links::{COUNT_TO, Linked};
+use quarry_core::{Filter, TableRef, Value};
 
 use crate::data_view::{CellSink, RowSnapshot};
+use crate::state::db;
 use crate::theme::{PaletteExt as _, UI_TEXT};
-use crate::widgets::{placeholder, search_icon};
+use crate::widgets::{icon, placeholder, search_icon};
 
 /// Tallest a field grows before it scrolls.
 const MAX_ROWS: usize = 12;
@@ -24,11 +27,22 @@ struct Field {
     input: Entity<TextareaState>,
 }
 
+/// Rows of a table that belong to the one shown, to be opened.
+pub struct OpenLinked(pub TableRef, pub Vec<Filter>);
+
+impl EventEmitter<OpenLinked> for RowDetail {}
+
 pub struct RowDetail {
     snapshot: Option<RowSnapshot>,
     source: Option<CellSink>,
     fields: Vec<Field>,
     search: Entity<InputState>,
+    /// Rows of other tables that point to this one are looked for.
+    show_linked: bool,
+    /// Found tables, and how many rows each has once they are counted.
+    linked: Option<Result<Vec<(Linked, Option<u64>)>, String>>,
+    /// Which look they belong to; an earlier one's answers are dropped.
+    looks: u64,
     _subs: Vec<Subscription>,
 }
 
@@ -57,7 +71,7 @@ impl RowDetail {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search for field..."));
         let sub = cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify());
-        Self { snapshot: None, source: None, fields: vec![], search, _subs: vec![sub] }
+        Self { snapshot: None, source: None, fields: vec![], search, show_linked: false, linked: None, looks: 0, _subs: vec![sub] }
     }
 
     pub fn set_row(&mut self, snapshot: Option<RowSnapshot>, source: Option<CellSink>, window: &mut Window, cx: &mut Context<Self>) {
@@ -84,7 +98,111 @@ impl RowDetail {
         }
         self.snapshot = snapshot;
         self.source = source;
+        self.look_for_linked(cx);
         cx.notify();
+    }
+
+    fn look_for_linked(&mut self, cx: &mut Context<Self>) {
+        self.linked = None;
+        self.looks += 1;
+        let look = self.looks;
+        let Some(s) = self.snapshot.as_ref().filter(|_| self.show_linked) else { return };
+        let Some((session, table)) = s.of.clone() else { return };
+        let (columns, values): (Vec<String>, Vec<Value>) = (s.columns.iter().map(|c| c.name.clone()).collect(), s.values.clone());
+        cx.spawn(async move |this, cx| {
+            let of = session.clone();
+            let found = db(async move { of.linked(&table, &columns, &values).await }).await.map_err(|e| format!("{e:#}"));
+            let tables = found.as_ref().map(|f| f.clone()).unwrap_or_default();
+            let here = this.update(cx, |this, cx| {
+                let still = this.looks == look;
+                if still {
+                    this.linked = Some(found.map(|f| f.into_iter().map(|l| (l, None)).collect()));
+                    cx.notify();
+                }
+                still
+            });
+            if !here.unwrap_or(false) {
+                return;
+            }
+            for (i, l) in tables.into_iter().enumerate() {
+                let session = session.clone();
+                let n = db(async move { session.count_some(&l.link.table, &l.filters).await }).await;
+                let here = this.update(cx, |this, cx| {
+                    let still = this.looks == look;
+                    if let (true, Some(Ok(all))) = (still, &mut this.linked) {
+                        all[i].1 = n.ok();
+                        cx.notify();
+                    }
+                    still
+                });
+                if !here.unwrap_or(false) {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// The rows of other tables that point to this one, table by table.
+    fn render_linked(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        self.snapshot.as_ref()?.of.as_ref()?;
+        let p = cx.palette().clone();
+        let note = |text: String| div().px(px(8.)).pb(px(8.)).text_size(UI_TEXT).text_color(p.secondary_text).child(text).into_any_element();
+        let body = match &self.linked {
+            _ if !self.show_linked => vec![],
+            None => vec![note("Looking...".into())],
+            Some(Err(e)) => vec![note(e.clone())],
+            Some(Ok(all)) if all.is_empty() => vec![note("No foreign key points to this row.".into())],
+            Some(Ok(all)) => all
+                .iter()
+                .enumerate()
+                .map(|(i, (l, n))| {
+                    let (table, filters) = (l.link.table.clone(), l.filters.clone());
+                    let none = *n == Some(0);
+                    let count = match n {
+                        None => "...".to_string(),
+                        Some(n) if *n > COUNT_TO => format!("over {}", quarry_core::chart::full(COUNT_TO as f64)),
+                        Some(n) => quarry_core::chart::full(*n as f64),
+                    };
+                    h_flex()
+                        .id(("linked", i))
+                        .h(px(26.))
+                        .px(px(8.))
+                        .gap(px(6.))
+                        .text_size(UI_TEXT)
+                        .when(none, |d| d.opacity(0.55))
+                        .when(!none, |d| d.cursor_pointer().hover(|s| s.bg(p.hover)).on_click(cx.listener(move |_, _, _, cx| cx.emit(OpenLinked(table.clone(), filters.clone())))))
+                        .child(icon(IconName::Table, 12., p.icon))
+                        .child(div().flex_shrink_0().text_color(p.text).child(l.link.table.name.clone()))
+                        .child(div().flex_1().min_w(px(0.)).truncate().text_color(p.secondary_text).child(l.link.columns.join(", ")))
+                        .child(div().flex_shrink_0().child(count))
+                        .into_any_element()
+                })
+                .collect(),
+        };
+        Some(
+            v_flex()
+                .flex_shrink_0()
+                .border_t_1()
+                .border_color(p.separator)
+                .child(
+                    h_flex()
+                        .id("linked-title")
+                        .h(px(30.))
+                        .px(px(8.))
+                        .gap(px(6.))
+                        .text_size(UI_TEXT)
+                        .cursor_pointer()
+                        .child(icon(if self.show_linked { IconName::ChevronDown } else { IconName::ChevronRight }, 11., p.icon))
+                        .child(div().font_weight(FontWeight::MEDIUM).text_color(p.text).child("Rows that point here"))
+                        .on_click(cx.listener(|r, _, _, cx| {
+                            r.show_linked = !r.show_linked;
+                            r.look_for_linked(cx);
+                            cx.notify();
+                        })),
+                )
+                .child(div().id("linked-list").max_h(px(230.)).overflow_y_scroll().children(body)),
+        )
     }
 
     fn commit_field(&mut self, col: usize, text: String, cx: &mut Context<Self>) {
@@ -136,6 +254,7 @@ impl Render for RowDetail {
                             .child(Textarea::new(&f.input).xsmall().readonly(!f.editable))
                     })),
             )
+            .children(self.render_linked(cx))
     }
 }
 

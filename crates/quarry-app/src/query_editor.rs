@@ -176,11 +176,13 @@ impl QueryEditor {
             let loaded = db(async move {
                 let items = s.list_items(None).await?;
                 let columns = s.all_columns(None).await.unwrap_or_default();
-                Ok((items, columns))
+                let links = s.links(None).await.unwrap_or_default();
+                Ok((items, columns, links))
             })
             .await;
-            if let Ok((items, columns)) = loaded {
+            if let Ok((items, columns, links)) = loaded {
                 catalog.borrow_mut().set(&items, columns);
+                catalog.borrow_mut().links = links;
             }
         })
         .detach();
@@ -451,7 +453,7 @@ Find the cause and give me a corrected query:
         let d = tab.table.as_ref()?.read(cx).delegate();
         let r = d.rows.get(row)?;
         let readonly = if d.editable { d.readonly_cols.clone() } else { (0..d.columns.len()).collect() };
-        Some(RowSnapshot { row, columns: d.columns.clone(), values: r.current(), editable: d.editable && r.state != crate::grid::RowState::Deleted, readonly })
+        Some(RowSnapshot { row, columns: d.columns.clone(), values: r.current(), editable: d.editable && r.state != crate::grid::RowState::Deleted, readonly, of: None })
     }
 
     /// Opens the field that looks for a text in the result, or goes to it.

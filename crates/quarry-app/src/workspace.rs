@@ -461,7 +461,13 @@ impl ConnWorkspace {
     fn new(session: Arc<Session>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let sidebar = cx.new(|cx| Sidebar::new(session.clone(), window, cx));
         let row_detail = cx.new(|cx| RowDetail::new(window, cx));
-        let subs = vec![cx.subscribe_in(&sidebar, window, Self::on_sidebar_event)];
+        let subs = vec![
+            cx.subscribe_in(&sidebar, window, Self::on_sidebar_event),
+            cx.subscribe_in(&row_detail, window, |w, _, crate::row_detail::OpenLinked(table, filters), window, cx| {
+                let item = Item { table: table.clone(), kind: quarry_core::ItemKind::Table, comment: None };
+                w.open_item(item, filters.clone(), true, window, cx);
+            }),
+        ];
         Self {
             session,
             sidebar,

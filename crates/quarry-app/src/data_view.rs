@@ -78,6 +78,8 @@ pub struct RowSnapshot {
     pub editable: bool,
     /// Columns that cannot be edited even so.
     pub readonly: Vec<usize>,
+    /// The table it is a row of, to look for rows that point to it.
+    pub of: Option<(Arc<Session>, TableRef)>,
 }
 
 /// Takes a value typed in the pane at the right: its row, column and text.
@@ -297,7 +299,7 @@ impl DataView {
     pub fn snapshot(&self, row: usize, cx: &App) -> Option<RowSnapshot> {
         let d = self.table.read(cx).delegate();
         let r = d.rows.get(row)?;
-        Some(RowSnapshot { row, columns: d.columns.clone(), values: r.current(), editable: d.editable && r.state != RowState::Deleted, readonly: vec![] })
+        Some(RowSnapshot { row, columns: d.columns.clone(), values: r.current(), editable: d.editable && r.state != RowState::Deleted, readonly: vec![], of: (self.session.kind().is_relational() && r.state != RowState::Inserted).then(|| (self.session.clone(), self.table_ref())) })
     }
 
     fn selected_row(&self, grid: Grid, cx: &App) -> Option<usize> {
