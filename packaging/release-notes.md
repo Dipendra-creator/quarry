@@ -31,6 +31,11 @@ Native database client, SQL editor and AI assistant for PostgreSQL, MySQL, Maria
 - A second connection opens beside the first in the same window, as it was meant to, instead of in a window of its own.
 - Windows have titles, so they can be told apart in the taskbar and window switcher.
 - Main buttons use the theme's color, and gray text is easier to read.
+- Sorting a table by a column goes up, down and back to its own order. Before, it only ever went from Z to A. Query results can be sorted too.
+- Sorting, paging, filtering or reloading a table asks first when it has edits that you did not save. Before, they were dropped without a word. Column widths outlast a reload.
+- Ctrl+W closes the tab, not the window, and shortcuts work after the last tab is closed.
+- Scripts are read the way each server reads them, so a second statement hidden behind an odd quote or comment can no longer pass as one that only reads.
+- Quarry starts when one of its settings files is damaged. It puts the file aside and says so.
 
 ## What's new in 0.3.0
 
