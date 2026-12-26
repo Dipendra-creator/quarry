@@ -99,7 +99,7 @@ async fn items(s: &Session, schema: Option<&str>) -> Result<Vec<Item>> {
 
 /// Compares the structure of `source`'s schema with `target`'s.
 pub async fn structure(source: &Session, target: &Session, source_schema: Option<&str>, target_schema: Option<&str>) -> Result<StructureDiff> {
-    if !source.kind().is_sql() || !target.kind().is_sql() {
+    if !source.kind().is_relational() || !target.kind().is_relational() {
         bail!("only SQL databases have a structure to compare");
     }
     let same_engine = source.kind().base() == target.kind().base();

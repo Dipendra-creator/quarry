@@ -6698,6 +6698,7 @@ dependencies = [
  "native-tls",
  "postgres-native-tls",
  "redis",
+ "reqwest",
  "rusqlite",
  "russh",
  "rust_xlsxwriter",

@@ -6,6 +6,7 @@
 //!   QUARRY_TEST_COCKROACH=127.0.0.1:26257:root:       (insecure single node: no password)
 //!   QUARRY_TEST_YUGABYTE=127.0.0.1:5433:yugabyte:
 //!   QUARRY_TEST_TIDB=127.0.0.1:4000:root:
+//!   QUARRY_TEST_CLICKHOUSE=127.0.0.1:58123:default:quarry
 //!   QUARRY_TEST_REDIS=127.0.0.1:56379::               (user and password may be empty)
 //!   QUARRY_TEST_MONGO=127.0.0.1:57017::
 //!

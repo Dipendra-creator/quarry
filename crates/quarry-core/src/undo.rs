@@ -204,7 +204,7 @@ impl Session {
 
     /// Reads what a save is about to change. `Err` says why undo is off.
     pub(crate) async fn before_changes(&self, table: &TableRef, changes: &[RowChange], key: KeyKind) -> Result<Before, String> {
-        if !self.kind().is_sql() {
+        if !self.kind().is_relational() {
             return Err(format!("Undo works on SQL databases; {} changes cannot be undone yet.", self.kind().label()));
         }
         if key != KeyKind::PrimaryKey {

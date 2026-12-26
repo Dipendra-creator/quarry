@@ -18,6 +18,7 @@ mysql_async = { version = "0.37", default-features = false, features = ["minimal
 rusqlite = { version = "0.40", features = ["bundled", "column_decltype"] }
 dirs = "6"
 uuid = { version = "1", features = ["v4"] }
+reqwest = { version = "0.13", default-features = false, features = ["native-tls"] }
 russh = { version = "0.64", default-features = false, features = ["ring", "rsa", "flate2"] }
 tokio-util = { version = "0.7", features = ["compat"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }

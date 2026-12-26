@@ -28,7 +28,7 @@ impl ClonePlan {
 /// Works out how to make `name` like `table`, in the same schema.
 pub async fn plan(s: &Session, table: &TableRef, name: &str, rows: bool) -> Result<ClonePlan> {
     let name = name.trim();
-    if !s.kind().is_sql() {
+    if !s.kind().is_relational() {
         bail!("only tables of SQL databases can be cloned");
     }
     if name.is_empty() {

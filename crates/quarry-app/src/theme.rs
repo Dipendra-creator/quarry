@@ -317,6 +317,7 @@ impl Palette {
             CockroachDb => c(0x6246D6),
             YugabyteDb => c(0xC24C1B),
             TiDb => c(0xC22A2F),
+            ClickHouse => c(0x8A6D00),
             Redis => c(0xB8382B),
             MongoDb => c(0x1F6B4A),
         }

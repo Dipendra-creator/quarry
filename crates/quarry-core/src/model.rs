@@ -22,15 +22,18 @@ pub enum DriverKind {
     Redis,
     /// MongoDB and services speaking its protocol (Atlas, DocumentDB).
     MongoDb,
+    /// The column store for analytics, over its HTTP interface.
+    ClickHouse,
 }
 
 impl DriverKind {
-    pub const ALL: [DriverKind; 10] = [
+    pub const ALL: [DriverKind; 11] = [
         DriverKind::Postgres,
         DriverKind::MySql,
         DriverKind::MariaDb,
         DriverKind::SqlServer,
         DriverKind::Sqlite,
+        DriverKind::ClickHouse,
         DriverKind::CockroachDb,
         DriverKind::YugabyteDb,
         DriverKind::TiDb,
@@ -50,6 +53,7 @@ impl DriverKind {
             DriverKind::TiDb => "TiDB",
             DriverKind::Redis => "Redis",
             DriverKind::MongoDb => "MongoDB",
+            DriverKind::ClickHouse => "ClickHouse",
         }
     }
 
@@ -65,6 +69,7 @@ impl DriverKind {
             DriverKind::YugabyteDb => &["yugabyte", "ysql", "postgres compatible", "distributed"],
             DriverKind::TiDb => &["tidb", "pingcap", "mysql compatible", "distributed"],
             DriverKind::Redis => &["redis", "valkey", "keydb", "dragonfly", "cache", "key value", "nosql"],
+            DriverKind::ClickHouse => &["clickhouse", "olap", "analytics", "column store", "altinity"],
             DriverKind::MongoDb => &["mongo", "mongodb", "atlas", "documentdb", "document", "nosql", "json"],
         }
     }
@@ -82,6 +87,7 @@ impl DriverKind {
             DriverKind::TiDb => "Ti",
             DriverKind::Redis => "Rd",
             DriverKind::MongoDb => "Mg",
+            DriverKind::ClickHouse => "Ch",
         }
     }
 
@@ -101,6 +107,13 @@ impl DriverKind {
         !matches!(self, DriverKind::Redis | DriverKind::MongoDb)
     }
 
+    /// Whether rows have keys and changes have transactions, which editing
+    /// rows, copying, comparing, cloning and backing up rely on. ClickHouse
+    /// speaks SQL but has neither.
+    pub fn is_relational(self) -> bool {
+        self.is_sql() && self != DriverKind::ClickHouse
+    }
+
     /// PostgreSQL or a database that speaks its protocol and dialect.
     pub fn is_postgres(self) -> bool {
         self.base() == DriverKind::Postgres
@@ -117,6 +130,7 @@ impl DriverKind {
             DriverKind::TiDb => Some(4000),
             DriverKind::Redis => Some(6379),
             DriverKind::MongoDb => Some(27017),
+            DriverKind::ClickHouse => Some(8123),
         }
     }
 
@@ -127,6 +141,7 @@ impl DriverKind {
             DriverKind::SqlServer => "sa",
             DriverKind::Sqlite | DriverKind::Redis | DriverKind::MongoDb => "",
             DriverKind::YugabyteDb => "yugabyte",
+            DriverKind::ClickHouse => "default",
         }
     }
 
@@ -184,6 +199,7 @@ impl DriverKind {
                 "yugabyte" | "ysql" => Some(DriverKind::YugabyteDb),
                 "valkey" | "keydb" | "dragonfly" => Some(DriverKind::Redis),
                 "mongo" => Some(DriverKind::MongoDb),
+                "ch" => Some(DriverKind::ClickHouse),
                 _ => None,
             })
     }
@@ -255,6 +271,18 @@ pub const PRESETS: &[Preset] = &[
         database: "postgres",
         ssl_mode: SslMode::Require,
         host_hint: "….rds.amazonaws.com",
+    },
+    Preset {
+        label: "ClickHouse Cloud",
+        driver: DriverKind::ClickHouse,
+        badge: "Cc",
+        color: 0xB58900,
+        keywords: &["clickhouse", "olap", "analytics", "hosted", "cloud"],
+        port: Some(8443),
+        user: "default",
+        database: "",
+        ssl_mode: SslMode::VerifyFull,
+        host_hint: "….clickhouse.cloud",
     },
     Preset {
         label: "PlanetScale",

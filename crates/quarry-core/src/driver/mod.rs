@@ -12,6 +12,7 @@ use crate::query::{BrowseRequest, DocumentPage, DocumentRequest, Filter, QueryRe
 use crate::schema::{Item, TableRef, TableStructure};
 use crate::value::Value;
 
+mod clickhouse;
 mod mongo;
 pub use mongo::connection_string as mongo_connection_string;
 mod mssql;
@@ -145,6 +146,7 @@ pub async fn connect(config: &ConnectionConfig, database: Option<&str>) -> Resul
         DriverKind::Sqlite => Arc::new(sqlite::SqliteDriver::open(config)?),
         DriverKind::SqlServer => Arc::new(mssql::MsDriver::connect(config, database).await?),
         DriverKind::Redis => Arc::new(redis::RedisDriver::connect(config, database).await?),
+        DriverKind::ClickHouse => Arc::new(clickhouse::ChDriver::connect(config, database).await?),
         DriverKind::MongoDb => Arc::new(mongo::MongoDriver::connect(config, database).await?),
     })
 }

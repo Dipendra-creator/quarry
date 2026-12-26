@@ -28,7 +28,7 @@ pub fn level_color(level: Level, p: &Palette) -> Hsla {
 /// Only something risky stops to ask. `script`: the part that can be risky;
 /// `sql`: all that will run, for safe mode's question.
 pub fn checked(session: Arc<Session>, script: String, sql: String, window: &mut Window, cx: &mut App, run: impl Fn(&mut Window, &mut App) + 'static) {
-    let look = AppState::get(cx).settings.check_risk && session.kind().is_sql() && !session.read_only() && !quarry_core::sql::is_read_only_for(session.kind(), &script);
+    let look = AppState::get(cx).settings.check_risk && session.kind().is_relational() && !session.read_only() && !quarry_core::sql::is_read_only_for(session.kind(), &script);
     if !look {
         return guard::guarded(&session, &sql, window, cx, run);
     }
@@ -47,7 +47,7 @@ pub fn checked(session: Arc<Session>, script: String, sql: String, window: &mut 
 
 /// Looks and shows everything found, without running anything.
 pub fn check(session: Arc<Session>, script: String, window: &mut Window, cx: &mut App) {
-    if !session.kind().is_sql() {
+    if !session.kind().is_relational() {
         return prompt::info("Check the risk", "This works with SQL databases only.", window, cx);
     }
     find(session, script, window, cx, |found, window, cx| {

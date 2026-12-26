@@ -185,7 +185,7 @@ impl Endpoint {
 impl Render for Endpoint {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = cx.palette().clone();
-        let list: Vec<ConnectionConfig> = AppState::get(cx).store.list.connections.iter().filter(|c| c.driver.is_sql()).cloned().collect();
+        let list: Vec<ConnectionConfig> = AppState::get(cx).store.list.connections.iter().filter(|c| c.driver.is_relational()).cloned().collect();
         let this = cx.entity().downgrade();
         let names: Vec<String> = list.iter().map(|c| format!("{}  ({})", c.display_name(), c.driver.label())).collect();
         let ids: Vec<String> = list.iter().map(|c| c.id.clone()).collect();

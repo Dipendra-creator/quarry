@@ -73,7 +73,7 @@ impl Session {
     /// Turns manual commit on or off. Refuses to turn it off while something
     /// is open, since that would have to guess what to do with it.
     pub fn set_manual_commit(&self, on: bool) -> Result<()> {
-        if !self.kind().is_sql() {
+        if !self.kind().is_relational() {
             bail!("{} has no transactions that Quarry can hold open", self.kind().label());
         }
         if !on {

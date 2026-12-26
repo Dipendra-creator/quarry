@@ -20,7 +20,7 @@ const ROWS: usize = 200;
 /// Writes the current database (every schema of it, on engines that have
 /// them) to `path`. Returns notes on what is not in the file.
 pub async fn write(s: &Session, path: &Path, progress: &(dyn Fn(String) + Send + Sync)) -> Result<Vec<String>> {
-    if !s.kind().is_sql() {
+    if !s.kind().is_relational() {
         bail!("{} has no SQL to write a script in", s.kind().label());
     }
     let mut file = std::io::BufWriter::new(std::fs::File::create(path).with_context(|| format!("could not write {}", path.display()))?);

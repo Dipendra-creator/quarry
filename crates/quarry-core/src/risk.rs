@@ -130,7 +130,7 @@ fn grammar(kind: DriverKind) -> Box<dyn Grammar> {
 /// Looks at every statement of `script`. Reads give no findings.
 pub async fn assess(session: &Session, script: &str) -> Vec<Finding> {
     let mut out = Vec::new();
-    if !session.kind().is_sql() {
+    if !session.kind().is_relational() {
         return out;
     }
     for s in sql::split_for(session.kind(), script) {

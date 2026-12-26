@@ -489,7 +489,7 @@ pub(crate) async fn plan_script(source: &Session, tables: &[TableRef], options: 
 }
 
 async fn plan_with(source: &Session, target: &Session, tables: &[TableRef], options: &Options, script: bool) -> Result<Plan> {
-    if !source.kind().is_sql() || !target.kind().is_sql() {
+    if !source.kind().is_relational() || !target.kind().is_relational() {
         bail!("tables can be copied between SQL databases; Redis and MongoDB are not supported yet");
     }
     let (from, to) = (source.kind(), target.kind());

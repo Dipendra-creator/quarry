@@ -25,8 +25,14 @@ impl Dialect {
         self.0.base()
     }
 
+    fn is_clickhouse(self) -> bool {
+        self.0 == DriverKind::ClickHouse
+    }
+
     pub fn quote_ident(self, ident: &str) -> String {
-        if self.is_mysql() {
+        if self.is_clickhouse() {
+            format!("`{}`", ident.replace('\\', "\\\\").replace('`', "\\`"))
+        } else if self.is_mysql() {
             format!("`{}`", ident.replace('`', "``"))
         } else if self.is_mssql() {
             format!("[{}]", ident.replace(']', "]]"))
@@ -44,7 +50,7 @@ impl Dialect {
 
     pub fn string_literal(self, s: &str) -> String {
         let mut escaped = s.replace('\'', "''");
-        if self.is_mysql() {
+        if self.is_mysql() || self.is_clickhouse() {
             escaped = escaped.replace('\\', "\\\\");
         }
         // N'…' keeps non-Latin text intact in NVARCHAR columns.
@@ -68,6 +74,7 @@ impl Dialect {
                 match self.base() {
                     DriverKind::Postgres => format!("'\\x{}'", &hex[2..]),
                     DriverKind::SqlServer => hex,
+                    DriverKind::ClickHouse => format!("unhex('{}')", &hex[2..]),
                     _ => format!("X'{}'", &hex[2..]),
                 }
             }
@@ -99,12 +106,13 @@ impl Dialect {
         match self.base() {
             DriverKind::Postgres => format!("{}::TEXT", self.quote_ident(column)),
             DriverKind::SqlServer => format!("CAST({} AS NVARCHAR(MAX))", self.quote_ident(column)),
+            DriverKind::ClickHouse => format!("toString({})", self.quote_ident(column)),
             _ => self.quote_ident(column),
         }
     }
 
     fn like(self, case_insensitive: bool) -> &'static str {
-        if case_insensitive && self.0.is_postgres() {
+        if case_insensitive && (self.0.is_postgres() || self.is_clickhouse()) {
             "ILIKE"
         } else {
             "LIKE"
@@ -269,6 +277,8 @@ struct Lex {
     backtick: bool,
     bracket: bool,
     dollar: bool,
+    /// ClickHouse: `# ` and `#!` start comments, and quotes take `\\`.
+    clickhouse: bool,
     /// MySQL: `#` and `-- ` (only with a space) start comments, and
     /// `/*! … */` is run, not skipped.
     mysql: bool,
@@ -281,12 +291,13 @@ impl Lex {
             DriverKind::SqlServer => Self { bracket: true, ..Self::default() },
             DriverKind::Sqlite => Self { backtick: true, bracket: true, ..Self::default() },
             DriverKind::MySql | DriverKind::MariaDb => Self { backslash: true, backtick: true, mysql: true, ..Self::default() },
+            DriverKind::ClickHouse => Self { backslash: true, backtick: true, dollar: true, clickhouse: true, ..Self::default() },
             _ => Self::ANY,
         }
     }
 
     /// For text whose engine is not known, as when it is only laid out.
-    const ANY: Self = Self { backslash: true, e_strings: true, backtick: true, bracket: false, dollar: true, mysql: false };
+    const ANY: Self = Self { backslash: true, e_strings: true, backtick: true, bracket: false, dollar: true, clickhouse: false, mysql: false };
 
     /// The end of the quoted text or comment that starts at `i`, if one does.
     fn skip(self, script: &str, i: usize) -> Option<usize> {
@@ -296,7 +307,7 @@ impl Lex {
     fn comment(self, b: &[u8], i: usize) -> Option<usize> {
         match b[i] {
             b'-' if b.get(i + 1) == Some(&b'-') && (!self.mysql || b.get(i + 2).is_none_or(|c| c.is_ascii_whitespace() || c.is_ascii_control())) => Some(skip_line(b, i)),
-            b'#' if self.mysql => Some(skip_line(b, i)),
+            b'#' if self.mysql || self.clickhouse && matches!(b.get(i + 1), Some(b' ' | b'!')) => Some(skip_line(b, i)),
             b'/' if b.get(i + 1) == Some(&b'*') && !(self.mysql && (b.get(i + 2) == Some(&b'!') || b[i + 2..].starts_with(b"M!"))) => Some(skip_block_comment(b, i)),
             _ => None,
         }
@@ -310,8 +321,8 @@ impl Lex {
                 let e = self.e_strings && i > 0 && matches!(b[i - 1], b'e' | b'E') && (i < 2 || !word(b[i - 2]));
                 Some(skip_quoted(b, i, self.backslash || e))
             }
-            b'"' => Some(skip_quoted(b, i, self.mysql)),
-            b'`' if self.backtick => Some(skip_quoted(b, i, false)),
+            b'"' => Some(skip_quoted(b, i, self.mysql || self.clickhouse)),
+            b'`' if self.backtick => Some(skip_quoted(b, i, self.clickhouse)),
             b'[' if self.bracket => Some(b[i..].iter().position(|c| *c == b']').map_or(b.len(), |p| i + p + 1)),
             // `a$$` is a name.
             b'$' if self.dollar && (i == 0 || !word(b[i - 1])) => Some(skip_dollar(script, i)),
@@ -732,6 +743,7 @@ fn only_reads(kind: DriverKind, lex: Lex, sql: &str) -> bool {
             match kw.as_str() {
                 // EXPLAIN ANALYZE runs the statement it explains.
                 "EXPLAIN" if words(lex, &s.text, false).iter().any(|w| w == "ANALYZE" || w == "ANALYSE") => !words(lex, &s.text, false).iter().any(changes),
+                "EXISTS" if kind == DriverKind::ClickHouse => true,
                 "SELECT" | "SHOW" | "EXPLAIN" | "DESCRIBE" | "DESC" | "VALUES" | "TABLE" => !words(lex, &s.text, true).iter().any(|w| w == "INTO"),
                 "WITH" => !words(lex, &s.text, false)
                     .iter()

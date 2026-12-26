@@ -98,7 +98,7 @@ impl Session {
         let driver = driver::connect(&connect_config, None).await?;
         let server_version = driver.server_version().await.unwrap_or_default();
         let database = driver.current_database().await.unwrap_or_default();
-        let config_manual = config.manual_commit && config.driver.is_sql();
+        let config_manual = config.manual_commit && config.driver.is_relational();
         let session = Arc::new(Session {
             state: Mutex::new(State {
                 database,
@@ -345,6 +345,11 @@ impl Session {
             }
         }
         Ok(left)
+    }
+
+    /// Whether rows of such an item can be changed in the grid at all.
+    pub fn can_edit(&self, kind: ItemKind) -> bool {
+        kind.is_editable() && (self.kind().is_relational() || !self.kind().is_sql())
     }
 
     pub async fn ddl(&self, item: &Item) -> Result<String> {
@@ -645,6 +650,7 @@ impl Session {
             (DriverKind::MariaDb, true) => format!("ANALYZE {stmt}"),
             (DriverKind::Sqlite, _) => format!("EXPLAIN QUERY PLAN {stmt}"),
             (DriverKind::SqlServer, _) => anyhow::bail!("the SQL Server driver did not return a plan"),
+            (DriverKind::ClickHouse, _) => format!("EXPLAIN indexes = 1 {stmt}"),
             (DriverKind::Redis, _) => anyhow::bail!("Redis commands have no query plans"),
             (DriverKind::MongoDb, _) => anyhow::bail!("add .explain() to a find() or aggregate() in the editor to see its plan"),
         };
@@ -678,6 +684,7 @@ impl Session {
                  OUTER APPLY sys.dm_exec_sql_text(r.sql_handle) t \
                  WHERE s.is_user_process = 1 AND s.session_id <> @@SPID ORDER BY s.session_id"
             }
+            DriverKind::ClickHouse => "SELECT query_id AS id, user, toString(address) AS client, elapsed AS seconds, formatReadableSize(memory_usage) AS memory, query FROM system.processes ORDER BY elapsed DESC",
             DriverKind::Sqlite => anyhow::bail!("SQLite has no server processes"),
             DriverKind::Redis => "CLIENT LIST",
             DriverKind::MongoDb => "db.currentOp()",
@@ -699,6 +706,12 @@ impl Session {
             let op = if id.chars().all(|c| c.is_ascii_digit()) { id.to_string() } else { serde_json::to_string(id)? };
             // MongoDB stops operations, not connections, so both buttons do the same.
             return self.execute(&format!("db.adminCommand({{killOp: 1, op: {op}}})")).await.map(|_| ());
+        }
+        if self.kind() == DriverKind::ClickHouse {
+            if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || "-_.:".contains(c)) {
+                anyhow::bail!("{id:?} is not a query id");
+            }
+            return self.execute(&format!("KILL QUERY WHERE query_id = '{id}'")).await.map(|_| ());
         }
         if self.kind() == DriverKind::CockroachDb {
             if id.is_empty() || !id.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -724,7 +737,7 @@ impl Session {
             (DriverKind::Sqlite, _) => anyhow::bail!("SQLite has no server processes"),
             (DriverKind::Redis, true) => anyhow::bail!("Redis cannot stop a client's command on its own; use Kill Process to close the connection"),
             (DriverKind::Redis, false) => format!("CLIENT KILL ID {id}"),
-            (DriverKind::CockroachDb | DriverKind::YugabyteDb | DriverKind::TiDb | DriverKind::MongoDb, _) => unreachable!("handled above, or base() is an engine"),
+            (DriverKind::CockroachDb | DriverKind::YugabyteDb | DriverKind::TiDb | DriverKind::MongoDb | DriverKind::ClickHouse, _) => unreachable!("handled above, or base() is an engine"),
         };
         self.execute(&sql).await.map(|_| ())
     }

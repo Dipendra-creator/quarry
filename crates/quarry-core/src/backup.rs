@@ -234,7 +234,7 @@ pub async fn restore(c: ConnectionConfig, path: PathBuf) -> Result<String> {
     let (session_config, file) = (c, path.clone());
     match restore_here(local, path).await {
         // Quarry can run a plain script itself.
-        Err(e) if e.is::<ToolMissing>() && session_config.driver.is_sql() => {
+        Err(e) if e.is::<ToolMissing>() && session_config.driver.is_relational() => {
             let script = std::fs::read_to_string(&file).context("the file is not a plain SQL script")?;
             if script.lines().any(|l| l.starts_with("COPY ") && l.trim_end().ends_with("FROM stdin;")) {
                 return Err(e.context("this file was made by pg_dump, which only psql can read"));
@@ -263,8 +263,8 @@ async fn restore_here(c: ConnectionConfig, path: PathBuf) -> Result<String> {
     let port = c.port_or_default().to_string();
     let pw = c.password.clone().unwrap_or_default();
     match c.driver {
-        DriverKind::Sqlite | DriverKind::Redis => {
-            let what = if c.driver == DriverKind::Redis { "Redis restore expects a text file of commands, one per line" } else { "SQLite restore expects a .sql script" };
+        DriverKind::Sqlite | DriverKind::Redis | DriverKind::ClickHouse => {
+            let what = if c.driver == DriverKind::Redis { "Redis restore expects a text file of commands, one per line" } else { "the file is not a plain .sql script" };
             let script = std::fs::read_to_string(&path).context(what)?;
             run_script(c, &script).await
         }

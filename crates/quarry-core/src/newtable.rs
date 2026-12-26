@@ -253,7 +253,7 @@ impl Session {
     /// Makes the table and fills it from the sheet. If the rows don't go in,
     /// the table goes away again. Returns how many rows went in.
     pub async fn create_table(&self, table: &TableRef, columns: &[NewColumn], sheet: Option<&Sheet>) -> Result<usize> {
-        if !self.kind().is_sql() {
+        if !self.kind().is_relational() {
             bail!("tables can be made on SQL databases");
         }
         if table.name.trim().is_empty() {

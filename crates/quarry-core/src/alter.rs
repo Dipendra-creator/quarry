@@ -110,7 +110,7 @@ impl Dialect {
         if changes.is_empty() {
             return Ok(vec![]);
         }
-        if !self.0.is_sql() {
+        if !self.0.is_relational() {
             bail!("{} has no table structure to change", self.0.label());
         }
         let t = self.table(table);
@@ -209,7 +209,7 @@ impl Dialect {
                         out.push(self.comment_sql(table, &new.name, &new.comment));
                     }
                 }
-                (DriverKind::CockroachDb | DriverKind::YugabyteDb | DriverKind::TiDb | DriverKind::Redis | DriverKind::MongoDb, _) => {
+                (DriverKind::CockroachDb | DriverKind::YugabyteDb | DriverKind::TiDb | DriverKind::Redis | DriverKind::MongoDb | DriverKind::ClickHouse, _) => {
                     unreachable!("base() is an engine, and only SQL gets here")
                 }
                 (DriverKind::Sqlite, StructureChange::ModifyColumn { old, new }) => {

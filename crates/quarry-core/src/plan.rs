@@ -161,6 +161,8 @@ impl Session {
                 Some(r) => mssql(&r),
                 None => bail!("SQL Server gave no plan for this statement"),
             },
+            DriverKind::ClickHouse if measure => bail!("ClickHouse does not say what each step took. \"Show plan\" shows the steps without running them."),
+            DriverKind::ClickHouse => clickhouse(&joined(&run(format!("EXPLAIN json = 1, indexes = 1 {stmt}")).await?))?,
             DriverKind::Redis | DriverKind::MongoDb => bail!("{} has no plans to show here", kind.label()),
         };
         if plan.steps.is_empty() {
@@ -584,6 +586,41 @@ fn mssql(r: &QueryResult) -> Plan {
     }
     out.reverse();
     Plan { steps: out, ..Default::default() }
+}
+
+/// ClickHouse's JSON, with how much of the table its keys leave to read.
+fn clickhouse(json: &str) -> Result<Plan> {
+    fn step(p: &Json) -> Step {
+        let name = p["Node Type"].as_str().unwrap_or_default().to_string();
+        let about = p["Description"].as_str().unwrap_or_default().to_string();
+        let reads = name.starts_with("ReadFrom");
+        let mut facts = vec![];
+        let mut hint = None;
+        for i in p["Indexes"].as_array().into_iter().flatten() {
+            let n = |k: &str| i[k].as_u64();
+            let text = |k: &str| i[k].as_str().unwrap_or_default().to_string();
+            let kind = [text("Type"), text("Name")].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" ");
+            let mut says = text("Condition");
+            if let (Some(all), Some(left)) = (n("Initial Granules"), n("Selected Granules")) {
+                says = format!("{says}, reads {left} of {all} granules").trim_start_matches(", ").to_string();
+                if kind == "PrimaryKey" && all == left && all > 100 {
+                    hint = Some("Reads every part of the table, as the condition is not on the first columns of its ORDER BY.".to_string());
+                }
+            }
+            facts.push((kind, says));
+        }
+        if !reads && !about.is_empty() {
+            facts.push(("Detail".into(), about.clone()));
+        }
+        let says = match name.as_str() {
+            "Expression" => "Works out the columns".into(),
+            _ if reads => format!("Reads {about}"),
+            _ => String::new(),
+        };
+        Step { says, on: if reads { about } else { String::new() }, name, facts, hint, below: p["Plans"].as_array().into_iter().flatten().map(step).collect(), ..Default::default() }
+    }
+    let v: Json = serde_json::from_str(json)?;
+    Ok(Plan { steps: v.as_array().into_iter().flatten().filter_map(|q| q.get("Plan")).map(step).collect(), ..Default::default() })
 }
 
 /// CockroachDB's "└── • scan" lines, with facts under each.

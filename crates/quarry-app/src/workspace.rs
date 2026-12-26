@@ -191,7 +191,7 @@ impl WorkspaceWindow {
         let w = ws.read(cx);
         let has_changes = w.has_changes(cx);
         let safe = w.session.safe_mode();
-        let manual = w.session.kind().is_sql().then(|| w.session.manual_commit());
+        let manual = w.session.kind().is_relational().then(|| w.session.manual_commit());
         let status_ix = (w.session.config.status_color as usize).min(5);
         let title = w.session.title();
         let tag = w.session.config.tag;

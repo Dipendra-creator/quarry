@@ -173,7 +173,7 @@ fn column_def(values: &[Value]) -> ColumnDef {
 impl DataView {
     pub fn new(session: Arc<Session>, item: Item, filters: Vec<Filter>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let limit = session.config.page_size.max(1);
-        let table = Self::make_grid(Grid::Data, item.kind.is_editable() && !session.read_only(), vec![], window, cx);
+        let table = Self::make_grid(Grid::Data, session.can_edit(item.kind) && !session.read_only(), vec![], window, cx);
         let limit_input = cx.new(|cx| InputState::new(window, cx).default_value(limit.to_string()));
         let offset_input = cx.new(|cx| InputState::new(window, cx).default_value("0"));
         let subs = vec![cx.subscribe_in(&table, window, |v, _, ev, window, cx| v.on_table_event(Grid::Data, ev, window, cx))];
@@ -295,7 +295,7 @@ impl DataView {
 
     /// Tables can be edited, but only with full access.
     fn editable(&self) -> bool {
-        self.item.kind.is_editable() && !self.session.read_only()
+        self.session.can_edit(self.item.kind) && !self.session.read_only()
     }
 
     /// Follows the title bar's Read only / Full access toggle.
@@ -1186,7 +1186,7 @@ impl DataView {
             }
         };
         let editable = self.editable();
-        let read_only_table = self.item.kind.is_editable() && self.session.read_only();
+        let read_only_table = self.session.can_edit(self.item.kind) && self.session.read_only();
         h_flex()
             .h(px(40.))
             .px(px(8.))
