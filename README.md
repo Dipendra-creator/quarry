@@ -159,7 +159,7 @@ and a Vulkan-capable graphics driver are required.
 Settings live in `%APPDATA%\Quarry` on Windows, `~/Library/Application Support/Quarry` on
 macOS and `~/.config/Quarry` on Linux: `connections.json`, `queries.json`,
 `history.jsonl`, `settings.json`, `keymap.json` (your keyboard shortcuts), `backups.json`,
-`dashboards.json`, `known_hosts`, and `tabs`, the tabs to open again. Set `QUARRY_CONFIG_DIR` to use another
+`dashboards.json`, `known_hosts`, `tabs` (the tabs to open again) and `tables` (how each table was left). Set `QUARRY_CONFIG_DIR` to use another
 folder. Passwords and API keys never go into these files. They are stored in Windows
 Credential Manager, the macOS Keychain or the Linux kernel keyring, under the service name
 `quarry`.
@@ -189,7 +189,7 @@ OpenAI API instead, open Preferences → AI (<kbd>Ctrl</kbd>+<kbd>,</kbd>).
 <img src="docs/assets/screenshots/data-grid.png" alt="The orders table in Quarry's data grid, with column types in the header, NULLs highlighted, and the selected row's fields in the right-hand pane." width="100%">
 
 - **Data grid** with sorting, paging, a row count, and a filter bar with all 22 operators,
-  plus "Any column" and "Raw SQL".
+  plus "Any column" and "Raw SQL". A table keeps its order and column widths for next time.
 - **Inline editing:** add, duplicate and delete rows, set NULL, and follow foreign keys.
   Changes are staged and colored yellow, green or red until you commit (<kbd>Ctrl</kbd>+<kbd>S</kbd>)
   or discard them, and you can preview their SQL first. A double click on a yes-or-no

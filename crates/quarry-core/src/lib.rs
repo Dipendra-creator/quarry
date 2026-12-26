@@ -21,6 +21,7 @@ pub mod dump;
 pub mod export;
 pub mod hint;
 pub mod import;
+pub mod looks;
 pub mod model;
 pub mod mongo_shell;
 pub mod newtable;

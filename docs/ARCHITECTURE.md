@@ -97,7 +97,7 @@ through `quarry-ai`.
 - `users` lists users with their rights in one database, and writes the SQL that changes them.
   Its test signs in as the users it makes and tries what they may do.
 - `triggers` lists, writes and drops triggers, and renames tables. `newtable` works out a
-  table from a file, `address` a connection from a URL, and `tabs` keeps open tabs.
+  table from a file, `address` a connection from a URL, `tabs` keeps open tabs, and `looks` how each table was left.
 - `clip`, `choices` and `hint` serve the grid: blocks of cells as text, what a cell can be
   set to, and what a value may mean.
 - `types` translates column types between engines through a common form. `copy` plans and

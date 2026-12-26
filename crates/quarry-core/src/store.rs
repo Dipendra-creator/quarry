@@ -179,6 +179,7 @@ impl ConnectionStore {
 
     pub fn remove(&mut self, id: &str) -> Result<()> {
         crate::tabs::OpenTabs::forget(id);
+        crate::looks::TableLook::forget(id);
         self.list.connections.retain(|c| c.id != id);
         delete_password(id);
         delete_password(&format!("{id}:ssh"));

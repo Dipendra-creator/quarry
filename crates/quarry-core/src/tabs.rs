@@ -42,10 +42,30 @@ pub struct OpenTabs {
     pub tabs: Vec<OpenTab>,
 }
 
-fn path(dir: &Path, connection: &str) -> PathBuf {
-    // An id is a UUID; a hand-written one must not lead out of the folder.
+/// An id is a UUID; a hand-written one must not lead out of the folder.
+pub(crate) fn file_name(connection: &str) -> String {
     let name: String = connection.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
-    dir.join("tabs").join(format!("{name}.json"))
+    format!("{name}.json")
+}
+
+/// Writes a file that only its owner can read, all of it or nothing.
+pub(crate) fn write_private(to: &Path, text: &str) -> Result<()> {
+    if let Some(dir) = to.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let part = to.with_extension("json.tmp");
+    let _ = std::fs::remove_file(&part);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    std::io::Write::write_all(&mut options.open(&part)?, text.as_bytes())?;
+    std::fs::rename(&part, to)?;
+    Ok(())
+}
+
+fn path(dir: &Path, connection: &str) -> PathBuf {
+    dir.join("tabs").join(file_name(connection))
 }
 
 impl OpenTabs {
@@ -72,16 +92,7 @@ impl OpenTabs {
             let _ = std::fs::remove_file(&to);
             return Ok(());
         }
-        std::fs::create_dir_all(to.parent().unwrap_or(dir))?;
-        let part = to.with_extension("json.tmp");
-        let _ = std::fs::remove_file(&part);
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        std::io::Write::write_all(&mut options.open(&part)?, serde_json::to_string_pretty(self)?.as_bytes())?;
-        std::fs::rename(&part, &to)?;
-        Ok(())
+        write_private(&to, &serde_json::to_string_pretty(self)?)
     }
 
     /// The tabs to open again on `database`. SQL fits any database, a table

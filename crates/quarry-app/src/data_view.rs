@@ -15,6 +15,7 @@ use gpui_kit::component::{Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use quarry_core::alter::{ColumnDef, StructureChange};
+use quarry_core::looks::TableLook;
 use quarry_core::query::{ANY_COLUMN, RAW_SQL};
 use quarry_core::{BrowseRequest, Filter, FilterOp, Item, ItemKind, ResultColumn, Session, Sort, TableRef, TableStructure, Value};
 
@@ -205,6 +206,15 @@ impl DataView {
         for f in filters {
             view.add_filter(Some(f), window, cx);
         }
+        if view.session.kind().is_sql() {
+            let look = TableLook::load(&view.session.config.id, &view.session.database(), &view.item.table);
+            view.table.update(cx, |t, _| {
+                let d = t.delegate_mut();
+                d.kept_widths = look.widths.iter().map(|(n, w)| (n.clone(), px(*w))).collect();
+                d.sorted = look.sort.first().map(|s| (s.column.clone(), s.descending));
+            });
+            view.sort = look.sort;
+        }
         view.load_structure(true, window, cx);
         view
     }
@@ -259,6 +269,9 @@ impl DataView {
                     let widths: Vec<Pixels> = widths.iter().map(|w| *w / scale).collect();
                     t.update(cx, |t, _| t.delegate_mut().keep_widths(&widths));
                 }
+                if grid == Grid::Data {
+                    self.save_look(cx);
+                }
             }
             TableEvent::DoubleClickedCell(r, c) => self.edit_cell(grid, *r, *c, window, cx),
             TableEvent::SelectCell(r, _) | TableEvent::SelectRow(r) if grid == Grid::Data => {
@@ -292,6 +305,9 @@ impl DataView {
         cx.spawn_in(window, async move |this, cx| {
             let r = db(async move { session.structure(&t).await }).await;
             let _ = this.update_in(cx, |this, window, cx| {
+                // An order kept from last time may name a column that is gone.
+                let known = r.as_ref().map(|s| s.columns.iter().map(|c| c.name.clone()).collect()).unwrap_or_default();
+                this.only_sort_by(known, cx);
                 if let Ok(s) = r {
                     this.set_structure(s, window, cx);
                 }
@@ -579,6 +595,23 @@ impl DataView {
         });
     }
 
+    fn only_sort_by(&mut self, known: Vec<String>, cx: &mut Context<Self>) {
+        if self.session.kind().is_sql() && self.sort.iter().any(|s| !known.contains(&s.column)) {
+            self.sort.clear();
+            self.table.update(cx, |t, _| t.delegate_mut().sorted = None);
+        }
+    }
+
+    /// Keeps the order and the widths for the next time this table is opened.
+    fn save_look(&self, cx: &App) {
+        if self.session.kind().is_sql() {
+            let widths = self.table.read(cx).delegate().kept_widths.iter().map(|(n, w)| (n.clone(), f32::from(*w))).collect();
+            let look = TableLook { widths, sort: self.sort.clone() };
+            // Not being able to keep it is no reason to interrupt.
+            let _ = look.save(&self.session.config.id, &self.session.database(), &self.item.table);
+        }
+    }
+
     fn sort_by(&mut self, col: usize, window: &mut Window, cx: &mut Context<Self>) {
         let next = self.table.read(cx).delegate().next_sort(col);
         self.go(window, cx, move |v, _, cx| {
@@ -587,6 +620,7 @@ impl DataView {
                 t.delegate_mut().sorted = next.clone();
                 t.refresh(cx);
             });
+            v.save_look(cx);
         });
     }
 

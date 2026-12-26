@@ -10,7 +10,7 @@ Native database client, SQL editor and AI assistant for PostgreSQL, MySQL, Maria
 
 **See how a query is run.** Show Plan (Ctrl+Shift+X) lists the steps in plain words, with the share of the work each one has and what stands out. Run and Measure adds real times.
 
-**Tabs come back.** Open a connection and the tabs you had are there, unsaved SQL included. Ctrl+Shift+T opens a closed tab again.
+**Things stay as you left them.** Open a connection and the tabs you had are there, unsaved SQL included. Ctrl+Shift+T opens a closed tab again. Tables remember their order and column widths.
 
 **Work with blocks of cells.** Select cells across rows and columns, copy them as CSV, JSON, Markdown, INSERT or UPDATE statements and more, paste a block from a spreadsheet, and see the sum and average of what is selected.
 
