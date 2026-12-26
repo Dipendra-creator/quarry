@@ -191,7 +191,8 @@ pub fn flat_switch(
 
 /// The title bar's Read only | Full access switch. `on_select(true)` asks
 /// for read-only mode, `on_select(false)` for full access.
-pub fn access_toggle(read_only: bool, cx: &App, on_select: impl Fn(bool, &mut Window, &mut App) + 'static) -> Div {
+/// `labels` can be left out where there is no room for them.
+pub fn access_toggle(read_only: bool, labels: bool, cx: &App, on_select: impl Fn(bool, &mut Window, &mut App) + 'static) -> Div {
     let p = cx.palette().clone();
     let on_select = std::rc::Rc::new(on_select);
     // Full access is drawn in a warning color: changes reach the database.
@@ -211,7 +212,7 @@ pub fn access_toggle(read_only: bool, cx: &App, on_select: impl Fn(bool, &mut Wi
             .when(selected, |d| d.bg(bg))
             .when(!selected, |d| d.hover(|s| s.bg(p.capsule_hover)).on_click(move |_, window, cx| cb(value, window, cx)))
             .child(icon(icon_name, 13., fg))
-            .child(label)
+            .when(labels, |d| d.child(label))
             .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx))
     };
     h_flex()
