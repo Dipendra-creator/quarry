@@ -37,12 +37,12 @@ fn main() {
     gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).run(|cx| {
         cx.set_app_identity("io.github.dipendra-creator.quarry", "Quarry");
         gpui_kit::init(cx);
+        let notes = quarry_core::store::set_aside_unreadable();
         let mut approvals = match state::AppState::init(cx) {
             Ok(rx) => rx,
             Err(e) => {
                 eprintln!("could not load settings: {e:#}");
-                cx.quit();
-                return;
+                std::process::exit(1);
             }
         };
         cx.spawn(async move |cx| {
@@ -85,6 +85,12 @@ fn main() {
         .detach();
         dashboards::init(cx);
         welcome::open(cx);
+        if !notes.is_empty() {
+            cx.defer(move |cx| {
+                let Some(w) = cx.windows().into_iter().next() else { return };
+                let _ = w.update(cx, |_, window, cx| prompt::info("A file could not be read", &notes.join("\n\n"), window, cx));
+            });
+        }
         update::init(cx);
         tools::backups::init(cx);
         cx.activate(true);
