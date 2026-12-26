@@ -9,7 +9,6 @@
   <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-6366F1?style=flat-square">
   <img alt="Written in Rust with GPUI" src="https://img.shields.io/badge/Rust-GPUI-F74C00?style=flat-square&logo=rust&logoColor=white">
   <img alt="MCP server included" src="https://img.shields.io/badge/MCP-server%20included-A855F7?style=flat-square">
-  <a href="https://3450714448737.gumroad.com/l/wrtvpw"><img alt="Get it on Gumroad" src="https://img.shields.io/badge/get%20it%20on-Gumroad-ff90e8?style=flat-square&logo=gumroad&logoColor=white"></a>
 </p>
 
 <h3>
@@ -28,14 +27,24 @@
 
 </div>
 
-**Quarry** is a native database client for PostgreSQL, MySQL, MariaDB, Microsoft SQL Server,
-SQLite, CockroachDB, YugabyteDB, TiDB, ClickHouse, Redis and MongoDB, with ready-made connections for
-Supabase, Neon, TimescaleDB, Amazon RDS/Aurora and PlanetScale. It is written in Rust with
-[GPUI](https://gpui.rs). Its layout, shortcuts and workflows follow
-TablePlus for Windows, with no accounts, no license keys and no paywalls. An AI
-assistant is built in: it reads your schema before it writes SQL, explains and optimizes
-queries from their execution plans, and asks you before it changes anything. The same
-tools are available to any AI agent through an MCP server.
+**Quarry** is a free, open-source database client for Windows, macOS and Linux. One native
+app opens PostgreSQL, MySQL, MariaDB, SQL Server, SQLite, CockroachDB, YugabyteDB, TiDB,
+ClickHouse, Redis and MongoDB, and has ready-made connections for Supabase, Neon,
+TimescaleDB, Amazon RDS/Aurora and PlanetScale. There is no account, no license key and no
+paid version.
+
+- **Every connection starts read-only.** You switch it to full access yourself, and one
+  tagged production asks first.
+- **Edits wait for you.** What you change in a table is staged, with its SQL to look at, until
+  you commit it. Before a statement that would lock a table or touch many rows, Quarry warns.
+- **AI is there if you want it, within limits you set.** It reads your schema, explains query
+  plans and, unless you turn that off, asks before it changes anything. A connection can be
+  hidden from AI tools, and the included MCP server can be held to the connections you name.
+
+> [!TIP]
+> Quarry is new and looking for its first regular users. If you try it, please
+> [say how it went](https://github.com/Dipendra-creator/quarry/issues/new?template=first-try.yml),
+> also when something did not work.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/hero-dark.png">
@@ -52,8 +61,8 @@ to use, but they are usually closed source, tied to an account and limited until
 a license. AI models, meanwhile, have become good at SQL. But a chat window does not know
 your schema, and an agent holding a raw connection string runs whatever it writes.
 
-Quarry brings both together in one open-source app. You get the familiar
-TablePlus-style workflow, and an assistant that works through the same engine as the UI.
+Quarry brings both together in one open-source app: a fast client for your daily work, and
+an assistant that works through the same engine as the UI.
 Anything you can do in the app, an AI can do through a tool, under your rules.
 
 <table>
@@ -96,23 +105,6 @@ includes the desktop app and the MCP server, and `SHA256SUMS.txt` covers them al
 | Linux | x64 | DEB, tar.gz | Ubuntu 22.04 / glibc 2.35 |
 | Linux | ARM64 | DEB, tar.gz | Ubuntu 22.04 / glibc 2.35 |
 
-### Updates
-
-From version 0.2.0, Quarry keeps itself up to date from these releases. At launch (at most
-every 12 hours) it asks GitHub for the latest release; when there is a newer one, an
-**Update to x.y.z** button appears in the title bar. Quarry then downloads the package for
-your system, checks it against the release's `SHA256SUMS.txt`, installs it and restarts:
-
-- **macOS:** the new `Quarry.app` replaces the current one, wherever it is installed.
-- **Windows:** the new installer upgrades the installation silently; a portable copy has
-  its files replaced in place.
-- **Linux:** a tarball copy has its files replaced in place. A DEB install downloads the
-  new package and opens it in your software installer, because `/usr/bin` needs root.
-
-Check by hand with **Check for updates…** in the menu (or the Quarry menu on macOS), and
-turn the automatic check off in Preferences → General. Versions before 0.2.0 cannot
-update themselves: install 0.2.0 once by hand.
-
 > [!NOTE]
 > Windows packages are unsigned. macOS builds are ad hoc signed, **not Developer ID signed
 > or Apple notarized**, so macOS asks you to confirm the first launch (see below).
@@ -154,7 +146,28 @@ and a Vulkan-capable graphics driver are required.
 
 </details>
 
-### Where your data lives
+<details>
+<summary><b>Updates</b></summary>
+
+From version 0.2.0, Quarry keeps itself up to date from these releases. At launch (at most
+every 12 hours) it asks GitHub for the latest release; when there is a newer one, an
+**Update to x.y.z** button appears in the title bar. Quarry then downloads the package for
+your system, checks it against the release's `SHA256SUMS.txt`, installs it and restarts:
+
+- **macOS:** the new `Quarry.app` replaces the current one, wherever it is installed.
+- **Windows:** the new installer upgrades the installation silently; a portable copy has
+  its files replaced in place.
+- **Linux:** a tarball copy has its files replaced in place. A DEB install downloads the
+  new package and opens it in your software installer, because `/usr/bin` needs root.
+
+Check by hand with **Check for updates…** in the menu (or the Quarry menu on macOS), and
+turn the automatic check off in Preferences → General. Versions before 0.2.0 cannot
+update themselves: install 0.2.0 once by hand.
+
+</details>
+
+<details>
+<summary><b>Where your data lives</b></summary>
 
 Settings live in `%APPDATA%\Quarry` on Windows, `~/Library/Application Support/Quarry` on
 macOS and `~/.config/Quarry` on Linux: `connections.json`, `queries.json`,
@@ -164,6 +177,8 @@ and `workbench.db` (the rows you put in the workbench). Set `QUARRY_CONFIG_DIR` 
 folder. Passwords and API keys never go into these files. They are stored in Windows
 Credential Manager, the macOS Keychain or the Linux kernel keyring, under the service name
 `quarry`.
+
+</details>
 
 ## Try it in two minutes
 
@@ -690,7 +705,7 @@ commands and the signing status.
 
 ## Roadmap
 
-Features TablePlus has that Quarry does not have yet:
+Not there yet:
 
 - [ ] Drivers: DuckDB, Oracle, Redshift, Greenplum, Vertica, Cassandra,
       Snowflake, BigQuery, libSQL/Turso, Cloudflare D1, DynamoDB, Elasticsearch
@@ -702,7 +717,9 @@ Features TablePlus has that Quarry does not have yet:
 
 Quarry is young, and trying it is the most useful contribution right now.
 
-- **Found a problem?** [Open an issue](https://github.com/Dipendra-creator/quarry/issues)
+- **Tried it?** [Say how it went](https://github.com/Dipendra-creator/quarry/issues/new?template=first-try.yml),
+  good or bad.
+- **Found a problem?** [Report it](https://github.com/Dipendra-creator/quarry/issues/new?template=bug.yml)
   with your OS, CPU, Quarry version, database and the steps to reproduce it.
 - **Want to send code?** Keep database behavior in `quarry-core`, so the UI and the AI
   share it, and run `cargo test` before opening a pull request. To add a database, follow
