@@ -45,6 +45,8 @@ pub struct Settings {
     /// Row limit appended to SELECTs in the SQL editor; `None` = no limit.
     pub query_limit: Option<u32>,
     pub show_row_detail: bool,
+    /// Look at what a change would lock or delete before it runs.
+    pub check_risk: bool,
     pub ai: AiSettings,
     /// Look for a newer release on GitHub at launch.
     pub check_updates: bool,
@@ -59,6 +61,7 @@ impl Default for Settings {
             appearance: Appearance::default(),
             query_limit: Some(300),
             show_row_detail: true,
+            check_risk: true,
             ai: AiSettings::default(),
             check_updates: true,
             last_update_check: 0,

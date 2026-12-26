@@ -13,6 +13,7 @@ pub mod backups;
 mod compare;
 mod connections;
 mod copy;
+mod doctor;
 mod endpoint;
 mod testcopy;
 
@@ -22,12 +23,13 @@ pub enum Page {
     CopyTables,
     MoveDatabase,
     TestCopy,
+    Doctor,
     Backups,
     Connections,
 }
 
 impl Page {
-    pub const ALL: [Page; 6] = [Page::Compare, Page::CopyTables, Page::MoveDatabase, Page::TestCopy, Page::Backups, Page::Connections];
+    pub const ALL: [Page; 7] = [Page::Compare, Page::CopyTables, Page::MoveDatabase, Page::TestCopy, Page::Doctor, Page::Backups, Page::Connections];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -35,6 +37,7 @@ impl Page {
             Page::CopyTables => "Copy tables",
             Page::MoveDatabase => "Move a database",
             Page::TestCopy => "Safe test copy",
+            Page::Doctor => "Database doctor",
             Page::Backups => "Automatic backups",
             Page::Connections => "Move connections",
         }
@@ -46,6 +49,7 @@ impl Page {
             Page::CopyTables => IconName::CopyPlus,
             Page::MoveDatabase => IconName::Truck,
             Page::TestCopy => IconName::VenetianMask,
+            Page::Doctor => IconName::Stethoscope,
             Page::Backups => IconName::CalendarClock,
             Page::Connections => IconName::FileLock,
         }
@@ -57,6 +61,7 @@ impl Page {
             Page::CopyTables => "Copy tables from one database to another, also between engines, such as MySQL to PostgreSQL.",
             Page::MoveDatabase => "Copy a whole database to another place, then compare every row with the original. The original stays as it is.",
             Page::TestCopy => "A small copy of a real database to test with, with made-up names, emails and phone numbers.",
+            Page::Doctor => "Find what makes a database slow or can break it, and which queries take the most time.",
             Page::Backups => "Back up connections by themselves, every few hours, days or weeks.",
             Page::Connections => "Take your connections to another computer in one locked file.",
         }
@@ -68,6 +73,7 @@ impl Page {
             Page::CopyTables => cx.new(|cx| copy::Copy::new(copy::Mode::Tables, window, cx)).into(),
             Page::MoveDatabase => cx.new(|cx| copy::Copy::new(copy::Mode::Database, window, cx)).into(),
             Page::TestCopy => cx.new(|cx| testcopy::TestCopy::new(window, cx)).into(),
+            Page::Doctor => cx.new(|cx| doctor::Doctor::new(window, cx)).into(),
             Page::Backups => cx.new(|cx| backups::Backups::new(window, cx)).into(),
             Page::Connections => cx.new(|cx| connections::MoveConnections::new(window, cx)).into(),
         }

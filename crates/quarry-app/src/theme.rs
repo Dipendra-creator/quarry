@@ -18,6 +18,9 @@ pub fn hex(rgb: u32) -> Hsla {
     c(rgb)
 }
 
+/// Fill of a button that does harm, under light text, in every look.
+const DANGER_FILL: u32 = 0xB23A2C;
+
 const CHART_LIGHT: [u32; 8] = [0x0A8F80, 0xE0702C, 0x5560DB, 0xC99700, 0xC24C9E, 0x5C8A1E, 0x2C8FD1, 0xC8403F];
 const CHART_DARK: [u32; 8] = [0x1FA596, 0xDC6F33, 0x7F88F0, 0xBE9216, 0xD564B0, 0x78A336, 0x3F9BDB, 0xDE5F5C];
 
@@ -407,6 +410,10 @@ pub fn apply(window: Option<&mut Window>, cx: &mut App) {
         t.button_primary_hover = p.accent.opacity(0.9);
         t.button_primary_active = p.accent.opacity(0.8);
         t.button_primary_foreground = p.selection_text;
+        t.button_danger = c(DANGER_FILL);
+        t.button_danger_hover = c(DANGER_FILL).opacity(0.9);
+        t.button_danger_active = c(DANGER_FILL).opacity(0.8);
+        t.button_danger_foreground = p.selection_text;
         t.ring = p.accent;
         t.progress_bar = p.accent;
         t.link = p.accent;
@@ -483,7 +490,7 @@ mod tests {
                 for s in [p.syntax.keyword, p.syntax.string, p.syntax.number, p.syntax.comment, p.syntax.function, p.syntax.type_] {
                     check("syntax", s, p.window, 4.5);
                 }
-                for (what, fill) in [("selection", p.selection), ("accent", p.accent), ("warning", p.warning)] {
+                for (what, fill) in [("selection", p.selection), ("accent", p.accent), ("warning", p.warning), ("danger button", c(DANGER_FILL))] {
                     check(what, p.selection_text, fill, 4.5);
                 }
                 check("accent icon", p.accent, p.window, 3.);

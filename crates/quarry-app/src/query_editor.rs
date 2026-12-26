@@ -23,7 +23,7 @@ use crate::state::{AppState, db};
 use crate::theme::{MONO, PaletteExt as _, UI_TEXT};
 use crate::actions::with_key;
 use crate::widgets::segmented;
-use crate::{guard, prompt};
+use crate::prompt;
 
 pub enum QueryEvent {
     Log(String),
@@ -214,7 +214,8 @@ Find the cause and give me a corrected query:
         let session = self.session.clone();
         let limit = self.limit;
         let preview = script.clone();
-        guard::guarded(&self.session.clone(), &preview, window, cx, move |window, cx| {
+        crate::risk::checked(self.session.clone(), preview.clone(), preview, window, cx, move |window, cx| {
+            let (session, script) = (session.clone(), script.clone());
             let _ = this.update(cx, |this, cx| {
                 this.running = true;
                 cx.notify();
@@ -527,12 +528,20 @@ Find the cause and give me a corrected query:
                     .child(Button::new("q-run-menu").icon(IconName::ChevronDown).xsmall().primary().dropdown_menu({
                         let this = this.clone();
                         move |menu, _, cx| {
-                            let (a, b) = (this.clone(), this.clone());
+                            let (a, b, c) = (this.clone(), this.clone(), this.clone());
                             menu.item(PopupMenuItem::new(with_key("Run Current", "run_current", cx)).on_click(move |_, window, cx| {
                                 let _ = a.update(cx, |e, cx| e.run_current(window, cx));
                             }))
                             .item(PopupMenuItem::new(with_key("Run All", "run_all", cx)).on_click(move |_, window, cx| {
                                 let _ = b.update(cx, |e, cx| e.run_all(window, cx));
+                            }))
+                            .separator()
+                            .item(PopupMenuItem::new("Check what it would do").on_click(move |_, window, cx| {
+                                let _ = c.update(cx, |e, cx| {
+                                    if let Some(sql) = e.current_sql(cx) {
+                                        crate::risk::check(e.session.clone(), sql, window, cx);
+                                    }
+                                });
                             }))
                         }
                     })),

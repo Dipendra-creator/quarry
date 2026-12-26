@@ -783,7 +783,10 @@ impl DataView {
         let (changes, kind) = self.table.read(cx).delegate().changes(&pk);
         let this = cx.entity().downgrade();
         let (session, t) = (self.session.clone(), self.table_ref());
-        guard::guarded(&self.session.clone(), &sql, window, cx, move |window, cx| {
+        // Rows go by their key, so only a change of structure can lock a table for long.
+        let risky = if structure.is_empty() { None } else { self.session.dialect().structure_sql(&t, &structure).ok().map(|s| s.join("\n")) };
+        let run = move |window: &mut Window, cx: &mut App| {
+            let (session, t, structure, changes) = (session.clone(), t.clone(), structure.clone(), changes.clone());
             let _ = this.update(cx, |_, cx| {
                 cx.spawn_in(window, async move |this, cx| {
                     let r = db(async move {
@@ -804,7 +807,12 @@ impl DataView {
                 })
                 .detach();
             });
-        });
+        };
+        let session = self.session.clone();
+        match risky {
+            Some(look) => crate::risk::checked(session, look, sql, window, cx, run),
+            None => guard::guarded(&session, &sql, window, cx, run),
+        }
     }
 
     fn open_reference(&mut self, row: usize, col: usize, cx: &mut Context<Self>) {

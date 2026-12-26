@@ -233,6 +233,19 @@ impl Preferences {
                 }),
             ))
             .child(row(
+                "Before a change",
+                h_flex()
+                    .gap(px(8.))
+                    .child(gpui_kit::component::switch::Switch::new("check-risk").checked(s.check_risk).on_click(|on: &bool, _, cx| {
+                        let on = *on;
+                        cx.update_global::<AppState, _>(|s, _| {
+                            s.settings.check_risk = on;
+                            s.settings.save();
+                        });
+                    }))
+                    .child(div().text_size(UI_TEXT).child("Ask when an SQL statement or a change of structure can do harm")),
+            ))
+            .child(row(
                 "Keyboard shortcuts",
                 h_flex()
                     .gap(px(10.))
