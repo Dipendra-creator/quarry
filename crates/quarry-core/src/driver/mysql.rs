@@ -374,6 +374,22 @@ impl Driver for MyDriver {
         Ok(result)
     }
 
+    async fn execute_batch_keys(&self, statements: &[(String, Option<String>)]) -> Result<Vec<Option<Value>>> {
+        let mut conn = self.conn.lock().await;
+        conn.query_drop("START TRANSACTION").await?;
+        let mut out = Vec::new();
+        for (s, key) in statements {
+            if let Err(e) = conn.query_drop(s.as_str()).await {
+                let _ = conn.query_drop("ROLLBACK").await;
+                return Err(anyhow::Error::from(e).context(s.clone()));
+            }
+            let id = conn.last_insert_id().filter(|_| key.is_some());
+            out.push(id.map(|id| i64::try_from(id).map_or(Value::Text(id.to_string()), Value::Int)));
+        }
+        conn.query_drop("COMMIT").await?;
+        Ok(out)
+    }
+
     async fn execute_batch(&self, statements: &[String]) -> Result<()> {
         let mut conn = self.conn.lock().await;
         conn.query_drop("START TRANSACTION").await?;

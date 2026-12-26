@@ -137,7 +137,7 @@ impl Driver for SqliteDriver {
         self.with(move |c| {
             let d = Dialect(DriverKind::Sqlite);
             let q = d.string_literal(&t.name);
-            let columns = strings(c, &format!("SELECT name, type, \"notnull\", dflt_value, pk FROM pragma_table_info({q})"))?
+            let columns = strings(c, &format!("SELECT name, type, \"notnull\", dflt_value, pk, hidden FROM pragma_table_xinfo({q}) WHERE hidden <> 1"))?
                 .iter()
                 .map(|r| ColumnInfo {
                     name: text(&r[0]),
@@ -145,6 +145,7 @@ impl Driver for SqliteDriver {
                     nullable: r[2] == Value::Int(0),
                     default: (!r[3].is_null()).then(|| text(&r[3])),
                     primary_key: r[4] != Value::Int(0),
+                    extra: (r[5] != Value::Int(0)).then(|| "generated".to_string()),
                     ..Default::default()
                 })
                 .collect();
@@ -206,6 +207,29 @@ impl Driver for SqliteDriver {
     async fn execute(&self, sql: &str) -> Result<QueryResult> {
         let sql = sql.to_string();
         self.with(move |c| run(c, &sql)).await
+    }
+
+    async fn execute_batch_keys(&self, statements: &[(String, Option<String>)]) -> Result<Vec<Option<Value>>> {
+        let statements = statements.to_vec();
+        self.with(move |c| {
+            let tx = c.transaction()?;
+            let mut out = Vec::new();
+            for (s, key) in &statements {
+                out.push(match key {
+                    Some(k) => {
+                        let sql = format!("{} RETURNING {}", s.trim_end().trim_end_matches(';'), Dialect(DriverKind::Sqlite).quote_ident(k));
+                        strings(&tx, &sql).with_context(|| s.clone())?.into_iter().next().and_then(|r| r.into_iter().next())
+                    }
+                    None => {
+                        tx.execute_batch(s).with_context(|| s.clone())?;
+                        None
+                    }
+                });
+            }
+            tx.commit()?;
+            Ok(out)
+        })
+        .await
     }
 
     async fn execute_batch(&self, statements: &[String]) -> Result<()> {

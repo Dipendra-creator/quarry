@@ -18,6 +18,7 @@ pub mod shell_env;
 pub mod sql;
 pub mod ssh;
 pub mod store;
+pub mod undo;
 pub mod value;
 
 pub use changes::{KeyKind, RowChange};

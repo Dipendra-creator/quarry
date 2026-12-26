@@ -58,6 +58,8 @@ impl Dialect {
             Value::Bool(b) if self.is_mssql() => if *b { "1" } else { "0" }.into(),
             Value::Bool(b) => if *b { "TRUE" } else { "FALSE" }.into(),
             Value::Int(i) => i.to_string(),
+            // Very large or small: 1e200, not 200 digits, which MySQL reads as a DECIMAL out of range.
+            Value::Float(f) if f.is_finite() && *f != 0.0 && !(1e-5..1e15).contains(&f.abs()) => format!("{f:e}"),
             Value::Float(f) if f.is_finite() => f.to_string(),
             Value::Float(f) => self.string_literal(&f.to_string()),
             Value::Text(t) => self.string_literal(t),

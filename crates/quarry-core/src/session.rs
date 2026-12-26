@@ -44,6 +44,7 @@ pub struct Session {
     driver: RwLock<Arc<dyn Driver>>,
     state: Mutex<State>,
     history: History,
+    pub(crate) undo: Mutex<crate::undo::UndoLog>,
 }
 
 /// Result of one statement of a script.
@@ -98,6 +99,7 @@ impl Session {
             server_version,
             driver: RwLock::new(driver),
             history: History::open(),
+            undo: Mutex::default(),
         });
         // Bootstrap commands first: a `SET search_path` there picks the starting schema.
         session.run_startup_commands(&*session.driver()).await?;
@@ -386,9 +388,17 @@ impl Session {
             self.ensure_writable()?;
         }
         for s in statements {
-            let _ = self.history.append(&self.config.id, &self.database(), s);
+            self.record_history(s);
         }
-        self.driver().execute_batch(statements).await
+        self.driver().execute_batch(statements).await?;
+        for s in statements.iter().filter(|s| !sql::is_read_only_for(self.kind(), s)) {
+            self.note_change(s, "Quarry can undo rows saved in the grid of an SQL database, not statements.");
+        }
+        Ok(())
+    }
+
+    pub(crate) fn record_history(&self, statement: &str) {
+        let _ = self.history.append(&self.config.id, &self.database(), statement);
     }
 
     /// The statement a browse runs, written for the editor: SQL, or a
@@ -415,11 +425,16 @@ impl Session {
     /// Runs one statement exactly as given and records it in history. In
     /// read-only mode, only statements that just read are run.
     pub async fn execute(&self, statement: &str) -> Result<QueryResult> {
-        if !sql::is_read_only_for(self.kind(), statement) {
+        let writes = !sql::is_read_only_for(self.kind(), statement);
+        if writes {
             self.ensure_writable()?;
         }
-        let _ = self.history.append(&self.config.id, &self.database(), statement);
-        self.driver().execute(statement).await
+        self.record_history(statement);
+        let result = self.driver().execute(statement).await?;
+        if writes && !matches!(sql::first_keyword(statement).as_str(), "SET" | "USE" | "BEGIN" | "START" | "COMMIT" | "ROLLBACK" | "PRAGMA") {
+            self.note_change(statement, "It ran as a statement of its own. Quarry can undo rows saved in the grid, not statements.");
+        }
+        Ok(result)
     }
 
     /// Runs every statement of a script, stopping at the first error.
@@ -462,9 +477,17 @@ impl Session {
             return Ok(statements);
         }
         for s in &statements {
-            let _ = self.history.append(&self.config.id, &self.database(), s);
+            self.record_history(s);
         }
-        self.driver().execute_batch(&statements).await?;
+        let before = self.before_changes(table, changes, key).await;
+        if self.kind().is_sql() {
+            let (order, keyed) = self.keyed_statements(table, changes, key, before.as_ref().ok());
+            let keys = self.driver().execute_batch_keys(&keyed).await?;
+            self.record_changes(table, changes, before, &order, keys).await;
+        } else {
+            self.driver().execute_batch(&statements).await?;
+            self.record_changes(table, changes, before, &[], vec![]).await;
+        }
         Ok(statements)
     }
 
@@ -480,8 +503,10 @@ impl Session {
         for s in &statements {
             let _ = self.history.append(&self.config.id, &self.database(), s);
         }
+        let note = |s: &str| self.note_change(s, "Structure changes cannot be undone. Change it back in the structure view; dropped data stays lost.");
         if self.kind().transactional_ddl() {
             self.driver().execute_batch(&statements).await?;
+            statements.iter().for_each(|s| note(s));
             return Ok(statements);
         }
         // Each change commits on its own here, so say which ones did.
@@ -497,6 +522,7 @@ impl Session {
                     self.kind().label()
                 )));
             }
+            note(statement);
         }
         Ok(statements)
     }
@@ -509,7 +535,9 @@ impl Session {
         let rows = crate::import::parse_csv(csv, delimiter);
         let statements = crate::import::insert_statements(self.dialect(), table, &structure, &rows, empty_as_null, 500)?;
         self.driver().execute_batch(&statements).await?;
-        let _ = self.history.append(&self.config.id, &self.database(), &format!("-- imported {} rows into {}", rows.len().saturating_sub(1), table.qualified()));
+        let what = format!("imported {} rows into {}", rows.len().saturating_sub(1), table.qualified());
+        self.record_history(&format!("-- {what}"));
+        self.note_change(&what, "A CSV import cannot be undone from here. Delete the rows it added.");
         Ok(rows.len().saturating_sub(1))
     }
 

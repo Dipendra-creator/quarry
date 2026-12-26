@@ -129,6 +129,18 @@ pub struct ColumnInfo {
     pub references: Option<String>,
 }
 
+impl ColumnInfo {
+    /// Whether the server computes it, so no value can be written.
+    pub fn is_generated(&self) -> bool {
+        let extra = self.extra.as_deref().unwrap_or_default().to_ascii_lowercase();
+        extra == "generated"
+            || extra == "computed"
+            || extra.contains("virtual generated")
+            || extra.contains("stored generated")
+            || extra == "rowversion"
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct IndexInfo {
     pub name: String,

@@ -485,6 +485,31 @@ impl Driver for PgDriver {
         Ok(result)
     }
 
+    async fn execute_batch_keys(&self, statements: &[(String, Option<String>)]) -> Result<Vec<Option<Value>>> {
+        let d = Dialect(self.kind);
+        let script = statements
+            .iter()
+            .map(|(s, key)| {
+                let s = s.trim_end().trim_end_matches(';');
+                match key {
+                    Some(k) => format!("{s} RETURNING {}", d.quote_ident(k)),
+                    None => s.to_string(),
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(";\n");
+        let mut out = vec![None; statements.len()];
+        let mut at = 0;
+        for m in self.client.simple_query(&script).await? {
+            match m {
+                SimpleQueryMessage::Row(r) if at < out.len() => out[at] = r.get(0).map(|t| Value::Text(t.into())),
+                SimpleQueryMessage::CommandComplete(_) => at += 1,
+                _ => {}
+            }
+        }
+        Ok(out)
+    }
+
     async fn execute_batch(&self, statements: &[String]) -> Result<()> {
         // A multi-statement simple query runs as one implicit transaction.
         let script = statements

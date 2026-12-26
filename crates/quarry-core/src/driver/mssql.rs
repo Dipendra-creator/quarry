@@ -444,7 +444,8 @@ impl Driver for MsDriver {
                        ON i.object_id = ic.object_id AND i.index_id = ic.index_id \
                        WHERE i.is_primary_key = 1 AND ic.object_id = c.object_id AND ic.column_id = c.column_id) \
                        THEN 1 ELSE 0 END, \
-                     CASE WHEN c.is_identity = 1 THEN 'identity' WHEN c.is_computed = 1 THEN 'computed' END \
+                     CASE WHEN c.is_identity = 1 THEN 'identity' WHEN c.is_computed = 1 THEN 'computed' \
+                       WHEN ty.name = 'timestamp' THEN 'rowversion' END \
                      FROM sys.columns c JOIN sys.types ty ON ty.user_type_id = c.user_type_id \
                      LEFT JOIN sys.extended_properties ep ON ep.class = 1 AND ep.major_id = c.object_id \
                        AND ep.minor_id = c.column_id AND ep.name = N'MS_Description' \
@@ -595,6 +596,30 @@ impl Driver for MsDriver {
         };
         result.duration_ms = start.elapsed().as_millis() as u64;
         Ok(result)
+    }
+
+    async fn execute_batch_keys(&self, statements: &[(String, Option<String>)]) -> Result<Vec<Option<Value>>> {
+        let mut client = self.client.lock().await;
+        run(&mut client, "SET XACT_ABORT ON; BEGIN TRANSACTION").await?;
+        let mut out = Vec::new();
+        for (s, key) in statements {
+            let result = match key {
+                // In the same batch: SCOPE_IDENTITY does not see an earlier one.
+                Some(_) => collect(&mut client, &format!("{s} SELECT CAST(SCOPE_IDENTITY() AS nvarchar(40)) AS id"), true)
+                    .await
+                    .map(|r| r.rows.into_iter().next().and_then(|r| r.into_iter().next()).filter(|v| !v.is_null())),
+                None => run(&mut client, s).await.map(|_| None),
+            };
+            match result {
+                Ok(id) => out.push(id),
+                Err(e) => {
+                    let _ = run(&mut client, "IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION; SET XACT_ABORT OFF").await;
+                    return Err(e.context(s.clone()));
+                }
+            }
+        }
+        run(&mut client, "COMMIT TRANSACTION; SET XACT_ABORT OFF").await?;
+        Ok(out)
     }
 
     async fn execute_batch(&self, statements: &[String]) -> Result<()> {

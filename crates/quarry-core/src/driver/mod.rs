@@ -10,6 +10,7 @@ use crate::changes::{KeyKind, RowChange};
 use crate::model::{ConnectionConfig, DriverKind};
 use crate::query::{BrowseRequest, DocumentPage, DocumentRequest, Filter, QueryResult};
 use crate::schema::{Item, TableRef, TableStructure};
+use crate::value::Value;
 
 mod mongo;
 pub use mongo::connection_string as mongo_connection_string;
@@ -59,6 +60,13 @@ pub trait Driver: Send + Sync {
     async fn execute(&self, sql: &str) -> Result<QueryResult>;
     /// Runs statements atomically: all succeed or none are applied.
     async fn execute_batch(&self, statements: &[String]) -> Result<()>;
+    /// [`Driver::execute_batch`], reporting for each INSERT that names a column
+    /// the value the database generated for it, where it can.
+    async fn execute_batch_keys(&self, statements: &[(String, Option<String>)]) -> Result<Vec<Option<Value>>> {
+        let plain: Vec<String> = statements.iter().map(|(s, _)| s.clone()).collect();
+        self.execute_batch(&plain).await?;
+        Ok(vec![None; statements.len()])
+    }
     /// Makes the connection itself refuse changes (or allow them again),
     /// where the engine has a session setting for it. Quarry also refuses
     /// statements that are not reads before they get here; this catches what

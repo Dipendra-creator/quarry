@@ -28,7 +28,7 @@ pub enum KeyKind {
 }
 
 impl Dialect {
-    fn where_key(self, key: &ColumnValues) -> String {
+    pub(crate) fn where_key(self, key: &ColumnValues) -> String {
         key.iter()
             .map(|(c, v)| match v {
                 Value::Null => format!("{} IS NULL", self.quote_ident(c)),
@@ -86,15 +86,19 @@ impl Dialect {
 
     /// Statements for a batch, deletes last so updates still find their rows.
     pub fn changes_sql(self, table: &TableRef, changes: &[RowChange], key_kind: KeyKind) -> Vec<String> {
-        let rank = |c: &RowChange| match c {
-            RowChange::Update { .. } => 0,
-            RowChange::Insert { .. } => 1,
-            RowChange::Delete { .. } => 2,
-        };
-        let mut ordered: Vec<&RowChange> = changes.iter().collect();
-        ordered.sort_by_key(|c| rank(c));
-        ordered.into_iter().map(|c| self.change_sql(table, c, key_kind)).collect()
+        order_changes(changes).into_iter().map(|i| self.change_sql(table, &changes[i], key_kind)).collect()
     }
+}
+
+/// The order changes run in: updates, inserts, then deletes.
+pub(crate) fn order_changes(changes: &[RowChange]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..changes.len()).collect();
+    order.sort_by_key(|&i| match changes[i] {
+        RowChange::Update { .. } => 0,
+        RowChange::Insert { .. } => 1,
+        RowChange::Delete { .. } => 2,
+    });
+    order
 }
 
 /// Builds the identifying key of a row from its current values.
