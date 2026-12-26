@@ -15,7 +15,8 @@ use gpui_kit::*;
 use quarry_core::chart::{self, ChartSpec, Tile};
 use quarry_core::export::ExportFormat;
 use quarry_core::session::{Outcome, StatementOutcome};
-use quarry_core::{Session, TableRef, sql};
+use quarry_core::query::QueryResult;
+use quarry_core::{DriverKind, Session, TableRef, sql};
 
 use crate::charts::ChartView;
 use crate::completion::{Catalog, SqlCompletion};
@@ -42,6 +43,16 @@ struct ResultTab {
     table: Option<Entity<TableState<GridDelegate>>>,
     /// Made when the chart is first looked at.
     chart: Option<(ChartSpec, Entity<ChartView>)>,
+    /// How the statement is run, in place of its rows.
+    plan: Option<PlanTab>,
+}
+
+struct PlanTab {
+    plan: quarry_core::plan::Plan,
+    /// The statement as it was asked for.
+    of: String,
+    /// Steps with their details shown.
+    open: std::collections::HashSet<usize>,
 }
 
 /// What the result pane shows.
@@ -166,6 +177,40 @@ impl QueryEditor {
         if let Some(script) = self.current_sql(cx) {
             self.run(script, window, cx);
         }
+    }
+
+    pub fn show_plan(&mut self, measure: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(sql) = self.current_sql(cx).filter(|s| !s.trim().is_empty()) {
+            self.with_values(sql, window, cx, move |e, sql, _, cx| e.plan(sql, measure, cx));
+        }
+    }
+
+    fn plan(&mut self, sql: String, measure: bool, cx: &mut Context<Self>) {
+        if self.running() {
+            return;
+        }
+        self.running = Some(Instant::now());
+        crate::widgets::tick(cx, |this: &Self| this.running());
+        cx.notify();
+        let (session, of) = (self.session.clone(), sql.clone());
+        cx.spawn(async move |this, cx| {
+            let started = Instant::now();
+            let r = db(async move { session.plan(&sql, measure).await }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.running = None;
+                let (outcome, plan) = match r {
+                    Ok(plan) => (Outcome::Result(QueryResult { duration_ms: started.elapsed().as_millis() as u64, ..Default::default() }), Some(PlanTab { plan, of: of.clone(), open: Default::default() })),
+                    Err(e) => (Outcome::Error(format!("{e:#}")), None),
+                };
+                this.results = vec![ResultTab { outcome: StatementOutcome { statement: of.clone(), source: of, outcome, notices: vec![] }, table: None, chart: None, plan }];
+                this.active = 0;
+                if this.show != Show::Chart {
+                    this.show = Show::Message;
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Asks the assistant to explain, optimize or fix the current query.
@@ -313,7 +358,7 @@ Find the cause and give me a corrected query:
                     }
                     _ => None,
                 };
-                ResultTab { outcome: o, table, chart: None }
+                ResultTab { outcome: o, table, chart: None, plan: None }
             })
             .collect();
         // Show the last statement's result, or the error that stopped the run.
@@ -608,7 +653,7 @@ Find the cause and give me a corrected query:
                     .child(Button::new("q-run-menu").icon(IconName::ChevronDown).xsmall().primary().dropdown_menu({
                         let this = this.clone();
                         move |menu, _, cx| {
-                            let (a, b, c) = (this.clone(), this.clone(), this.clone());
+                            let (a, b, c, d, f) = (this.clone(), this.clone(), this.clone(), this.clone(), this.clone());
                             menu.item(PopupMenuItem::new(with_key("Run Current", "run_current", cx)).on_click(move |_, window, cx| {
                                 let _ = a.update(cx, |e, cx| e.run_current(window, cx));
                             }))
@@ -616,6 +661,12 @@ Find the cause and give me a corrected query:
                                 let _ = b.update(cx, |e, cx| e.run_all(window, cx));
                             }))
                             .separator()
+                            .item(PopupMenuItem::new(with_key("Show Plan", "show_plan", cx)).on_click(move |_, window, cx| {
+                                let _ = d.update(cx, |e, cx| e.show_plan(false, window, cx));
+                            }))
+                            .item(PopupMenuItem::new("Run and Measure Plan").on_click(move |_, window, cx| {
+                                let _ = f.update(cx, |e, cx| e.show_plan(true, window, cx));
+                            }))
                             .item(PopupMenuItem::new("Check what it would do").on_click(move |_, window, cx| {
                                 let _ = c.update(cx, |e, cx| {
                                     if let Some(sql) = e.current_sql(cx) {
@@ -626,6 +677,56 @@ Find the cause and give me a corrected query:
                         }
                     })),
             ))
+    }
+
+    fn render_plan(&self, t: &PlanTab, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let p = cx.palette().clone();
+        let this = cx.entity().downgrade();
+        let steps = crate::plan_view::view(&t.plan, &t.open, cx, move |i, _, cx| {
+            let _ = this.update(cx, |e, cx| {
+                if let Some(t) = e.results.get_mut(e.active).and_then(|r| r.plan.as_mut()) {
+                    if !t.open.remove(&i) {
+                        t.open.insert(i);
+                    }
+                }
+                cx.notify();
+            });
+        });
+        let measured = t.plan.measured;
+        let says = match t.plan.ms {
+            Some(ms) if measured => format!("It ran in {}", crate::plan_view::time(ms)),
+            _ if measured => "It ran, and the rows were counted".into(),
+            _ => "The server's estimate. The statement did not run.".to_string(),
+        };
+        let can_measure = !measured && self.session.kind() != DriverKind::Sqlite && sql::is_read_only_for(self.session.kind(), &t.of);
+        v_flex()
+            .flex_1()
+            .min_h(px(0.))
+            .child(div().flex_1().min_h(px(0.)).child(steps))
+            .child(
+                h_flex()
+                    .h(px(40.))
+                    .px(px(8.))
+                    .gap(px(8.))
+                    .flex_shrink_0()
+                    .bg(p.window_secondary)
+                    .border_t_1()
+                    .border_color(p.separator)
+                    .child(div().text_size(UI_TEXT).text_color(p.secondary_text).child(says))
+                    .child(div().flex_1())
+                    .child(Button::new("plan-copy").label("Copy as Text").xsmall().on_click(cx.listener(|e, _, _, cx| {
+                        if let Some(t) = e.results.get(e.active).and_then(|r| r.plan.as_ref()) {
+                            cx.write_to_clipboard(ClipboardItem::new_string(t.plan.text()));
+                        }
+                    })))
+                    .when(can_measure, |d| {
+                        d.child(Button::new("plan-measure").label("Run and Measure").xsmall().tooltip("Runs the statement and counts what each step really does").on_click(cx.listener(|e, _, _, cx| {
+                            if let Some(of) = e.results.get(e.active).and_then(|r| r.plan.as_ref()).map(|t| t.of.clone()) {
+                                e.plan(of, true, cx);
+                            }
+                        })))
+                    }),
+            )
     }
 
     fn render_results(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -672,6 +773,10 @@ Find the cause and give me a corrected query:
                     }))
             }));
         let current = &self.results[self.active.min(self.results.len() - 1)];
+        if let Some(plan) = &current.plan {
+            let view = self.render_plan(plan, cx).into_any_element();
+            return v_flex().size_full().child(tabs).child(view).into_any_element();
+        }
         let (status, count, message) = match &current.outcome.outcome {
             Outcome::Result(r) => (format!("{} ms", r.duration_ms), r.summary(), format!("{}\n\n{}", current.outcome.statement, r.summary())),
             Outcome::Error(e) => ("Error".to_string(), String::new(), format!("{}\n\n{e}", current.outcome.statement)),
@@ -752,6 +857,7 @@ impl Render for QueryEditor {
             .size_full()
             .bg(p.window)
             .on_action(cx.listener(|e, _: &crate::actions::RunCurrent, window, cx| e.run_current(window, cx)))
+            .on_action(cx.listener(|e, _: &crate::actions::ShowPlan, window, cx| e.show_plan(false, window, cx)))
             .on_action(cx.listener(|e, _: &crate::actions::RunAll, window, cx| e.run_all(window, cx)))
             .on_action(cx.listener(|e, _: &crate::actions::SaveFile, window, cx| e.save_file(window, cx)))
             .child(

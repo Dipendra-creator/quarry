@@ -634,6 +634,15 @@ impl Driver for MsDriver {
         run(&mut client, "COMMIT TRANSACTION; SET XACT_ABORT OFF").await
     }
 
+    async fn plan_rows(&self, statement: &str, measure: bool) -> Result<Option<QueryResult>> {
+        let what = if measure { "STATISTICS PROFILE" } else { "SHOWPLAN_ALL" };
+        let mut client = self.client.lock().await;
+        run(&mut client, &format!("SET {what} ON")).await?;
+        let result = collect(&mut client, statement, true).await;
+        run(&mut client, &format!("SET {what} OFF")).await?;
+        Ok(Some(result?))
+    }
+
     async fn explain(&self, statement: &str, analyze: bool) -> Result<Option<QueryResult>> {
         // SHOWPLAN and STATISTICS PROFILE are session settings and must each be
         // the only statement of their batch, so the lock is held across all three.

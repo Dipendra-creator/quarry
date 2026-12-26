@@ -36,6 +36,7 @@ gpui_kit::actions!(
         ToggleSidebar,
         Preferences,
         RunCurrent,
+        ShowPlan,
         RunAll,
         Stop,
         DeleteRows,
@@ -123,6 +124,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     shortcut!("saved_changes", "Saved changes", "What this connection saved, with undo", "Table data", WS, ["ctrl-alt-z"]),
     shortcut!("run_current", "Run current", "Run the selection, or the statement at the cursor", "SQL editor", EDITOR_RUN, ["ctrl-enter"]),
     shortcut!("run_all", "Run all", "Run every statement in the editor", "SQL editor", EDITOR_RUN, ["ctrl-shift-enter"]),
+    shortcut!("show_plan", "Show plan", "How the server would run the statement at the cursor", "SQL editor", EDITOR_RUN, ["ctrl-shift-x"]),
     shortcut!("save_file", "Save as file", "Save the editor to a .sql file", "SQL editor", &[Some("QueryEditor")], ["ctrl-shift-s"]),
 ];
 
@@ -180,6 +182,7 @@ fn action(id: &str) -> Option<Box<dyn Action>> {
         "saved_changes" => Box::new(SavedChanges),
         "run_current" => Box::new(RunCurrent),
         "run_all" => Box::new(RunAll),
+        "show_plan" => Box::new(ShowPlan),
         "stop" => Box::new(Stop),
         "save_file" => Box::new(SaveFile),
         _ => return None,

@@ -17,6 +17,7 @@ mod grid;
 mod guard;
 mod new_table;
 mod picker;
+mod plan_view;
 mod preferences;
 mod processes;
 mod prompt;

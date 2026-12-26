@@ -23,6 +23,7 @@ pub mod import;
 pub mod model;
 pub mod mongo_shell;
 pub mod newtable;
+pub mod plan;
 pub mod query;
 pub mod risk;
 pub mod schema;

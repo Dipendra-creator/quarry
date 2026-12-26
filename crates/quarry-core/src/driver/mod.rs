@@ -84,6 +84,10 @@ pub trait Driver: Send + Sync {
     async fn explain(&self, _sql: &str, _analyze: bool) -> Result<Option<QueryResult>> {
         Ok(None)
     }
+    /// SQL Server's plan as rows, a step each. See [`crate::plan`].
+    async fn plan_rows(&self, _sql: &str, _measure: bool) -> Result<Option<QueryResult>> {
+        Ok(None)
+    }
 
     /// Asks the server to stop the statement that is running, and leaves the
     /// connection as it is. `false`: this engine cannot, or not surely.
