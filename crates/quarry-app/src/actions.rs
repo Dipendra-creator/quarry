@@ -271,6 +271,20 @@ pub fn keymap_file() -> std::path::PathBuf {
     keymap_path()
 }
 
+/// Where another shortcut uses the same key as `id`, which applies everywhere.
+/// GPUI ranks a key without a context above every other, so it has to be told
+/// to stay out of there: Ctrl+W on a table would close the window, not the tab.
+fn narrower_contexts(id: &str, key: &str, cx: &App) -> Vec<&'static str> {
+    let mut found: Vec<&'static str> = overlaps(id, key, cx).iter().flat_map(|s| s.contexts.iter().flatten().copied()).collect();
+    found.sort();
+    found.dedup();
+    found
+}
+
+fn everywhere_but(contexts: &[&str]) -> Option<String> {
+    (!contexts.is_empty()).then(|| contexts.iter().map(|c| format!("!({c})")).collect::<Vec<_>>().join(" && "))
+}
+
 /// Rebuilds the keymap: the library's bindings, then every shortcut's keys.
 fn apply(cx: &mut App) {
     let mut bindings = cx.global::<Keymap>().base.clone();
@@ -278,7 +292,11 @@ fn apply(cx: &mut App) {
         for key in keys(s.id, cx) {
             for context in s.contexts {
                 let Some(action) = action(s.id) else { continue };
-                let predicate = context.and_then(|c| KeyBindingContextPredicate::parse(c).ok()).map(Into::into);
+                let predicate = match context {
+                    Some(c) => Some(c.to_string()),
+                    None => everywhere_but(&narrower_contexts(s.id, &key, cx)),
+                };
+                let predicate = predicate.and_then(|c| KeyBindingContextPredicate::parse(&c).ok()).map(Into::into);
                 match KeyBinding::load(&key, action, predicate, false, None, &gpui_kit::DummyKeyboardMapper) {
                     Ok(b) => bindings.push(b),
                     Err(e) => eprintln!("keymap.json: ignoring {key:?} for {}: {e}", s.id),
@@ -497,5 +515,25 @@ mod tests {
         } else {
             assert_eq!(keys, vec!["ctrl-p"]);
         }
+    }
+
+    /// The binding that wins for Ctrl+W with the focus this deep in a window.
+    #[::core::prelude::v1::test]
+    fn ctrl_w_closes_the_tab_before_the_window() {
+        let bind = |action: Box<dyn Action>, context: Option<String>| {
+            let predicate = context.and_then(|c| KeyBindingContextPredicate::parse(&c).ok()).map(Into::into);
+            KeyBinding::load("ctrl-w", action, predicate, false, None, &gpui_kit::DummyKeyboardMapper).unwrap()
+        };
+        let keymap = gpui_kit::Keymap::new(vec![bind(Box::new(CloseWindow), everywhere_but(&["Workspace"])), bind(Box::new(CloseTab), Some("Workspace".into()))]);
+        let wins = |stack: &[&str]| {
+            let stack: Vec<gpui_kit::KeyContext> = stack.iter().map(|c| gpui_kit::KeyContext::parse(c).unwrap()).collect();
+            keymap.bindings_for_input(&[gpui_kit::Keystroke::parse("ctrl-w").unwrap()], &stack).0.first().map(|b| b.action().name().to_string())
+        };
+        for stack in [&["Root", "Workspace"][..], &["Root", "Workspace", "DataView"], &["Root", "Workspace", "QueryEditor", "Input"]] {
+            assert!(wins(stack).unwrap().ends_with("CloseTab"), "{stack:?}");
+        }
+        assert!(wins(&["Root", "Welcome"]).unwrap().ends_with("CloseWindow"));
+        assert_eq!(everywhere_but(&["A > B", "C"]).unwrap(), "!(A > B) && !(C)");
+        assert_eq!(everywhere_but(&[]), None);
     }
 }

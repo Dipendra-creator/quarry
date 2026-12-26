@@ -131,6 +131,8 @@ struct Shown {
 type Sessions = Arc<Mutex<HashMap<(String, String), Arc<Session>>>>;
 
 struct DashboardsWindow {
+    /// So that shortcuts reach this window before anything in it is clicked.
+    focus: FocusHandle,
     current: Option<String>,
     shown: HashMap<String, Shown>,
     /// The dashboards' own connections, which only read.
@@ -163,7 +165,9 @@ impl DashboardsWindow {
             window.observe_window_appearance(|window, cx| crate::theme::apply(Some(window), cx)),
         ];
         let first = cx.global::<Store>().0.list.first().map(|d| d.id.clone());
-        let mut this = Self { current: None, shown: HashMap::new(), sessions: Sessions::default(), waited: 0, _tick: tick, _subs: subs };
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        let mut this = Self { focus, current: None, shown: HashMap::new(), sessions: Sessions::default(), waited: 0, _tick: tick, _subs: subs };
         if let Some(id) = id.or(first) {
             this.select(id, window, cx);
         }
@@ -516,6 +520,7 @@ impl Render for DashboardsWindow {
                 .into_any_element(),
         };
         v_flex()
+            .track_focus(&self.focus)
             .size_full()
             .bg(p.window)
             .text_color(p.text)
