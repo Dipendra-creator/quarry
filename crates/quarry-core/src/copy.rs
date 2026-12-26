@@ -70,7 +70,7 @@ pub struct TableCopy {
     /// Columns rows are read in the order of.
     pub key: Vec<String>,
     /// The target numbers rows itself, so explicit numbers need permission.
-    identity: bool,
+    pub(crate) identity: bool,
     pub rows: u64,
     /// What will differ from the source.
     pub notes: Vec<String>,
@@ -245,7 +245,7 @@ pub(crate) fn fk_actions(fk: &ForeignKeyInfo, to: DriverKind) -> String {
 
 impl Dialect {
     /// `INSERT INTO t (…) VALUES (…), (…)`.
-    fn insert_many(self, table: &TableRef, columns: &[String], overriding: bool, rows: &[Vec<Value>]) -> String {
+    pub(crate) fn insert_many(self, table: &TableRef, columns: &[String], overriding: bool, rows: &[Vec<Value>]) -> String {
         let mut sql = format!("INSERT INTO {} ({})", self.table(table), quoted_list(self, columns));
         if overriding {
             sql.push_str(" OVERRIDING SYSTEM VALUE");
@@ -425,8 +425,70 @@ async fn generics(source: &Session, s: &TableStructure, enums: &HashMap<String, 
     Ok(out)
 }
 
+/// How the source computes its computed columns, as its own CREATE TABLE
+/// spells it after the column's name.
+async fn computed(source: &Session, s: &TableStructure) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    if !s.columns.iter().any(ColumnInfo::is_generated) {
+        return out;
+    }
+    let d = source.dialect();
+    let name = d.string_literal(&s.table.name);
+    match source.kind().base() {
+        DriverKind::Postgres => {
+            for c in s.columns.iter().filter(|c| c.is_generated()) {
+                if let Some(e) = &c.default {
+                    out.insert(c.name.clone(), format!("{} GENERATED ALWAYS AS ({e}) STORED", c.data_type));
+                }
+            }
+        }
+        DriverKind::MySql | DriverKind::MariaDb => {
+            let sql = format!(
+                "SELECT COLUMN_NAME, COLUMN_TYPE, GENERATION_EXPRESSION, EXTRA FROM information_schema.COLUMNS \
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = {name} AND GENERATION_EXPRESSION <> ''"
+            );
+            if let Ok(r) = source.driver().execute(&sql).await {
+                for r in r.rows {
+                    let r: Vec<String> = r.iter().map(Value::display).collect();
+                    let kept = if r[3].to_ascii_uppercase().contains("VIRTUAL") { "VIRTUAL" } else { "STORED" };
+                    out.insert(r[0].clone(), format!("{} GENERATED ALWAYS AS ({}) {kept}", r[1], r[2].replace("\\'", "'")));
+                }
+            }
+        }
+        DriverKind::SqlServer => {
+            let sql = format!("SELECT name, definition, is_persisted FROM sys.computed_columns WHERE object_id = OBJECT_ID({})", d.string_literal(&d.table(&s.table)));
+            if let Ok(r) = source.driver().execute(&sql).await {
+                for r in r.rows {
+                    out.insert(r[0].display(), format!("AS {}{}", r[1].display(), if r[2].display() == "true" { " PERSISTED" } else { "" }));
+                }
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+/// SQLite keeps the statements a table and its indexes were made with.
+async fn sqlite_own_sql(source: &Session, table: &TableRef) -> Option<(String, Vec<String>)> {
+    let name = source.dialect().string_literal(&table.name);
+    let sql = format!("SELECT type, sql FROM sqlite_master WHERE tbl_name = {name} AND type IN ('table', 'index') AND sql IS NOT NULL ORDER BY type DESC, rowid");
+    let mut rows = source.driver().execute(&sql).await.ok()?.rows.into_iter().map(|r| (r[0].display(), format!("{};", r[1].display())));
+    let (kind, create) = rows.next()?;
+    (kind == "table").then(|| (create, rows.map(|(_, s)| s).collect()))
+}
+
 /// Works out how `tables` of `source` would be copied into `target`.
 pub async fn plan(source: &Session, target: &Session, tables: &[TableRef], options: &Options) -> Result<Plan> {
+    plan_with(source, target, tables, options, false).await
+}
+
+/// The statements that would make `tables` again in an empty database of the
+/// same engine, under the same names.
+pub(crate) async fn plan_script(source: &Session, tables: &[TableRef], options: &Options) -> Result<Plan> {
+    plan_with(source, source, tables, options, true).await
+}
+
+async fn plan_with(source: &Session, target: &Session, tables: &[TableRef], options: &Options, script: bool) -> Result<Plan> {
     if !source.kind().is_sql() || !target.kind().is_sql() {
         bail!("tables can be copied between SQL databases; Redis and MongoDB are not supported yet");
     }
@@ -434,10 +496,11 @@ pub async fn plan(source: &Session, target: &Session, tables: &[TableRef], optio
     let d = target.dialect();
     let same_engine = from.base() == to.base();
     let enums = pg_enums(source).await;
-    let have_enums = pg_enums(target).await;
+    let have_enums = if script { HashMap::new() } else { pg_enums(target).await };
     let schema = options.target_schema.as_deref().or(target.schema().as_deref()).map(str::to_string);
+    let there = if script { vec![] } else { target.list_items(schema.as_deref()).await? };
     let existing: HashMap<String, TableRef> =
-        target.list_items(schema.as_deref()).await?.into_iter().filter(|i| i.kind.has_rows()).map(|i| (i.table.name.to_lowercase(), i.table)).collect();
+        there.into_iter().filter(|i| i.kind.has_rows()).map(|i| (i.table.name.to_lowercase(), i.table)).collect();
     let copied: HashSet<TableRef> = tables.iter().cloned().collect();
     let mut plan = Plan::default();
     let mut index_names: HashSet<String> = HashSet::new();
@@ -452,7 +515,7 @@ pub async fn plan(source: &Session, target: &Session, tables: &[TableRef], optio
         let rows = if options.rows { source.count(table, &[]).await? } else { 0 };
         let mut t = TableCopy {
             source: table.clone(),
-            target: existing.get(&table.name.to_lowercase()).cloned().unwrap_or_else(|| target.table_ref(schema.as_deref(), &table.name)),
+            target: if script { table.clone() } else { existing.get(&table.name.to_lowercase()).cloned().unwrap_or_else(|| target.table_ref(schema.as_deref(), &table.name)) },
             exists: existing.contains_key(&table.name.to_lowercase()),
             blocked: None,
             create: vec![],
@@ -479,6 +542,22 @@ pub async fn plan(source: &Session, target: &Session, tables: &[TableRef], optio
             continue;
         }
 
+        if from == DriverKind::Sqlite && to == DriverKind::Sqlite {
+            if let Some((create, indexes)) = sqlite_own_sql(source, table).await {
+                (t.create, t.indexes) = (vec![create], indexes);
+                t.columns = s
+                    .columns
+                    .iter()
+                    .zip(&generics)
+                    .filter(|(c, _)| !c.is_generated())
+                    .map(|(c, g)| CopyColumn { name: c.name.clone(), target: c.name.clone(), generic: g.clone(), nullable: c.nullable })
+                    .collect();
+                t.parents = s.foreign_keys.iter().map(|f| TableRef::new(None, &f.ref_table)).collect();
+                plan.tables.push(t);
+                continue;
+            }
+        }
+        let computed = if same_engine { computed(source, &s).await } else { HashMap::new() };
         let pk = s.primary_key();
         let in_key = |c: &str| {
             pk.iter().any(|k| k == c) || s.indexes.iter().any(|i| i.columns.iter().any(|k| k == c)) || s.foreign_keys.iter().any(|f| f.columns.iter().any(|k| k == c))
@@ -486,6 +565,10 @@ pub async fn plan(source: &Session, target: &Session, tables: &[TableRef], optio
         let mut lines = Vec::new();
         let mut inline_pk = false;
         for (c, g) in s.columns.iter().zip(&generics) {
+            if let Some(clause) = computed.get(&c.name) {
+                lines.push(format!("    {} {clause}", d.quote_ident(&c.name)));
+                continue;
+            }
             let mut ty = if same_engine {
                 if let Generic::Enum(labels) = g {
                     if to.is_postgres() && !have_enums.contains_key(&c.data_type) && needed_types.insert(c.data_type.clone()) {
@@ -563,6 +646,7 @@ pub async fn plan(source: &Session, target: &Session, tables: &[TableRef], optio
             let there = existing.get(&fk.ref_table.to_lowercase());
             let ref_target = match (known, there) {
                 (_, Some(t)) => t.clone(),
+                (Some(k), None) if script => k.clone(),
                 (Some(k), None) => target.table_ref(schema.as_deref(), &k.name),
                 (None, None) => {
                     t.notes.push(format!("its link to {} is left out, because that table is not copied", fk.ref_table));
@@ -590,6 +674,12 @@ pub async fn plan(source: &Session, target: &Session, tables: &[TableRef], optio
         t.create.push(format!("CREATE TABLE {} (\n{}\n){suffix};", d.table(&t.target), lines.join(",\n")));
         for i in s.indexes.iter().filter(|i| !i.primary) {
             let plain = !i.columns.is_empty() && i.columns.iter().all(|c| s.column(c).is_some());
+            // PostgreSQL gives the whole statement, whatever the index does.
+            if let Some((_, rest)) = i.definition.as_deref().filter(|_| same_engine && to.is_postgres()).and_then(|d| d.split_once(" USING ")) {
+                index_names.insert(i.name.to_lowercase());
+                t.indexes.push(format!("CREATE {}INDEX {} ON {} USING {rest};", if i.unique { "UNIQUE " } else { "" }, d.quote_ident(&i.name), d.table(&t.target)));
+                continue;
+            }
             if !plain || partial(i) || i.method.as_deref().is_some_and(|m| matches!(m.to_ascii_lowercase().as_str(), "gin" | "gist" | "fulltext" | "spatial" | "brin" | "spgist" | "hash")) {
                 t.notes.push(format!("the index {} is left out, because it is more than a plain list of columns", i.name));
                 continue;
@@ -732,7 +822,7 @@ pub async fn prepare(source: &Session, target: &Session) -> Result<()> {
 
 /// One view of the source for the whole copy, where the engine offers it
 /// without holding others up.
-async fn snapshot(source: &Session, on: bool) {
+pub(crate) async fn snapshot(source: &Session, on: bool) {
     let sql = match (source.kind(), on) {
         (DriverKind::Postgres | DriverKind::YugabyteDb, true) => "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
         (DriverKind::MySql | DriverKind::MariaDb | DriverKind::TiDb, true) => "START TRANSACTION WITH CONSISTENT SNAPSHOT",

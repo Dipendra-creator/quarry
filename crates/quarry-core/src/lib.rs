@@ -9,6 +9,7 @@ pub mod commands;
 pub mod compare;
 pub mod copy;
 pub mod driver;
+pub mod dump;
 pub mod export;
 pub mod import;
 pub mod model;
