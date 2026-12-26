@@ -307,3 +307,28 @@ pub fn window_options(title: impl Into<SharedString>, size: Size<Pixels>, min: S
         ..TitleBar::window_options()
     }
 }
+
+/// Draws the view again every tenth of a second for as long as it is `busy`.
+pub fn tick<T: 'static>(cx: &mut Context<T>, busy: impl Fn(&T) -> bool + 'static) {
+    cx.spawn(async move |this, cx| {
+        loop {
+            cx.background_executor().timer(std::time::Duration::from_millis(100)).await;
+            let more = this.update(cx, |this, cx| {
+                cx.notify();
+                busy(this)
+            });
+            if !more.unwrap_or(false) {
+                return;
+            }
+        }
+    })
+    .detach();
+}
+
+/// "3.2 s", "2:05".
+pub fn elapsed(since: std::time::Instant) -> String {
+    match since.elapsed().as_secs_f32() {
+        s if s < 60. => format!("{s:.1} s"),
+        s => format!("{}:{:02}", s as u32 / 60, s as u32 % 60),
+    }
+}

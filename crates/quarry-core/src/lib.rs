@@ -27,6 +27,7 @@ pub mod shell_env;
 pub mod sql;
 pub mod ssh;
 pub mod store;
+pub mod tabs;
 pub mod testcopy;
 pub mod transaction;
 pub mod transfer;

@@ -2,6 +2,7 @@
 //! editable structure view.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -79,6 +80,8 @@ pub struct RowSnapshot {
 pub enum DataViewEvent {
     /// Staged changes, selection or loading state changed.
     Changed,
+    /// Stop what is being read.
+    Stop,
     Log(String),
     RowSelected(Option<RowSnapshot>),
     OpenTable(Item, Vec<Filter>),
@@ -132,7 +135,11 @@ pub struct DataView {
     limit_input: Entity<InputState>,
     offset_input: Entity<InputState>,
     total: Option<u64>,
-    loading: bool,
+    /// Since when the rows, or their number, are being read.
+    busy: Option<Instant>,
+    counting: bool,
+    /// Which reload the table waits for; an earlier one's rows are dropped.
+    reloads: u64,
     error: Option<String>,
     focus: FocusHandle,
     _subs: Vec<Subscription>,
@@ -188,7 +195,9 @@ impl DataView {
             limit_input,
             offset_input,
             total: None,
-            loading: false,
+            busy: None,
+            counting: false,
+            reloads: 0,
             error: None,
             focus: cx.focus_handle(),
             _subs: subs,
@@ -395,12 +404,30 @@ impl DataView {
         BrowseRequest { table: self.table_ref(), filters: self.active_filters(cx), sort, limit: self.limit, offset: self.offset, columns: vec![] }
     }
 
+    pub fn busy(&self) -> bool {
+        self.busy.is_some()
+    }
+
+    /// The filters as they stand, for opening this tab again.
+    pub fn filters(&self, cx: &App) -> Vec<Filter> {
+        self.filters
+            .iter()
+            .map(|f| Filter { column: f.column.clone(), op: f.op, value: f.value.read(cx).value().to_string(), enabled: f.enabled })
+            .filter(|f| !f.column.is_empty())
+            .collect()
+    }
+
     pub fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.item.kind.has_rows() {
             return;
         }
         let req = self.browse_request(cx);
-        self.loading = true;
+        if self.busy.replace(Instant::now()).is_none() {
+            crate::widgets::tick(cx, |this: &Self| this.busy());
+        }
+        self.counting = false;
+        self.reloads += 1;
+        let reload = self.reloads;
         self.error = None;
         cx.notify();
         let session = self.session.clone();
@@ -409,8 +436,11 @@ impl DataView {
         cx.spawn_in(window, async move |this, cx| {
             let s2 = session.clone();
             let r = db(async move { s2.browse(&req).await }).await;
-            let _ = this.update_in(cx, |this, _, cx| {
-                this.loading = false;
+            let go_on = this.update_in(cx, |this, _, cx| {
+                if this.reloads != reload {
+                    return false;
+                }
+                this.counting = r.is_ok();
                 match r {
                     Ok(result) => {
                         cx.emit(DataViewEvent::Log(result.statement.clone()));
@@ -426,9 +456,21 @@ impl DataView {
                 cx.emit(DataViewEvent::Changed);
                 cx.emit(DataViewEvent::RowSelected(None));
                 cx.notify();
+                if !this.counting {
+                    this.busy = None;
+                }
+                this.counting
             });
+            if !go_on.unwrap_or(false) {
+                return;
+            }
             let count = db(async move { session.count(&t, &count_filters).await }).await;
             let _ = this.update(cx, |this, cx| {
+                if this.reloads != reload {
+                    return;
+                }
+                this.busy = None;
+                this.counting = false;
                 this.total = count.ok();
                 cx.notify();
             });
@@ -1012,7 +1054,9 @@ impl DataView {
     fn render_footer(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = cx.palette().clone();
         let this = cx.entity().downgrade();
-        let count = if self.loading {
+        // Quick reads need no Stop button.
+        let slow = self.busy.filter(|since| since.elapsed().as_millis() > 600);
+        let count = if self.busy() && !self.counting {
             "loading rows...".to_string()
         } else {
             let shown = self.table.read(cx).delegate().rows.len() as u64;
@@ -1085,6 +1129,17 @@ impl DataView {
                 )
             })
             .child(div().flex_1().flex().justify_center().text_size(UI_TEXT).text_color(p.text).when(self.mode == Mode::Data, |d| d.child(count)))
+            .when_some(slow, |d, since| {
+                d.child(
+                    Button::new("dv-stop")
+                        .icon(IconName::Square)
+                        .label(format!("Stop {}  {}", if self.counting { "counting" } else { "loading" }, crate::widgets::elapsed(since)))
+                        .xsmall()
+                        .danger()
+                        .tooltip(crate::actions::with_key("Stop reading this table", "stop", cx))
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(DataViewEvent::Stop))),
+                )
+            })
             .when(self.mode == Mode::Data, |d| {
                 d.child(Button::new("export").label("Export").xsmall().outline().dropdown_caret(true).dropdown_menu({
                     let this = cx.entity().downgrade();

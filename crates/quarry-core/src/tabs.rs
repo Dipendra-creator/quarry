@@ -1,0 +1,131 @@
+//! The tabs that were open on a connection, so that they come back with it.
+//! One file per connection, readable by its owner only: a tab can hold SQL
+//! that was never saved anywhere else.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+
+use crate::query::Filter;
+use crate::schema::Item;
+use crate::store::{config_dir, read_json};
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum OpenTab {
+    Sql {
+        title: String,
+        sql: String,
+        /// Of a query in the Queries list.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        saved_id: Option<String>,
+    },
+    /// A table, or with `documents` a collection or key shown as JSON.
+    Rows {
+        item: Item,
+        #[serde(default)]
+        filters: Vec<Filter>,
+        #[serde(default)]
+        documents: bool,
+    },
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct OpenTabs {
+    /// Tables belong to it; another database has its own.
+    #[serde(default)]
+    pub database: String,
+    #[serde(default)]
+    pub active: usize,
+    #[serde(default)]
+    pub tabs: Vec<OpenTab>,
+}
+
+fn path(dir: &Path, connection: &str) -> PathBuf {
+    // An id is a UUID; a hand-written one must not lead out of the folder.
+    let name: String = connection.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
+    dir.join("tabs").join(format!("{name}.json"))
+}
+
+impl OpenTabs {
+    pub fn load(connection: &str) -> Self {
+        Self::load_in(&config_dir(), connection)
+    }
+
+    pub fn save(&self, connection: &str) -> Result<()> {
+        self.save_in(&config_dir(), connection)
+    }
+
+    pub fn forget(connection: &str) {
+        let _ = std::fs::remove_file(path(&config_dir(), connection));
+    }
+
+    fn load_in(dir: &Path, connection: &str) -> Self {
+        // A file that cannot be read is not worth an error at connecting.
+        read_json(&path(dir, connection)).unwrap_or_default()
+    }
+
+    fn save_in(&self, dir: &Path, connection: &str) -> Result<()> {
+        let to = path(dir, connection);
+        if self.tabs.is_empty() {
+            let _ = std::fs::remove_file(&to);
+            return Ok(());
+        }
+        std::fs::create_dir_all(to.parent().unwrap_or(dir))?;
+        let part = to.with_extension("json.tmp");
+        let _ = std::fs::remove_file(&part);
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        std::io::Write::write_all(&mut options.open(&part)?, serde_json::to_string_pretty(self)?.as_bytes())?;
+        std::fs::rename(&part, &to)?;
+        Ok(())
+    }
+
+    /// The tabs to open again on `database`. SQL fits any database, a table
+    /// only its own.
+    pub fn on(mut self, database: &str) -> Self {
+        if self.database != database {
+            let active = self.tabs.get(self.active).cloned();
+            self.tabs.retain(|t| matches!(t, OpenTab::Sql { .. }));
+            self.active = self.tabs.iter().position(|t| Some(t) == active.as_ref()).unwrap_or(0);
+        }
+        self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::schema::{ItemKind, TableRef};
+
+    #[test]
+    fn come_back() {
+        let dir = std::env::temp_dir().join(format!("quarry_tabs_{}", std::process::id()));
+        let sql = |s: &str| OpenTab::Sql { title: "SQL Query".into(), sql: s.into(), saved_id: None };
+        let table = OpenTab::Rows {
+            item: Item { table: TableRef { schema: Some("public".into()), name: "users".into() }, kind: ItemKind::Table, comment: None },
+            filters: vec![],
+            documents: false,
+        };
+        let open = OpenTabs { database: "shop".into(), active: 2, tabs: vec![table, sql("select 1"), sql("select 'é'")] };
+        open.save_in(&dir, "../a b").unwrap();
+        assert_eq!(OpenTabs::load_in(&dir, "../a b"), open);
+        assert!(dir.join("tabs/___a_b.json").exists());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(dir.join("tabs/___a_b.json")).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        assert_eq!(open.clone().on("shop"), open);
+        let other = open.clone().on("other");
+        assert_eq!((other.tabs.len(), other.active), (2, 1));
+        OpenTabs::default().save_in(&dir, "../a b").unwrap();
+        assert_eq!(OpenTabs::load_in(&dir, "../a b"), OpenTabs::default());
+        std::fs::write(dir.join("tabs/x.json"), "{ not json").unwrap();
+        assert_eq!(OpenTabs::load_in(&dir, "x"), OpenTabs::default());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

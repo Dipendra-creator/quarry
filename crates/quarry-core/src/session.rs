@@ -95,6 +95,7 @@ impl Session {
         let driver = driver::connect(&connect_config, None).await?;
         let server_version = driver.server_version().await.unwrap_or_default();
         let database = driver.current_database().await.unwrap_or_default();
+        let config_manual = config.manual_commit && config.driver.is_sql();
         let session = Arc::new(Session {
             state: Mutex::new(State {
                 database,
@@ -111,7 +112,7 @@ impl Session {
             driver: RwLock::new(driver),
             history: History::open(),
             undo: Mutex::default(),
-            tx: Mutex::default(),
+            tx: Mutex::new(crate::transaction::Tx::new(config_manual)),
             stops: AtomicU64::default(),
             abandon: Notify::new(),
         });

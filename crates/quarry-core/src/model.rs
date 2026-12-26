@@ -313,15 +313,11 @@ impl SafeMode {
 
     pub fn label(self) -> &'static str {
         match self {
-            SafeMode::Silent => "Silent Mode - Send queries to the server without any warnings",
-            SafeMode::Alert => "Alert Mode 1 - Warn before sending queries to the server",
-            SafeMode::AlertExceptRead => {
-                "Alert Mode 2 - Warn before sending queries to the server except SELECT/EXPLAIN/SHOW queries"
-            }
-            SafeMode::Safe => "Safe Mode 1 - Confirm with the connection name before sending queries to the server",
-            SafeMode::SafeExceptRead => {
-                "Safe Mode 2 - Confirm with the connection name before sending queries except SELECT/EXPLAIN/SHOW queries"
-            }
+            SafeMode::Silent => "Run without asking",
+            SafeMode::Alert => "Ask before every query",
+            SafeMode::AlertExceptRead => "Ask before queries that change something",
+            SafeMode::Safe => "Type the connection's name before every query",
+            SafeMode::SafeExceptRead => "Type its name before queries that change something",
         }
     }
 
@@ -433,6 +429,9 @@ pub struct ConnectionConfig {
     pub status_color: u8,
     pub tag: ConnTag,
     pub safe_mode: SafeMode,
+    /// Changes stay in an open transaction until Commit.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub manual_commit: bool,
     /// SQL run right after connecting ("Bootstrap commands").
     pub startup_commands: String,
     pub show_system_schemas: bool,
@@ -529,6 +528,7 @@ impl Default for ConnectionConfig {
             status_color: 0,
             tag: ConnTag::None,
             safe_mode: SafeMode::Silent,
+            manual_commit: false,
             startup_commands: String::new(),
             show_system_schemas: false,
             page_size: 300,

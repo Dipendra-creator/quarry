@@ -233,6 +233,19 @@ impl Preferences {
                 }),
             ))
             .child(row(
+                "Tabs",
+                h_flex()
+                    .gap(px(8.))
+                    .child(gpui_kit::component::switch::Switch::new("restore-tabs").checked(s.restore_tabs).on_click(|on: &bool, _, cx| {
+                        let on = *on;
+                        cx.update_global::<AppState, _>(|s, _| {
+                            s.settings.restore_tabs = on;
+                            s.settings.save();
+                        });
+                    }))
+                    .child(div().text_size(UI_TEXT).child("Open a connection with the tabs it had last time")),
+            ))
+            .child(row(
                 "Before a change",
                 h_flex()
                     .gap(px(8.))

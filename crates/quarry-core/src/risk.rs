@@ -162,6 +162,17 @@ impl Check<'_> {
         self.session.dialect().table(t)
     }
 
+    /// A changed schema stays changed on MySQL, whatever is open.
+    fn no_way_back(&self) -> &'static str {
+        let schema = !matches!(sql::first_keyword(&self.statement).to_uppercase().as_str(), "UPDATE" | "DELETE" | "WITH");
+        let open = self.session.manual_commit() || self.session.transaction().is_some();
+        if open && !(schema && self.kind().is_mysql()) {
+            "You can roll it back until you commit."
+        } else {
+            "Quarry cannot undo it."
+        }
+    }
+
     async fn statement(&mut self) {
         let parsed = Parser::parse_sql(grammar(self.kind()).as_ref(), &self.statement).ok().and_then(|mut v| (v.len() == 1).then(|| v.remove(0)));
         let first = sql::first_keyword(&self.statement);
@@ -173,7 +184,7 @@ impl Check<'_> {
             Some(Statement::Truncate(t)) => {
                 for t in t.table_names.iter().filter_map(|t| table_ref(&t.name)) {
                     let f = self.facts(&t).await;
-                    self.add(Level::Danger, format!("Deletes every row of {} ({}). Quarry cannot undo it.", t.name, f.text()), Some("Back the table up first.".into()));
+                    self.add(Level::Danger, format!("Deletes every row of {} ({}). {}", t.name, f.text(), self.no_way_back()), Some("Back the table up first.".into()));
                     self.waits(&t).await;
                 }
             }
@@ -216,7 +227,7 @@ impl Check<'_> {
         };
         let facts = self.facts(&table).await;
         let Some(filter) = filter else {
-            let what = format!("{verb} every row of {} ({}), because it has no WHERE. Quarry cannot undo a statement.", table.name, facts.text());
+            let what = format!("{verb} every row of {} ({}), because it has no WHERE. {}", table.name, facts.text(), self.no_way_back());
             return self.add(if facts.rows == Some(0) { Level::Info } else { Level::Danger }, what, Some("Add a WHERE, or back the table up first.".into()));
         };
         let matched = match facts.rows {
@@ -428,11 +439,11 @@ impl Check<'_> {
             ObjectType::Table => {
                 for t in names.iter().filter_map(table_ref) {
                     let f = self.facts(&t).await;
-                    self.add(Level::Danger, format!("Deletes the table {} and all it holds ({}). Quarry cannot undo it.", t.name, f.text()), Some("Back the table up first.".into()));
+                    self.add(Level::Danger, format!("Deletes the table {} and all it holds ({}). {}", t.name, f.text(), self.no_way_back()), Some("Back the table up first.".into()));
                     self.waits(&t).await;
                 }
             }
-            ObjectType::Database | ObjectType::Schema => self.add(Level::Danger, "Deletes everything in it. Quarry cannot undo it.", Some("Back it up first.".into())),
+            ObjectType::Database | ObjectType::Schema => self.add(Level::Danger, format!("Deletes everything in it. {}", self.no_way_back()), Some("Back it up first.".into())),
             ObjectType::Index => {
                 let safer = (self.kind() == DriverKind::Postgres && !self.statement.to_uppercase().contains("CONCURRENTLY")).then(|| replace_word(&self.statement, "INDEX", "INDEX CONCURRENTLY")).flatten();
                 self.add(Level::Care, "Queries that used the index can become slow.", safer);
@@ -461,7 +472,7 @@ impl Check<'_> {
         match op {
             Op::DropColumn { column_names, .. } => {
                 let names = column_names.iter().map(|n| n.value.as_str()).collect::<Vec<_>>().join(", ");
-                self.add(Level::Danger, format!("Deletes the column {names} and all its values. Quarry cannot undo it."), Some("Back the table up first, and change the apps that use the column before.".into()));
+                self.add(Level::Danger, format!("Deletes the column {names} and all its values. {}", self.no_way_back()), Some("Back the table up first, and change the apps that use the column before.".into()));
             }
             Op::RenameColumn { .. } | Op::RenameTable { .. } => self.add(Level::Danger, "Apps that still use the old name fail as soon as this has run.", None),
             Op::ChangeColumn { old_name, new_name, .. } if old_name != new_name => self.add(Level::Danger, "Apps that still use the old name fail as soon as this has run.", None),

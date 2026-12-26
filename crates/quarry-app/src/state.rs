@@ -45,6 +45,8 @@ pub struct Settings {
     /// Row limit appended to SELECTs in the SQL editor; `None` = no limit.
     pub query_limit: Option<u32>,
     pub show_row_detail: bool,
+    /// Open a connection with the tabs it had when it was closed.
+    pub restore_tabs: bool,
     /// Look at what a change would lock or delete before it runs.
     pub check_risk: bool,
     pub ai: AiSettings,
@@ -61,6 +63,7 @@ impl Default for Settings {
             appearance: Appearance::default(),
             query_limit: Some(300),
             show_row_detail: true,
+            restore_tabs: true,
             check_risk: true,
             ai: AiSettings::default(),
             check_updates: true,

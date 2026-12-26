@@ -82,6 +82,10 @@ impl DocumentView {
         !self.session.read_only() && self.item.kind.is_editable()
     }
 
+    pub fn busy(&self) -> bool {
+        self.loading
+    }
+
     pub fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.loading = true;
         cx.notify();

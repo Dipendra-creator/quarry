@@ -32,6 +32,12 @@ pub(crate) struct Tx {
     open: Option<OpenTransaction>,
 }
 
+impl Tx {
+    pub(crate) fn new(manual: bool) -> Self {
+        Self { manual, open: None }
+    }
+}
+
 const POINT: &str = "quarry_step";
 
 /// Statements that commit by themselves on MySQL, whatever is open.

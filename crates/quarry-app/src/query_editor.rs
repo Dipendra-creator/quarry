@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Instant;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -27,6 +28,8 @@ use crate::widgets::segmented;
 use crate::prompt;
 
 pub enum QueryEvent {
+    /// Stop what is running.
+    Stop,
     Log(String),
     RowSelected(Option<RowSnapshot>),
     Changed,
@@ -64,7 +67,8 @@ pub struct QueryEditor {
     chart_spec: Option<ChartSpec>,
     /// What was typed last for each `:name` in the SQL.
     values: HashMap<String, String>,
-    running: bool,
+    /// When the running statements were started.
+    running: Option<Instant>,
     limit: Option<u32>,
     focus: FocusHandle,
     _subs: Vec<Subscription>,
@@ -105,7 +109,7 @@ impl QueryEditor {
             show: Show::Data,
             chart_spec: None,
             values: HashMap::new(),
-            running: false,
+            running: None,
             limit,
             focus: cx.focus_handle(),
             _subs: subs,
@@ -209,7 +213,7 @@ Find the cause and give me a corrected query:
     }
 
     fn run(&mut self, script: String, window: &mut Window, cx: &mut Context<Self>) {
-        if script.trim().is_empty() || self.running {
+        if script.trim().is_empty() || self.running() {
             return;
         }
         // Ctrl+Enter while autocomplete is showing runs the query; close the list.
@@ -248,8 +252,12 @@ Find the cause and give me a corrected query:
         });
     }
 
+    pub fn running(&self) -> bool {
+        self.running.is_some()
+    }
+
     fn run_filled(&mut self, script: String, window: &mut Window, cx: &mut Context<Self>) {
-        if self.running {
+        if self.running() {
             return;
         }
         let this = cx.entity().downgrade();
@@ -259,12 +267,13 @@ Find the cause and give me a corrected query:
         crate::risk::checked(self.session.clone(), preview.clone(), preview, window, cx, move |window, cx| {
             let (session, script) = (session.clone(), script.clone());
             let _ = this.update(cx, |this, cx| {
-                this.running = true;
+                this.running = Some(Instant::now());
+                crate::widgets::tick(cx, |this: &Self| this.running());
                 cx.notify();
                 cx.spawn_in(window, async move |this, cx| {
                     let outcomes = db(async move { Ok(session.run_script(&script, limit).await) }).await.unwrap_or_default();
                     let _ = this.update_in(cx, |this, window, cx| {
-                        this.running = false;
+                        this.running = None;
                         this.set_results(outcomes, window, cx);
                     });
                 })
@@ -556,14 +565,37 @@ Find the cause and give me a corrected query:
                         }
                     })),
             ))
-            .child(
+            .when(self.session.manual_commit(), |d| {
+                d.child(
+                    div()
+                        .id("q-manual")
+                        .flex_shrink_0()
+                        .text_size(px(11.))
+                        .text_color(p.warning)
+                        .child("Commit by hand")
+                        .tooltip(|window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new("Changes stay in an open transaction until you commit them. The lock in the title bar switches this.").build(window, cx)
+                        }),
+                )
+            })
+            .when_some(self.running, |d, since| {
+                d.child(
+                    Button::new("q-stop")
+                        .icon(IconName::Square)
+                        .label(format!("Stop  {}", crate::widgets::elapsed(since)))
+                        .xsmall()
+                        .danger()
+                        .tooltip(with_key("Stop the running query", "stop", cx))
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(QueryEvent::Stop))),
+                )
+            })
+            .when(!self.running(), |d| d.child(
                 h_flex()
                     .child(
                         Button::new("q-run")
                             .label("Run Current")
                             .xsmall()
                             .primary()
-                            .loading(self.running)
                             .tooltip(with_key("Run the current query", "run_current", cx))
                             .on_click(cx.listener(|e, _, window, cx| e.run_current(window, cx))),
                     )
@@ -587,7 +619,7 @@ Find the cause and give me a corrected query:
                             }))
                         }
                     })),
-            )
+            ))
     }
 
     fn render_results(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
