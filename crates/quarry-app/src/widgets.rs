@@ -21,7 +21,7 @@ pub fn icon(name: IconName, size: f32, color: Hsla) -> Icon {
     Icon::new(name).size(px(size)).text_color(color)
 }
 
-/// Rounded group of title-bar buttons (TitleBarCapsuleGroupStyle).
+/// Rounded group of title-bar buttons.
 pub fn capsule(cx: &App) -> Div {
     let p = cx.palette();
     h_flex()
@@ -92,7 +92,7 @@ pub fn capsule_text_button(
         .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx))
 }
 
-/// Bordered 24px button used in footers and forms (FooterBarButtonStyle).
+/// Bordered 24px button used in footers and forms.
 pub fn footer_button(id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
     let p = cx.palette();
     h_flex()
