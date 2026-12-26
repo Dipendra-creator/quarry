@@ -1,9 +1,11 @@
 //! Alert, confirmation and single-field input dialogs.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::*;
 
@@ -109,4 +111,37 @@ pub fn ask_values(fields: Vec<(String, String)>, window: &mut Window, cx: &mut A
     if let Some(focus) = focus {
         window.focus(&focus, cx);
     }
+}
+
+/// Asks for a cloned table's name, and whether its rows go along.
+pub fn ask_clone(table: &str, window: &mut Window, cx: &mut App, on_ok: impl Fn(String, bool, &mut Window, &mut App) + 'static) {
+    let input = cx.new(|cx| InputState::new(window, cx).default_value(format!("{table}_copy")));
+    let rows = Rc::new(Cell::new(true));
+    let title = SharedString::from(format!("Clone {table}"));
+    let on_ok = Rc::new(on_ok);
+    let focus = input.read(cx).focus_handle(cx);
+    window.open_alert_dialog(cx, move |alert, _, _| {
+        let (on_ok, input, shown, rows, switch) = (on_ok.clone(), input.clone(), input.clone(), rows.clone(), rows.clone());
+        alert
+            .title(title.clone())
+            .content(move |content, _, _| {
+                let switch = switch.clone();
+                content.child(
+                    v_flex().gap(px(10.)).child("Name of the new table").child(Input::new(&shown)).child(
+                        h_flex().gap(px(8.)).child(Switch::new("with-rows").checked(switch.get()).on_click(move |on, window, _| {
+                            switch.set(*on);
+                            window.refresh();
+                        })).child("Copy the rows too"),
+                    ),
+                )
+            })
+            .ok_text("Clone")
+            .show_cancel(true)
+            .on_ok(move |_, window, cx| {
+                let (name, rows, on_ok) = (input.read(cx).value().to_string(), rows.get(), on_ok.clone());
+                window.defer(cx, move |window, cx| on_ok(name, rows, window, cx));
+                true
+            })
+    });
+    window.focus(&focus, cx);
 }

@@ -202,7 +202,7 @@ fn read_default(kind: DriverKind, c: &ColumnInfo) -> Option<DefaultValue> {
 }
 
 /// Whether the source numbers this column itself.
-fn is_auto(kind: DriverKind, c: &ColumnInfo, s: &TableStructure) -> bool {
+pub(crate) fn is_auto(kind: DriverKind, c: &ColumnInfo, s: &TableStructure) -> bool {
     match kind.base() {
         DriverKind::Postgres => c.extra.as_deref() == Some("identity") || c.default.as_deref().is_some_and(|d| d.starts_with("nextval(")),
         DriverKind::MySql | DriverKind::MariaDb => c.extra.as_deref().is_some_and(|e| e.to_ascii_lowercase().contains("auto_increment")),
@@ -226,7 +226,7 @@ pub(crate) async fn pg_enums(s: &Session) -> HashMap<String, Vec<String>> {
     out
 }
 
-fn quoted_list(d: Dialect, names: &[String]) -> String {
+pub(crate) fn quoted_list(d: Dialect, names: &[String]) -> String {
     names.iter().map(|c| d.quote_ident(c)).collect::<Vec<_>>().join(", ")
 }
 

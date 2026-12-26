@@ -196,6 +196,8 @@ OpenAI API instead, open Preferences → AI (<kbd>Ctrl</kbd>+<kbd>,</kbd>).
 - **Row detail pane** showing every field of the selected row, editable for tables.
 - **Structure:** columns, indexes and foreign keys. Adding, editing and dropping columns and
   indexes are staged as `ALTER` statements. Plus a DDL view.
+- **Clone a table** with its indexes and links, with or without its rows, from its menu in
+  the sidebar. Triggers and permissions stay behind.
 - **Import and export:** export to CSV, JSON or SQL, and import CSV or JSON (a list of
   objects, or an object per line).
 
@@ -622,7 +624,7 @@ Features TablePlus has that Quarry does not have yet:
 - [ ] Redis Cluster and Sentinel, and searching keys on the server beyond the first 10,000
 - [ ] User and privilege management
 - [ ] JSON viewer and quick look, map view
-- [ ] Create Table and Clone Table dialogs (today: SQL templates from the sidebar "+" menu)
+- [ ] A Create Table dialog (today: SQL templates from the sidebar "+" menu)
 - [ ] Plugins, more UI languages
 
 ## Contributing

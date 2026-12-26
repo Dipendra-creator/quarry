@@ -95,6 +95,7 @@ through `quarry-ai`.
   Its tests compare what it says with what real servers do. `doctor` examines a database.
 - `chart` turns a result into labels and series, and keeps `dashboards.json`. It draws
   nothing.
+- `clone` makes a second table like the first with statements that run on the server.
 - `diagram` places a schema's tables and links, without drawing them on the screen, and
   writes the SVG.
 - `transfer` writes and reads the locked file of connections (`age`, scrypt passphrase).

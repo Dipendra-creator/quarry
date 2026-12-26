@@ -13,7 +13,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use quarry_core::store::HistoryEntry;
 use quarry_core::sql::Dialect;
-use quarry_core::{ColumnInfo, DriverKind, Item, ItemKind, Session};
+use quarry_core::{ColumnInfo, DriverKind, Item, ItemKind, Session, clone};
 
 use crate::state::{AppState, db};
 use crate::theme::{PaletteExt as _, UI_TEXT};
@@ -311,6 +311,49 @@ impl Sidebar {
         );
     }
 
+    /// Asks for a name, then makes a table like this one.
+    fn clone_table(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let item = self.items[ix].clone();
+        let session = self.session.clone();
+        let this = cx.entity().downgrade();
+        let table = item.table.clone();
+        prompt::ask_clone(item.name(), window, cx, move |name, rows, window, cx| {
+            let (session, this, table) = (session.clone(), this.clone(), table.clone());
+            window
+                .spawn(cx, async move |cx| {
+                    let s = session.clone();
+                    let plan = db(async move { clone::plan(&s, &table, &name, rows).await }).await;
+                    let _ = cx.update(|window, cx| {
+                        let plan = match plan {
+                            Ok(p) => p,
+                            Err(e) => return prompt::error("The table was not cloned", &format!("{e:#}"), window, cx),
+                        };
+                        let s = session.clone();
+                        guard::guarded(&session, &plan.sql(), window, cx, move |window, cx| {
+                            let (s, plan, this) = (s.clone(), plan.clone(), this.clone());
+                            window
+                                .spawn(cx, async move |cx| {
+                                    let (sql, name, notes) = (plan.sql(), plan.table.name.clone(), plan.notes.join("\n"));
+                                    let r = db(async move { clone::run(&s, &plan).await }).await;
+                                    let _ = this.update_in(cx, |this, window, cx| {
+                                        cx.emit(SidebarEvent::Log(sql));
+                                        match r {
+                                            Ok(()) => {
+                                                this.reload(window, cx);
+                                                prompt::info(&format!("{name} is ready"), &notes, window, cx);
+                                            }
+                                            Err(e) => prompt::error("The table was not cloned", &format!("{e:#}"), window, cx),
+                                        }
+                                    });
+                                })
+                                .detach();
+                        });
+                    });
+                })
+                .detach();
+        });
+    }
+
     fn import_file(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let item = self.items[ix].clone();
         let session = self.session.clone();
@@ -406,6 +449,7 @@ impl Sidebar {
                 let fg = if selected { p.selection_text } else { p.text };
                 let this = cx.entity().downgrade();
                 let read_only = self.session.read_only();
+                let can_clone = self.session.kind().is_sql();
                 h_flex()
                     .id(SharedString::from(format!("item-{key}-{:?}", item.kind)))
                     .w_full()
@@ -476,6 +520,12 @@ impl Sidebar {
                         }
                         if item.kind == ItemKind::Table {
                             let this = this.clone();
+                            let this2 = this.clone();
+                            if can_clone {
+                                m = m.item(PopupMenuItem::new("Clone...").on_click(move |_, window, cx| {
+                                    let _ = this2.update(cx, |s, cx| s.clone_table(ix, window, cx));
+                                }));
+                            }
                             m = m
                                 .item(PopupMenuItem::new("Import CSV or JSON...").on_click(move |_, window, cx| {
                                     let _ = this.update(cx, |s, cx| s.import_file(ix, window, cx));

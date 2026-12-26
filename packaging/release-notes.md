@@ -14,6 +14,8 @@ Native database client, SQL editor and AI assistant for PostgreSQL, MySQL, Maria
 
 **Values in queries.** Write :name in a query and Quarry asks for its value when you run it.
 
+**Clone a table** from its menu, with or without its rows.
+
 **Import JSON** into a table, beside CSV: a list of objects, or an object per line.
 
 **Automatic backups** every few hours, days or weeks while Quarry is open. Backups now also work over SSH, for SQL Server and CockroachDB, and without the database's own tools for PostgreSQL, MySQL and MariaDB: Quarry then writes an SQL script itself.
