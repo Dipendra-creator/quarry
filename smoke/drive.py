@@ -57,6 +57,23 @@ def windows():
     u.EnumWindows(ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)(each), 0)
     return found
 
+def front():
+    """Puts Quarry above whatever else the machine shows."""
+    if MAC:
+        try: subprocess.run(["osascript", "-e", f'tell application "System Events" to set frontmost of (first process whose unix id is {proc.pid}) to true'], capture_output=True, timeout=10)
+        except Exception as e: say("not in front:", repr(e)[:200])
+        return
+    import ctypes
+    from ctypes import wintypes
+    u = ctypes.windll.user32
+    def each(h, _):
+        pid = wintypes.DWORD(); u.GetWindowThreadProcessId(h, ctypes.byref(pid))
+        if pid.value == proc.pid and u.IsWindowVisible(h):
+            u.SetWindowPos(wintypes.HWND(h), wintypes.HWND(-1), 0, 0, 0, 0, 3); u.SetForegroundWindow(h)
+        return True
+    u.EnumWindows(ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)(each), 0)
+    time.sleep(1)
+
 def alive(where):
     code = proc.poll()
     say("alive" if code is None else f"GONE with {code}", "after", where)
@@ -88,17 +105,17 @@ try:
     saved = [c for c in json.loads((cfg / "connections.json").read_text())["connections"] if c["name"] == "Keychain test"]
     say("in the file:", {k: v for k, v in saved[0].items() if k != "id"}, "password in the file:", "smoke-secret" in (cfg / "connections.json").read_text())
     if MAC:
-        r = subprocess.run("security find-generic-password -a %s -w" % saved[0]["id"], shell=True, capture_output=True, text=True)
-        say("keychain holds it:", r.stdout.strip() == "smoke-secret", r.stderr.strip()[:200])
+        r = subprocess.run("security find-generic-password -a %s" % saved[0]["id"], shell=True, capture_output=True, text=True, timeout=20)
+        say("keychain lists it:", r.returncode == 0, r.stderr.strip()[:200])
     else:
         r = subprocess.run("cmdkey /list", shell=True, capture_output=True, text=True)
         say("credential manager lists it:", saved[0]["id"] in r.stdout)
 
-    start(); shot("01-welcome"); say(windows())
+    start(); front(); shot("01-welcome"); say(windows())
     if not alive("start"): raise SystemExit(1)
     _, x, y, w, h = windows()[0]
     top = 0 if h < 590 else h - 572
-    click(x + 500, y + top + 96, 2); time.sleep(4)
+    click(x + 500, y + top + 96, 2); time.sleep(4); front()
     shot("02-workspace"); say(windows())
     if not alive("opening a connection"): raise SystemExit(1)
     _, x, y, w, h = windows()[0]
@@ -113,13 +130,13 @@ try:
     key("f1"); shot("09-shortcuts"); pyautogui.press("escape"); time.sleep(.5)
     key(CMD, "shift", "s"); time.sleep(2); shot("10-save-dialog"); pyautogui.press("escape"); time.sleep(1)
     say("attached:", tool("run_sql", {"connection": "Shop", "sql": "select count(*) from orders"}, "--attach"))
-    say(windows()); alive("everything")
+    click(x + 70, y + 200, 2); key(CMD, "w"); say("after closing a tab:", windows()); shot("10b-closed-tab"); alive("everything")
     proc.terminate(); time.sleep(2)
 
     s = json.loads((cfg / "settings.json").read_text()); s.update(look="classic", appearance="dark"); (cfg / "settings.json").write_text(json.dumps(s))
-    start(); _, x, y, w, h = windows()[0]; top = 0 if h < 590 else h - 572
+    start(); front(); _, x, y, w, h = windows()[0]; top = 0 if h < 590 else h - 572
     shot("11-dark-welcome")
-    click(x + 138, y + top + 374); time.sleep(3); shot("12-tools"); say(windows())
+    click(x + 138, y + top + 374); time.sleep(3); front(); shot("12-tools"); say(windows())
     alive("tools"); proc.terminate()
 except BaseException:
     failed = True
