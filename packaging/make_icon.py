@@ -1,4 +1,4 @@
-"""Draws the Quarry app icon (database glyph on a blue disc) as a multi-size .ico.
+"""Draws the Quarry app icon (database glyph on a teal disc) as a multi-size .ico.
 
 Usage: python packaging/make_icon.py crates/quarry-app/resources/quarry.ico
 """
@@ -7,14 +7,14 @@ import sys
 from PIL import Image, ImageDraw
 
 S = 1024
-BLUE = (36, 101, 218, 255)
+TEAL = (11, 122, 110, 255)
 WHITE = (255, 255, 255, 255)
 
 
 def draw() -> Image.Image:
     img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    d.ellipse((16, 16, S - 16, S - 16), fill=BLUE)
+    d.ellipse((16, 16, S - 16, S - 16), fill=TEAL)
     w, stroke = 500, 52
     left, right = (S - w) // 2, (S + w) // 2
     top, bottom, eh = 250, 780, 160
