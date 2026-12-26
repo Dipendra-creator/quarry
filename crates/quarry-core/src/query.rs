@@ -352,7 +352,9 @@ fn value_matches(v: &Value, op: FilterOp, want: &str) -> bool {
     }
 }
 
-/// Numbers compare as numbers, everything else as text.
+/// Numbers come first, by size, then everything else as text. One order for
+/// all of them: comparing "10" and "9" as numbers but "10" and "9a" as text
+/// would go round in circles.
 pub fn compare_values(a: &Value, b: &Value) -> std::cmp::Ordering {
     let num = |v: &Value| match v {
         Value::Int(i) => Some(*i as f64),
@@ -365,7 +367,9 @@ pub fn compare_values(a: &Value, b: &Value) -> std::cmp::Ordering {
         (Value::Null, _) => std::cmp::Ordering::Less,
         (_, Value::Null) => std::cmp::Ordering::Greater,
         _ => match (num(a), num(b)) {
-            (Some(x), Some(y)) => x.partial_cmp(&y).unwrap_or(std::cmp::Ordering::Equal),
+            (Some(x), Some(y)) => x.total_cmp(&y),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
             _ => a.display().cmp(&b.display()),
         },
     }
@@ -388,6 +392,14 @@ fn like(text: &str, pattern: &str) -> bool {
 #[cfg(test)]
 mod memory_tests {
     use super::*;
+
+    #[test]
+    fn values_have_one_order() {
+        let mut v: Vec<Value> = ["10", "9a", "9", "b", "", "nan", "-3", "1e3"].iter().map(|t| Value::Text(t.to_string())).collect();
+        v.push(Value::Null);
+        v.sort_by(compare_values);
+        assert_eq!(v.iter().map(|v| v.display().to_string()).collect::<Vec<_>>().join(" "), "NULL -3 9 10 1e3 nan  9a b");
+    }
 
     #[test]
     fn filters_sorts_and_pages_in_memory() {
