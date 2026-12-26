@@ -18,6 +18,11 @@ pub struct TableLook {
     pub widths: BTreeMap<String, f32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sort: Vec<Sort>,
+    /// Columns that stay at the left.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pinned: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden: Vec<String>,
 }
 
 type Looks = BTreeMap<String, TableLook>;
@@ -78,7 +83,7 @@ mod tests {
     fn comes_back_as_it_was() {
         let dir = std::env::temp_dir().join(format!("quarry_looks_{}", std::process::id()));
         let (a, b) = (TableRef::new(Some("public"), "orders"), TableRef::new(Some("old"), "orders"));
-        let look = TableLook { widths: [("note".to_string(), 320.)].into(), sort: vec![Sort { column: "id".into(), descending: true }] };
+        let look = TableLook { widths: [("note".to_string(), 320.)].into(), sort: vec![Sort { column: "id".into(), descending: true }], pinned: vec!["id".into()], hidden: vec!["secret".into()] };
         look.save_in(&dir, "c/1", "shop", &a).unwrap();
         assert_eq!(TableLook::load_in(&dir, "c/1", "shop", &a), look);
         for (c, d, t) in [("c/1", "shop", &b), ("c/1", "other", &a), ("c2", "shop", &a)] {

@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Editor, EditorState, InputEvent};
+use gpui_kit::component::input::{Editor, EditorState, Input, InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::table::{TableEvent, TableState};
 use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, resizable_panel, v_flex, v_resizable};
@@ -27,6 +27,7 @@ use crate::theme::{MONO, PaletteExt as _, UI_TEXT};
 use crate::actions::with_key;
 use crate::widgets::segmented;
 use crate::prompt;
+use crate::result_edits::Editing;
 
 pub enum QueryEvent {
     /// Stop what is running.
@@ -38,18 +39,19 @@ pub enum QueryEvent {
     AskAi(String),
 }
 
-struct ResultTab {
-    outcome: StatementOutcome,
-    table: Option<Entity<TableState<GridDelegate>>>,
+pub(crate) struct ResultTab {
+    pub(crate) outcome: StatementOutcome,
+    pub(crate) table: Option<Entity<TableState<GridDelegate>>>,
+    pub(crate) editing: Editing,
     /// Made when the chart is first looked at.
-    chart: Option<(ChartSpec, Entity<ChartView>)>,
+    pub(crate) chart: Option<(ChartSpec, Entity<ChartView>)>,
     /// How the statement is run, in place of its rows.
     plan: Option<PlanTab>,
     /// What to say in place of the statement and its result.
     says: Option<String>,
 }
 
-struct PlanTab {
+pub(crate) struct PlanTab {
     plan: quarry_core::plan::Plan,
     /// The statement as it was asked for.
     of: String,
@@ -96,16 +98,16 @@ enum Show {
 }
 
 pub struct QueryEditor {
-    session: Arc<Session>,
+    pub(crate) session: Arc<Session>,
     pub title: String,
     /// Saved-query id when opened from the Queries list.
     pub saved_id: Option<String>,
     pub editor: Entity<EditorState>,
     /// Tables and columns for autocomplete, from the current schema.
     catalog: std::rc::Rc<std::cell::RefCell<Catalog>>,
-    results: Vec<ResultTab>,
+    pub(crate) results: Vec<ResultTab>,
     tab_scroll: ScrollHandle,
-    active: usize,
+    pub(crate) active: usize,
     show: Show,
     /// The chart that was last set up here, for the next run.
     chart_spec: Option<ChartSpec>,
@@ -113,9 +115,11 @@ pub struct QueryEditor {
     values: HashMap<String, String>,
     /// When the running statements were started.
     running: Option<Instant>,
-    limit: Option<u32>,
-    focus: FocusHandle,
-    _subs: Vec<Subscription>,
+    pub(crate) limit: Option<u32>,
+    pub(crate) focus: FocusHandle,
+    /// What is looked for in the result, when that is open.
+    find: Option<Entity<InputState>>,
+    pub(crate) _subs: Vec<Subscription>,
 }
 
 impl EventEmitter<QueryEvent> for QueryEditor {}
@@ -157,6 +161,7 @@ impl QueryEditor {
             running: None,
             limit,
             focus: cx.focus_handle(),
+            find: None,
             _subs: subs,
         };
         this.reload_catalog(cx);
@@ -237,7 +242,7 @@ impl QueryEditor {
                     Ok(plan) => (Outcome::Result(QueryResult { duration_ms: started.elapsed().as_millis() as u64, ..Default::default() }), Some(PlanTab { plan, of: of.clone(), open: Default::default() })),
                     Err(e) => (Outcome::Error(format!("{e:#}")), None),
                 };
-                this.results = vec![ResultTab { outcome: StatementOutcome { statement: of.clone(), source: of, outcome, notices: vec![] }, table: None, chart: None, plan, says: None }];
+                this.results = vec![ResultTab { outcome: StatementOutcome { statement: of.clone(), source: of, outcome, notices: vec![] }, table: None, editing: Editing::Unknown, chart: None, plan, says: None }];
                 this.active = 0;
                 if this.show != Show::Chart {
                     this.show = Show::Message;
@@ -298,6 +303,15 @@ Find the cause and give me a corrected query:
         }
         // Ctrl+Enter while autocomplete is showing runs the query; close the list.
         self.editor.update(cx, |e, cx| e.dismiss_completion_overlay(cx));
+        if self.has_changes(cx) {
+            let this = cx.entity().downgrade();
+            return prompt::confirm("Changes not saved", "The result has changed rows that are not saved yet. Running a query drops them.", "Drop the changes", window, cx, move |window, cx| {
+                let _ = this.update(cx, |e, cx| {
+                    e.discard(cx);
+                    e.run(script.clone(), window, cx);
+                });
+            });
+        }
         self.with_values(script, window, cx, |this, script, window, cx| this.run_filled(script, window, cx));
     }
 
@@ -374,35 +388,44 @@ Find the cause and give me a corrected query:
                 let table = match &o.outcome {
                     Outcome::Result(r) if r.has_rows() => {
                         let t = readonly_table(r.columns.clone(), r.rows.clone(), window, cx);
+                        let editor = cx.entity().downgrade();
                         t.update(cx, |t, _| {
                             let table = quarry_core::risk::table_of(kind, &o.source).unwrap_or_else(|| TableRef::new(None, "table_name"));
-                            t.delegate_mut().origin = Some(crate::grid::Origin { kind, table, key: vec![] });
+                            let d = t.delegate_mut();
+                            d.origin = Some(crate::grid::Origin { kind, table, key: vec![] });
+                            d.on_command = Some(std::rc::Rc::new(move |cmd, window, cx| _ = editor.update(cx, |e, cx| e.command(cmd, window, cx))));
                         });
                         self._subs.push(cx.subscribe_in(&t, window, |this: &mut Self, t, ev: &TableEvent, window, cx| {
                             crate::grid::follow(t, ev, window, cx);
-                            if let TableEvent::SelectCell(row, _) | TableEvent::SelectRow(row) = ev {
-                                let d = t.read(cx).delegate();
-                                let snap = d.rows.get(*row).map(|r| RowSnapshot {
-                                    row: *row,
-                                    columns: d.columns.clone(),
-                                    values: r.current(),
-                                    editable: false,
-                                });
-                                cx.emit(QueryEvent::RowSelected(snap));
+                            match ev {
+                                TableEvent::SelectCell(row, _) | TableEvent::SelectRow(row) => {
+                                    let snap = this.snapshot(*row, cx);
+                                    cx.emit(QueryEvent::RowSelected(snap));
+                                }
+                                TableEvent::DoubleClickedCell(row, col) => {
+                                    if let Some(col) = t.read(cx).delegate().at(*col) {
+                                        this.edit_cell(*row, col, window, cx);
+                                    }
+                                }
+                                TableEvent::ColumnWidthsChanged(widths) => {
+                                    let scale = crate::theme::text_scale(cx);
+                                    let widths: Vec<Pixels> = widths.iter().map(|w| *w / scale).collect();
+                                    t.update(cx, |t, _| t.delegate_mut().keep_widths(&widths));
+                                }
+                                _ => {}
                             }
-                            let _ = this;
                         }));
                         Some(t)
                     }
                     _ => None,
                 };
-                ResultTab { outcome: o, table, chart: None, plan: None, says: None }
+                ResultTab { outcome: o, table, editing: Editing::Unknown, chart: None, plan: None, says: None }
             })
             .collect();
         if let Some(says) = summary {
             let outcome = Outcome::Result(QueryResult::default());
             let about = StatementOutcome { statement: "All statements".into(), source: String::new(), outcome, notices: vec![] };
-            self.results.insert(0, ResultTab { outcome: about, table: None, chart: None, plan: None, says: Some(says) });
+            self.results.insert(0, ResultTab { outcome: about, table: None, editing: Editing::Unknown, chart: None, plan: None, says: Some(says) });
         }
         // Show the last statement's result, or the error that stopped the run.
         self.active = self.results.len().saturating_sub(1);
@@ -415,12 +438,85 @@ Find the cause and give me a corrected query:
             show => show,
         };
         self.make_chart(cx);
+        self.look_for_origins(cx);
+        self.find_again(cx);
         cx.emit(QueryEvent::Changed);
+        cx.emit(QueryEvent::RowSelected(None));
         cx.notify();
     }
 
+    /// A row of the result in view, for the pane at the right.
+    pub(crate) fn snapshot(&self, row: usize, cx: &App) -> Option<RowSnapshot> {
+        let tab = self.results.get(self.active)?;
+        let d = tab.table.as_ref()?.read(cx).delegate();
+        let r = d.rows.get(row)?;
+        let readonly = if d.editable { d.readonly_cols.clone() } else { (0..d.columns.len()).collect() };
+        Some(RowSnapshot { row, columns: d.columns.clone(), values: r.current(), editable: d.editable && r.state != crate::grid::RowState::Deleted, readonly })
+    }
+
+    /// Opens the field that looks for a text in the result, or goes to it.
+    pub fn show_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let input = self.find.clone().unwrap_or_else(|| {
+            let input = cx.new(|cx| InputState::new(window, cx).placeholder("Find in the result"));
+            self._subs.push(cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, window, cx| match ev {
+                InputEvent::Change => this.find_again(cx),
+                InputEvent::PressEnter { .. } => this.next_found(window.modifiers().shift, cx),
+                _ => {}
+            }));
+            input
+        });
+        let focus = input.read(cx).focus_handle(cx);
+        self.find = Some(input);
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    fn close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.find = None;
+        self.find_again(cx);
+        window.focus(&self.focus, cx);
+    }
+
+    fn find_again(&mut self, cx: &mut Context<Self>) {
+        let text = self.find.as_ref().map(|f| f.read(cx).value().to_string()).unwrap_or_default();
+        for t in self.results.iter().filter_map(|r| r.table.clone()) {
+            t.update(cx, |t, cx| {
+                t.delegate_mut().set_find(&text);
+                cx.notify();
+            });
+        }
+        cx.notify();
+    }
+
+    fn next_found(&mut self, back: bool, cx: &mut Context<Self>) {
+        if let Some(t) = self.results.get(self.active).and_then(|r| r.table.clone()) {
+            crate::grid::go_to_found(&t, back, cx);
+        }
+    }
+
+    fn render_find(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let input = self.find.as_ref()?;
+        let p = cx.palette().clone();
+        let found = self.results.get(self.active).and_then(|r| r.table.as_ref()).map(|t| t.read(cx).delegate().found.len()).unwrap_or(0);
+        let says = if input.read(cx).value().trim().is_empty() { String::new() } else { quarry_core::chart::count(found as u64, "cell") };
+        Some(
+            h_flex()
+                .h(px(34.))
+                .px(px(8.))
+                .gap(px(8.))
+                .flex_shrink_0()
+                .border_b_1()
+                .border_color(p.separator)
+                .child(div().w(px(240.)).child(Input::new(input).prefix(crate::widgets::search_icon(cx)).xsmall()))
+                .child(div().flex_1().text_size(UI_TEXT).text_color(p.secondary_text).child(says))
+                .child(Button::new("find-back").icon(IconName::ChevronUp).xsmall().ghost().disabled(found == 0).tooltip("The one before").on_click(cx.listener(|e, _, _, cx| e.next_found(true, cx))))
+                .child(Button::new("find-next").icon(IconName::ChevronDown).xsmall().ghost().disabled(found == 0).tooltip("The next one").on_click(cx.listener(|e, _, _, cx| e.next_found(false, cx))))
+                .child(Button::new("find-close").icon(IconName::X).xsmall().ghost().on_click(cx.listener(|e, _, window, cx| e.close_find(window, cx)))),
+        )
+    }
+
     /// Makes the active result's chart, if it is looked at and not made yet.
-    fn make_chart(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn make_chart(&mut self, cx: &mut Context<Self>) {
         if self.show != Show::Chart {
             return;
         }
@@ -817,6 +913,7 @@ Find the cause and give me a corrected query:
                             show => show,
                         };
                         e.make_chart(cx);
+                        e.look_for_origins(cx);
                         cx.notify();
                     }))
             }));
@@ -853,10 +950,18 @@ Find the cause and give me a corrected query:
         };
         let this = cx.entity().downgrade();
         let has_table = current.table.is_some();
+        let why = match &current.editing {
+            Editing::No(why) if has_table && !self.session.read_only() => Some(SharedString::from(why.clone())),
+            _ => None,
+        };
+        let find = if self.show == Show::Data && has_table { self.render_find(cx) } else { None };
+        let changes = self.render_changes(cx);
         v_flex()
             .size_full()
             .child(tabs)
+            .children(find)
             .child(div().flex_1().overflow_hidden().child(body))
+            .children(changes)
             .child(
                 h_flex()
                     .h(px(40.))
@@ -875,6 +980,28 @@ Find the cause and give me a corrected query:
                     }))
                     .child(div().w(px(110.)).text_size(px(11.)).text_color(p.text).child(status))
                     .child(div().flex_1().flex().justify_center().text_size(UI_TEXT).child(count))
+                    .when_some(why, |d, why| {
+                        d.child(
+                            h_flex()
+                                .id("why-read-only")
+                                .gap(px(4.))
+                                .text_size(UI_TEXT)
+                                .text_color(p.secondary_text)
+                                .child(crate::widgets::icon(IconName::Eye, 11., p.secondary_text))
+                                .child("Read only")
+                                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(why.clone()).build(window, cx)),
+                        )
+                    })
+                    .when(has_table && self.show == Show::Data, |d| {
+                        d.children(current.table.as_ref().and_then(|t| crate::grid::hidden_note(t, cx))).child(
+                            Button::new("q-find")
+                                .icon(IconName::Search)
+                                .xsmall()
+                                .outline()
+                                .tooltip(with_key("Find in the result", "show_filter", cx))
+                                .on_click(cx.listener(|e, _, window, cx| e.show_find(window, cx))),
+                        )
+                    })
                     .child(Button::new("q-export").label("Export...").xsmall().outline().disabled(!has_table).dropdown_menu({
                         let this = cx.entity().downgrade();
                         move |menu, _, _| {
@@ -908,6 +1035,7 @@ impl Render for QueryEditor {
             .on_action(cx.listener(|e, _: &crate::actions::RunCurrent, window, cx| e.run_current(window, cx)))
             .on_action(cx.listener(|e, _: &crate::actions::ShowPlan, window, cx| e.show_plan(false, window, cx)))
             .on_action(cx.listener(|e, _: &crate::actions::RunAll, window, cx| e.run_all(window, cx)))
+            .on_action(cx.listener(|e, _: &crate::actions::PasteCells, _, cx| e.paste(cx)))
             .on_action(cx.listener(|e, _: &crate::actions::SaveFile, window, cx| e.save_file(window, cx)))
             .child(
                 v_resizable("query-split")

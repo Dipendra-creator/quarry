@@ -76,7 +76,12 @@ pub struct RowSnapshot {
     pub columns: Vec<ResultColumn>,
     pub values: Vec<Value>,
     pub editable: bool,
+    /// Columns that cannot be edited even so.
+    pub readonly: Vec<usize>,
 }
+
+/// Takes a value typed in the pane at the right: its row, column and text.
+pub type CellSink = std::rc::Rc<dyn Fn(usize, usize, Value, &mut App)>;
 
 pub enum DataViewEvent {
     /// Staged changes, selection or loading state changed.
@@ -211,6 +216,7 @@ impl DataView {
             view.table.update(cx, |t, _| {
                 let d = t.delegate_mut();
                 d.kept_widths = look.widths.iter().map(|(n, w)| (n.clone(), px(*w))).collect();
+                (d.pinned, d.hidden) = (look.pinned.clone(), look.hidden.iter().cloned().collect());
                 d.sorted = look.sort.first().map(|s| (s.column.clone(), s.descending));
             });
             view.sort = look.sort;
@@ -224,6 +230,7 @@ impl DataView {
         delegate.editable = editable;
         delegate.readonly_cols = readonly;
         delegate.sortable = grid == Grid::Data;
+        delegate.complete = grid != Grid::Data;
         let this = cx.entity().downgrade();
         delegate.on_command = Some(std::rc::Rc::new(move |cmd, window, cx| {
             let _ = this.update(cx, |v, cx| v.command(grid, cmd, window, cx));
@@ -273,7 +280,11 @@ impl DataView {
                     self.save_look(cx);
                 }
             }
-            TableEvent::DoubleClickedCell(r, c) => self.edit_cell(grid, *r, *c, window, cx),
+            TableEvent::DoubleClickedCell(r, c) => {
+                if let Some(c) = self.grid(grid).and_then(|t| t.read(cx).delegate().at(*c)) {
+                    self.edit_cell(grid, *r, c, window, cx);
+                }
+            }
             TableEvent::SelectCell(r, _) | TableEvent::SelectRow(r) if grid == Grid::Data => {
                 let snap = self.snapshot(*r, cx);
                 cx.emit(DataViewEvent::RowSelected(snap));
@@ -286,7 +297,7 @@ impl DataView {
     pub fn snapshot(&self, row: usize, cx: &App) -> Option<RowSnapshot> {
         let d = self.table.read(cx).delegate();
         let r = d.rows.get(row)?;
-        Some(RowSnapshot { row, columns: d.columns.clone(), values: r.current(), editable: d.editable && r.state != RowState::Deleted })
+        Some(RowSnapshot { row, columns: d.columns.clone(), values: r.current(), editable: d.editable && r.state != RowState::Deleted, readonly: vec![] })
     }
 
     fn selected_row(&self, grid: Grid, cx: &App) -> Option<usize> {
@@ -605,8 +616,9 @@ impl DataView {
     /// Keeps the order and the widths for the next time this table is opened.
     fn save_look(&self, cx: &App) {
         if self.session.kind().is_sql() {
-            let widths = self.table.read(cx).delegate().kept_widths.iter().map(|(n, w)| (n.clone(), f32::from(*w))).collect();
-            let look = TableLook { widths, sort: self.sort.clone() };
+            let d = self.table.read(cx).delegate();
+            let widths = d.kept_widths.iter().map(|(n, w)| (n.clone(), f32::from(*w))).collect();
+            let look = TableLook { widths, sort: self.sort.clone(), pinned: d.pinned.clone(), hidden: d.hidden.iter().cloned().collect() };
             // Not being able to keep it is no reason to interrupt.
             let _ = look.save(&self.session.config.id, &self.session.database(), &self.item.table);
         }
@@ -624,6 +636,22 @@ impl DataView {
         });
     }
 
+    /// What the values of a column are, in all rows that the filters let through.
+    fn summary(&mut self, col: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(name) = self.table.read(cx).delegate().columns.get(col).map(|c| c.name.clone()) else { return };
+        let info = self.structure.as_ref().and_then(|s| s.column(&name)).cloned();
+        let filters = self.active_filters(cx);
+        let about = if filters.is_empty() { "of the whole table" } else { "of the rows that fit the filters" };
+        let d = self.table.read(cx).delegate();
+        // Where there is no SQL to ask with, what is here has to do.
+        let Some(info) = info.filter(|_| self.session.kind().is_relational()) else {
+            let here = quarry_core::profile::of(d.rows.iter().filter(|r| r.state != RowState::Inserted).map(|r| &r.original[col]));
+            return crate::summary::open(&name, "of the rows shown here", here, window, cx);
+        };
+        let (session, table) = (self.session.clone(), self.table_ref());
+        crate::summary::load(&name, about, async move { session.column_summary(&table, &info, &filters).await }, window, cx);
+    }
+
     // ---- editing ---------------------------------------------------------
 
     fn command(&mut self, grid: Grid, cmd: GridCommand, window: &mut Window, cx: &mut Context<Self>) {
@@ -632,8 +660,8 @@ impl DataView {
             GridCommand::Sort(col) if grid == Grid::Data => self.sort_by(col, window, cx),
             GridCommand::Sort(..) => {}
             GridCommand::SetValue(v) => {
-                let Some(b) = t.read(cx).delegate().block() else { return };
-                self.set_cells(grid, b.rows().flat_map(|r| b.cols().map(move |c| (r, c))).map(|(r, c)| (r, c, v.clone())).collect(), cx);
+                let cells = t.read(cx).delegate().cells();
+                self.set_cells(grid, cells.into_iter().map(|(r, c)| (r, c, v.clone())).collect(), cx);
             }
             GridCommand::Paste => self.paste(grid, cx),
             GridCommand::EditCell(r, c) => self.edit_cell(grid, r, c, window, cx),
@@ -642,6 +670,9 @@ impl DataView {
             GridCommand::Duplicate => self.duplicate_rows(grid, cx),
             GridCommand::Delete => self.delete_rows(grid, cx),
             GridCommand::OpenReference(r, c) => self.open_reference(r, c, cx),
+            GridCommand::Summary(c) if grid == Grid::Data => self.summary(c, window, cx),
+            GridCommand::Arranged if grid == Grid::Data => self.save_look(cx),
+            GridCommand::Summary(_) | GridCommand::Arranged => {}
         }
     }
 
@@ -650,12 +681,7 @@ impl DataView {
         let Some(t) = self.grid(grid) else { return };
         let Some(first) = cells.first().map(|c| c.0) else { return };
         t.update(cx, |t, cx| {
-            let d = t.delegate_mut();
-            for (r, c, v) in cells {
-                if d.can_edit(c) && d.rows.get(r).is_some_and(|r| r.state != RowState::Deleted) {
-                    d.set_cell(r, c, v);
-                }
-            }
+            t.delegate_mut().stage(cells);
             cx.notify();
         });
         cx.emit(DataViewEvent::Changed);
@@ -670,29 +696,8 @@ impl DataView {
     pub fn paste(&mut self, grid: Grid, cx: &mut Context<Self>) {
         let Some(t) = self.grid(grid) else { return };
         let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) else { return };
-        let rows = quarry_core::clip::parse(&text);
         let d = t.read(cx).delegate();
-        let (Some(b), true) = (d.block(), d.editable) else { return };
-        let value = |col: usize, text: &str| match text {
-            "NULL" => Value::Null,
-            // An empty cell is no number.
-            "" if d.numeric.get(col) == Some(&true) => Value::Null,
-            text => Value::Text(text.to_string()),
-        };
-        let columns = d.columns.len();
-        let mut cells = vec![];
-        if let [row] = &rows[..]
-            && let [one] = &row[..]
-        {
-            for r in b.rows() {
-                cells.extend(b.cols().map(|c| (r, c, value(c, one))));
-            }
-        } else {
-            let (top, left) = (*b.rows().start(), *b.cols().start());
-            for (r, row) in rows.iter().enumerate() {
-                cells.extend(row.iter().enumerate().filter(|(c, _)| left + c < columns).map(|(c, text)| (top + r, left + c, value(left + c, text))));
-            }
-        }
+        let cells = d.pasted(&text);
         let have = d.rows.len();
         // In the structure a new row is a new column, which needs more than a name.
         let need = if grid == Grid::Data { cells.iter().map(|c| c.0 + 1).max().unwrap_or(0) } else { 0 };
@@ -758,13 +763,7 @@ impl DataView {
         };
         if commit {
             let text = ed.input.read(cx).value().to_string();
-            let current = t.read(cx).delegate().rows.get(ed.row).map(|r| r.value(ed.col).clone());
-            let value = match &current {
-                // Leaving a NULL cell empty keeps it NULL.
-                Some(Value::Null) if text.is_empty() => None,
-                Some(v) if v.display() == text => None,
-                _ => Some(Value::Text(text)),
-            };
+            let value = t.read(cx).delegate().typed(&ed, text);
             if let Some(value) = value {
                 self.set_cell(grid, ed.row, ed.col, value, cx);
             }
@@ -1335,7 +1334,7 @@ impl DataView {
                 )
             })
             .when(self.mode == Mode::Data, |d| {
-                d.child(Button::new("export").label("Export").xsmall().outline().dropdown_caret(true).dropdown_menu({
+                d.children(crate::grid::hidden_note(&self.table, cx)).child(Button::new("export").label("Export").xsmall().outline().dropdown_caret(true).dropdown_menu({
                     let this = cx.entity().downgrade();
                     move |menu, _, _| {
                         quarry_core::export::ExportFormat::ALL.iter().fold(menu, |m, f| {

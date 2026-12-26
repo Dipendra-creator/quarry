@@ -381,7 +381,7 @@ impl Session {
         self.driver().ddl(item).await
     }
 
-    async fn column_names(&self, table: &TableRef, filters: &[Filter]) -> Result<Vec<String>> {
+    pub(crate) async fn column_names(&self, table: &TableRef, filters: &[Filter]) -> Result<Vec<String>> {
         if filters.iter().any(|f| f.enabled && f.column == ANY_COLUMN) {
             Ok(self.structure(table).await?.columns.into_iter().map(|c| c.name).collect())
         } else {

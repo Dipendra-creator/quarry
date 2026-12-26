@@ -3,7 +3,7 @@
 //! The library selects one cell, row or column; the block of cells that is
 //! dragged or extended with Shift is kept here.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 use gpui_kit::component::input::{Input, InputState};
@@ -66,6 +66,10 @@ pub enum GridCommand {
     Duplicate,
     Delete,
     OpenReference(usize, usize),
+    /// What the values of a column are.
+    Summary(usize),
+    /// Columns were pinned, hidden or shown, or a width was set.
+    Arranged,
 }
 
 pub type CommandHandler = Rc<dyn Fn(GridCommand, &mut Window, &mut App)>;
@@ -77,6 +81,7 @@ pub struct CellEditor {
 }
 
 /// A rectangle of cells, from where it was started to where it was pulled.
+/// Its columns are places on the screen, not places in `columns`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Block {
     from: (usize, usize),
@@ -88,7 +93,7 @@ impl Block {
         self.from.0.min(self.to.0)..=self.from.0.max(self.to.0)
     }
 
-    pub fn cols(&self) -> std::ops::RangeInclusive<usize> {
+    fn cols(&self) -> std::ops::RangeInclusive<usize> {
         self.from.1.min(self.to.1)..=self.from.1.max(self.to.1)
     }
 
@@ -124,8 +129,19 @@ pub struct GridDelegate {
     expected: Option<(usize, usize)>,
     pub origin: Option<Origin>,
     pub columns: Vec<ResultColumn>,
+    /// The columns that are shown, pinned ones first.
+    order: Vec<usize>,
+    /// Kept at the left, and left out, by [`Self::column_key`].
+    pub pinned: Vec<String>,
+    pub hidden: BTreeSet<String>,
+    /// A text to mark in the cells, in lower case.
+    find: String,
+    pub found: Vec<(usize, usize)>,
     pub rows: Vec<GridRow>,
     pub editable: bool,
+    /// Rows can be added and deleted too, not only changed.
+    pub whole_rows: bool,
+    pub can_delete: bool,
     pub editing: Option<CellEditor>,
     /// Columns that reference another table (shown with an arrow).
     pub references: Vec<bool>,
@@ -140,8 +156,10 @@ pub struct GridDelegate {
     pub kept_widths: HashMap<String, Pixels>,
     /// The column that the rows are sorted by, and whether from the last to the first.
     pub sorted: Option<(String, bool)>,
-    /// Shows arrows to sort by. Without `on_command` the grid sorts its own rows.
+    /// Shows arrows to sort by.
     pub sortable: bool,
+    /// Has all rows there are, and sorts them itself.
+    pub complete: bool,
     pub on_command: Option<CommandHandler>,
 }
 
@@ -154,8 +172,15 @@ impl GridDelegate {
             expected: None,
             origin: None,
             columns: vec![],
+            order: vec![],
+            pinned: vec![],
+            hidden: BTreeSet::new(),
+            find: String::new(),
+            found: vec![],
             rows: vec![],
             editable: false,
+            whole_rows: true,
+            can_delete: true,
             editing: None,
             references: vec![],
             numeric: vec![],
@@ -165,6 +190,7 @@ impl GridDelegate {
             kept_widths: HashMap::new(),
             sorted: None,
             sortable: true,
+            complete: true,
             on_command: None,
         }
     }
@@ -179,8 +205,122 @@ impl GridDelegate {
         self.columns = columns;
         self.rows = rows.into_iter().enumerate().map(|(place, r)| GridRow { place, ..GridRow::new(r) }).collect();
         self.editing = None;
-        if self.on_command.is_none() && self.sorted.is_some() {
+        if self.complete && self.sorted.is_some() {
             self.sort_rows();
+        }
+        self.arrange();
+        self.look_for();
+    }
+
+    /// What a column is called among its own: a query can give two the same name.
+    pub fn column_key(&self, col: usize) -> String {
+        let name = &self.columns[col].name;
+        match self.columns[..col].iter().filter(|c| c.name == *name).count() {
+            0 => name.clone(),
+            n => format!("{name} #{}", n + 1),
+        }
+    }
+
+    /// Works out which columns are shown, and where.
+    fn arrange(&mut self) {
+        let keys: Vec<String> = (0..self.columns.len()).map(|c| self.column_key(c)).collect();
+        let at = |k: &String| keys.iter().position(|x| x == k);
+        let pinned: Vec<usize> = self.pinned.iter().filter(|k| !self.hidden.contains(*k)).filter_map(at).collect();
+        let rest = (0..keys.len()).filter(|c| !pinned.contains(c) && !self.hidden.contains(&keys[*c]));
+        self.order = pinned.iter().copied().chain(rest).collect();
+        // Never an empty grid, whatever was kept from another time.
+        if self.order.is_empty() {
+            self.hidden.clear();
+            self.order = (0..keys.len()).collect();
+        }
+        self.block = None;
+        self.drag = None;
+    }
+
+    /// How many of its columns are out of sight.
+    pub fn hidden_count(&self) -> usize {
+        self.columns.len() - self.order.len()
+    }
+
+    fn is_pinned(&self, col: usize) -> bool {
+        self.pinned.contains(&self.column_key(col))
+    }
+
+    pub fn pin(&mut self, col: usize) {
+        let key = self.column_key(col);
+        if self.is_pinned(col) {
+            self.pinned.retain(|k| *k != key);
+        } else {
+            self.pinned.push(key);
+        }
+        self.arrange();
+    }
+
+    pub fn hide(&mut self, col: usize) {
+        if self.order.len() > 1 {
+            self.hidden.insert(self.column_key(col));
+            self.arrange();
+        }
+    }
+
+    /// Shows a hidden column again, or all of them.
+    pub fn unhide(&mut self, col: Option<usize>) {
+        match col {
+            Some(c) => _ = self.hidden.remove(&self.column_key(c)),
+            None => self.hidden.clear(),
+        }
+        self.arrange();
+    }
+
+    /// The column at a place on the screen.
+    pub fn at(&self, shown: usize) -> Option<usize> {
+        self.order.get(shown).copied()
+    }
+
+    /// Makes a column, or all of them, as wide as their values need.
+    fn fit(&mut self, col: Option<usize>) {
+        for c in 0..self.columns.len() {
+            if col.is_none_or(|x| x == c) {
+                let longest = self.rows.iter().take(2000).map(|r| cell_text(r.value(c)).chars().count()).max().unwrap_or(0);
+                let head = self.columns[c].name.chars().count() + self.columns[c].type_name.chars().count() + 4;
+                self.widths[c] = px((longest.max(head) as f32 * 7.2 + 32.).clamp(60., 900.));
+                self.kept_widths.insert(self.columns[c].name.clone(), self.widths[c]);
+            }
+        }
+    }
+
+    /// Marks the cells that hold `text`, and returns how many there are.
+    pub fn set_find(&mut self, text: &str) -> usize {
+        self.find = text.trim().to_lowercase();
+        self.look_for();
+        self.found.len()
+    }
+
+    fn look_for(&mut self) {
+        self.found.clear();
+        if self.find.is_empty() {
+            return;
+        }
+        for (r, row) in self.rows.iter().enumerate() {
+            for (shown, c) in self.order.iter().enumerate() {
+                if self.matches(row.value(*c)) {
+                    self.found.push((r, shown));
+                }
+            }
+        }
+    }
+
+    fn matches(&self, v: &Value) -> bool {
+        !self.find.is_empty() && !v.is_null() && v.display().to_lowercase().contains(&self.find)
+    }
+
+    /// The next place where the text is, after the selected cell.
+    fn next_found(&self, back: bool) -> Option<(usize, usize)> {
+        let at = self.block().map(|b| b.to);
+        if back {
+            self.found.iter().rev().find(|f| at.is_some_and(|a| **f < a)).or(self.found.last()).copied()
+        } else {
+            self.found.iter().find(|f| at.is_none_or(|a| **f > a)).or(self.found.first()).copied()
         }
     }
 
@@ -205,11 +345,13 @@ impl GridDelegate {
             });
             order.then(a.place.cmp(&b.place))
         });
+        self.look_for();
     }
 
     /// Takes over the widths as they were dragged.
     pub fn keep_widths(&mut self, widths: &[Pixels]) {
-        for (i, w) in widths.iter().enumerate().take(self.widths.len()) {
+        for (shown, w) in widths.iter().enumerate() {
+            let Some(i) = self.at(shown) else { return };
             if (self.widths[i] - *w).abs() > px(0.5) {
                 self.widths[i] = *w;
                 self.kept_widths.insert(self.columns[i].name.clone(), *w);
@@ -219,14 +361,69 @@ impl GridDelegate {
 
     /// The selected cells that there are.
     pub fn block(&self) -> Option<Block> {
-        let (rows, cols) = (self.rows.len().checked_sub(1)?, self.columns.len().checked_sub(1)?);
+        let (rows, cols) = (self.rows.len().checked_sub(1)?, self.order.len().checked_sub(1)?);
         let fit = |c: (usize, usize)| (c.0.min(rows), c.1.min(cols));
         self.block.map(|b| Block { from: fit(b.from), to: fit(b.to) })
     }
 
-    /// The cell that was selected last.
+    /// The cell that was selected last, by its row and column in the data.
     pub fn current(&self) -> Option<(usize, usize)> {
-        self.block().map(|b| b.to)
+        self.block().map(|b| (b.to.0, self.order[b.to.1]))
+    }
+
+    /// The columns of the selection, by their places in the data.
+    pub fn picked(&self, b: Block) -> Vec<usize> {
+        b.cols().map(|c| self.order[c]).collect()
+    }
+
+    /// The selected cells, by their places in the data.
+    pub fn cells(&self) -> Vec<(usize, usize)> {
+        let Some(b) = self.block() else { return vec![] };
+        let cols = self.picked(b);
+        b.rows().flat_map(|r| cols.iter().map(move |c| (r, *c))).collect()
+    }
+
+    /// Text from a spreadsheet as new values for cells, from the selection's
+    /// first cell on. One value fills the whole selection.
+    pub fn pasted(&self, text: &str) -> Vec<(usize, usize, Value)> {
+        let (Some(b), true) = (self.block(), self.editable) else { return vec![] };
+        let rows = clip::parse(text);
+        let value = |col: usize, text: &str| match text {
+            "NULL" => Value::Null,
+            // An empty cell is no number.
+            "" if self.numeric.get(col) == Some(&true) => Value::Null,
+            text => Value::Text(text.to_string()),
+        };
+        if let [row] = &rows[..]
+            && let [one] = &row[..]
+        {
+            return self.cells().into_iter().map(|(r, c)| (r, c, value(c, one))).collect();
+        }
+        let (top, left) = (*b.rows().start(), *b.cols().start());
+        let mut cells = vec![];
+        for (r, row) in rows.iter().enumerate() {
+            cells.extend(row.iter().enumerate().filter_map(|(c, text)| self.at(left + c).map(|c| (top + r, c, value(c, text)))));
+        }
+        cells
+    }
+
+    /// Stages every one of `cells` that can be edited.
+    pub fn stage(&mut self, cells: Vec<(usize, usize, Value)>) {
+        for (r, c, v) in cells {
+            if self.can_edit(c) && self.rows.get(r).is_some_and(|r| r.state != RowState::Deleted) {
+                self.set_cell(r, c, v);
+            }
+        }
+    }
+
+    /// What was typed into the open cell, when it says something new.
+    pub fn typed(&self, ed: &CellEditor, text: String) -> Option<Value> {
+        match self.rows.get(ed.row).map(|r| r.value(ed.col)) {
+            // Leaving a NULL cell empty keeps it NULL.
+            Some(Value::Null) if text.is_empty() => None,
+            Some(v) if v.display() == text => None,
+            _ => Some(Value::Text(text)),
+        }
     }
 
     pub fn copy(&self, format: CopyFormat) -> Option<String> {
@@ -234,7 +431,7 @@ impl GridDelegate {
         let rows: Vec<Vec<Value>> = b.rows().map(|r| self.rows[r].current()).collect();
         // One cell stands for its row where a cell alone makes no sense.
         let whole = b.one() && !matches!(format, CopyFormat::Cells | CopyFormat::List | CopyFormat::Update);
-        let picked: Vec<usize> = if whole { (0..self.columns.len()).collect() } else { b.cols().collect() };
+        let picked: Vec<usize> = if whole { (0..self.columns.len()).collect() } else { self.picked(b) };
         let nowhere = Origin { kind: DriverKind::Postgres, table: TableRef::new(None, "table_name"), key: vec![] };
         let origin = self.origin.as_ref().unwrap_or(&nowhere);
         Some(Cells { columns: &self.columns, rows: &rows, picked: &picked, table: &origin.table, key: &origin.key }.copy(format, Dialect(origin.kind)))
@@ -247,7 +444,8 @@ impl GridDelegate {
         if (b.rows().count() * b.cols().count()) > 200_000 {
             return None;
         }
-        Some(clip::summary(b.rows().flat_map(|r| b.cols().map(move |c| (r, c))).map(|(r, c)| self.rows[r].value(c))))
+        let cols = self.picked(b);
+        Some(clip::summary(b.rows().flat_map(|r| cols.iter().map(move |c| (r, *c))).map(|(r, c)| self.rows[r].value(c))))
     }
 
     pub fn can_edit(&self, col: usize) -> bool {
@@ -375,18 +573,23 @@ pub fn cell_text(v: &Value) -> SharedString {
 
 impl TableDelegate for GridDelegate {
     fn columns_count(&self, _: &App) -> usize {
-        self.columns.len()
+        self.order.len()
     }
 
     fn rows_count(&self, _: &App) -> usize {
         self.rows.len()
     }
 
-    fn column(&self, col_ix: usize, cx: &App) -> Column {
+    fn column(&self, shown: usize, cx: &App) -> Column {
+        let col_ix = self.order[shown];
         let c = &self.columns[col_ix];
-        let column = Column::new(SharedString::from(format!("c{col_ix}")), c.name.clone())
+        let mut column = Column::new(SharedString::from(format!("c{col_ix}")), c.name.clone())
             .width(self.widths.get(col_ix).copied().unwrap_or(px(120.)) * crate::theme::text_scale(cx))
+            .p_0()
             .resizable(true);
+        if self.is_pinned(col_ix) {
+            column = column.fixed_left();
+        }
         if !self.sortable {
             return column;
         }
@@ -396,21 +599,36 @@ impl TableDelegate for GridDelegate {
         })
     }
 
-    fn render_th(&mut self, col_ix: usize, _: &mut Window, cx: &mut Context<TableState<Self>>) -> impl IntoElement {
+    fn render_th(&mut self, shown: usize, _: &mut Window, cx: &mut Context<TableState<Self>>) -> impl IntoElement {
         let p = cx.palette().clone();
+        let col_ix = self.order[shown];
         let c = &self.columns[col_ix];
         h_flex()
             .size_full()
+            .pl(px(8.))
             .gap(px(4.))
             .text_size(UI_TEXT)
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |_, ev: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    let (table, position) = (cx.entity(), ev.position);
+                    window.defer(cx, move |window, cx| {
+                        let t = table.clone();
+                        open_menu(&table, position, window, cx, move |menu, window, cx| fill_header_menu(&t, col_ix, menu, window, cx));
+                    });
+                }),
+            )
+            .when(self.is_pinned(col_ix), |d| d.child(crate::widgets::icon(gpui_kit::assets::IconName::Pin, 9., p.secondary_text)))
             .child(div().text_color(p.text).font_weight(FontWeight::MEDIUM).truncate().child(c.name.clone()))
             .when(!c.type_name.is_empty(), |d| {
                 d.child(div().text_size(px(10.)).text_color(p.secondary_text).child(c.type_name.clone()))
             })
     }
 
-    fn perform_sort(&mut self, col_ix: usize, _: ColumnSort, window: &mut Window, cx: &mut Context<TableState<Self>>) {
-        if self.on_command.is_some() {
+    fn perform_sort(&mut self, shown: usize, _: ColumnSort, window: &mut Window, cx: &mut Context<TableState<Self>>) {
+        let col_ix = self.order[shown];
+        if !self.complete {
             self.send(GridCommand::Sort(col_ix), window, cx);
         } else {
             self.sorted = self.next_sort(col_ix);
@@ -421,11 +639,12 @@ impl TableDelegate for GridDelegate {
         cx.defer(move |cx| table.update(cx, |t, cx| t.refresh(cx)));
     }
 
-    fn render_td(&mut self, row_ix: usize, col_ix: usize, _: &mut Window, cx: &mut Context<TableState<Self>>) -> impl IntoElement {
+    fn render_td(&mut self, row_ix: usize, shown: usize, _: &mut Window, cx: &mut Context<TableState<Self>>) -> impl IntoElement {
         let p = cx.palette().clone();
+        let Some(col_ix) = self.at(shown).filter(|_| row_ix < self.rows.len()) else { return div().into_any_element() };
         if let Some(ed) = &self.editing {
             if ed.row == row_ix && ed.col == col_ix {
-                return div().size_full().child(Input::new(&ed.input).xsmall().appearance(false)).into_any_element();
+                return div().size_full().flex().items_center().px(px(4.)).child(Input::new(&ed.input).xsmall().appearance(false)).into_any_element();
             }
         }
         let row = &self.rows[row_ix];
@@ -436,40 +655,44 @@ impl TableDelegate for GridDelegate {
             RowState::Normal if row.edits.contains_key(&col_ix) => Some(p.modified),
             RowState::Normal => None,
         };
+        let bg = bg.or(self.matches(v).then(|| p.found()));
         let numeric = v.is_numeric() || (self.numeric.get(col_ix).copied().unwrap_or(false) && !v.is_null());
         div()
             .size_full()
             .flex()
             .items_center()
-            .px(px(4.))
+            .px(px(12.))
             .text_size(crate::theme::data_text(cx))
             .relative()
             .when_some(bg, |d, bg| d.bg(bg))
-            .when(self.block().is_some_and(|b| !b.one() && b.contains(row_ix, col_ix)), |d| d.child(div().absolute().inset_0().bg(p.selection.opacity(0.18))))
+            .when(self.block().is_some_and(|b| !b.one() && b.contains(row_ix, shown)), |d| d.child(div().absolute().inset_0().bg(p.selection.opacity(0.18))))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |t, ev: &MouseDownEvent, _, _| t.delegate_mut().drag = (!ev.modifiers.shift).then_some((row_ix, col_ix))),
+                cx.listener(move |t, ev: &MouseDownEvent, _, _| t.delegate_mut().drag = (!ev.modifiers.shift).then_some((row_ix, shown))),
             )
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |t, ev: &MouseDownEvent, window, cx| {
                     let position = ev.position;
                     let d = t.delegate_mut();
-                    if !d.block().is_some_and(|b| b.contains(row_ix, col_ix)) {
-                        d.block = Some(Block { from: (row_ix, col_ix), to: (row_ix, col_ix) });
-                        d.expected = Some((row_ix, col_ix));
-                        t.set_selected_cell(row_ix, col_ix, cx);
+                    if !d.block().is_some_and(|b| b.contains(row_ix, shown)) {
+                        d.block = Some(Block { from: (row_ix, shown), to: (row_ix, shown) });
+                        d.expected = Some((row_ix, shown));
+                        t.set_selected_cell(row_ix, shown, cx);
                     }
                     // The library's own menu opens on rows only, never on a cell.
                     cx.stop_propagation();
                     let table = cx.entity();
-                    window.defer(cx, move |window, cx| open_menu(&table, position, window, cx));
+                    window.defer(cx, move |window, cx| {
+                        let t = table.clone();
+                        open_menu(&table, position, window, cx, move |menu, window, cx| fill_menu(&t, menu, window, cx));
+                    });
                 }),
             )
             .on_mouse_move(cx.listener(move |t, ev: &MouseMoveEvent, _, cx| {
                 let d = t.delegate_mut();
                 let Some(from) = d.drag else { return };
-                let to = (row_ix, col_ix);
+                let to = (row_ix, shown);
                 if ev.pressed_button != Some(MouseButton::Left) {
                     d.drag = None;
                     return;
@@ -496,17 +719,22 @@ impl TableDelegate for GridDelegate {
             .into_any_element()
     }
 
-    fn cell_text(&self, row_ix: usize, col_ix: usize, _: &App) -> String {
-        self.rows.get(row_ix).map(|r| r.value(col_ix).display()).unwrap_or_default()
+    fn cell_text(&self, row_ix: usize, shown: usize, _: &App) -> String {
+        self.at(shown).and_then(|c| self.rows.get(row_ix).map(|r| r.value(c).display())).unwrap_or_default()
     }
 }
 
 type Grid = Entity<TableState<GridDelegate>>;
 
-fn open_menu(table: &Grid, position: Point<Pixels>, window: &mut Window, cx: &mut App) {
+fn open_menu(
+    table: &Grid,
+    position: Point<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+    fill: impl FnOnce(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+) {
     let before = window.focused(cx);
-    let t = table.clone();
-    let menu = PopupMenu::build(window, cx, move |menu, window, cx| fill_menu(&t, menu, window, cx));
+    let menu = PopupMenu::build(window, cx, fill);
     let closes = window.subscribe(&menu, cx, {
         let table = table.clone();
         move |menu, _: &DismissEvent, window, cx| {
@@ -531,12 +759,12 @@ fn open_menu(table: &Grid, position: Point<Pixels>, window: &mut Window, cx: &mu
 
 fn fill_menu(table: &Grid, menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>) -> PopupMenu {
     let d = table.read(cx).delegate();
-    let Some(block) = d.block() else { return menu };
-    let (row, col) = block.to;
+    let (Some(block), Some((row, col))) = (d.block(), d.current()) else { return menu };
     let many = block.rows().count() > 1;
     let sql = d.origin.as_ref().is_some_and(|o| o.kind.is_sql());
     let list = d.lists.get(col) == Some(&true);
-    let (editable, references, on) = (d.editable, d.references.get(col).copied().unwrap_or(false), d.on_command.clone());
+    let (whole, delete) = (d.editable && d.whole_rows, d.editable && d.can_delete);
+    let (editable, references, on) = (d.can_edit(col), d.references.get(col).copied().unwrap_or(false), d.on_command.clone());
     let copy = |format: CopyFormat, table: Grid| {
         move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
             if let Some(text) = table.read(cx).delegate().copy(format) {
@@ -562,7 +790,7 @@ fn fill_menu(table: &Grid, menu: PopupMenu, window: &mut Window, cx: &mut Contex
             let text = rows.update(cx, |t, cx| {
                 let d = t.delegate_mut();
                 let b = d.block()?;
-                d.block = Some(Block { from: (b.from.0, 0), to: (b.to.0, d.columns.len() - 1) });
+                d.block = Some(Block { from: (b.from.0, 0), to: (b.to.0, d.order.len() - 1) });
                 cx.notify();
                 d.copy(CopyFormat::Cells)
             });
@@ -585,12 +813,102 @@ fn fill_menu(table: &Grid, menu: PopupMenu, window: &mut Window, cx: &mut Contex
             .item(item("Edit cell", Rc::new(move || GridCommand::EditCell(row, col))))
             .when(list, |m| m.item(item("Pick a value...", Rc::new(move || GridCommand::Pick(row, col)))))
             .item(item("Set to NULL", Rc::new(|| GridCommand::SetValue(Value::Null))))
-            .item(item("Set to empty text", Rc::new(|| GridCommand::SetValue(Value::Text(String::new())))))
+            .item(item("Set to empty text", Rc::new(|| GridCommand::SetValue(Value::Text(String::new())))));
+    }
+    if delete {
+        menu = menu
             .separator()
-            .item(item(if many { "Duplicate rows" } else { "Duplicate row" }, Rc::new(|| GridCommand::Duplicate)))
+            .when(whole, |m| m.item(item(if many { "Duplicate rows" } else { "Duplicate row" }, Rc::new(|| GridCommand::Duplicate))))
             .item(item(if many { "Delete rows" } else { "Delete row" }, Rc::new(|| GridCommand::Delete)));
     }
     menu
+}
+
+fn fill_header_menu(table: &Grid, col: usize, menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>) -> PopupMenu {
+    let d = table.read(cx).delegate();
+    let Some(name) = d.columns.get(col).map(|c| c.name.clone()) else { return menu };
+    let pinned = d.is_pinned(col);
+    let alone = d.order.len() < 2;
+    let hidden: Vec<(usize, String)> = (0..d.columns.len()).filter(|c| !d.order.contains(c)).map(|c| (c, d.column_key(c))).collect();
+    let change = |label: String, f: Rc<dyn Fn(&mut GridDelegate)>| {
+        let table = table.clone();
+        PopupMenuItem::new(label).on_click(move |_, window, cx| arrange(&table, window, cx, |d| f(d)))
+    };
+    let summary = table.clone();
+    let mut menu = menu
+        .item(PopupMenuItem::new(format!("Summary of {}...", crate::widgets::short_name(&name))).on_click(move |_, window, cx| {
+            let table = summary.clone();
+            window.defer(cx, move |window, cx| summarize(&table, col, window, cx));
+        }))
+        .separator()
+        .item(change(if pinned { "Unpin".into() } else { "Pin to the left".into() }, Rc::new(move |d| d.pin(col))))
+        .item(change("Hide".into(), Rc::new(move |d| d.hide(col))).disabled(alone));
+    if !hidden.is_empty() {
+        let t = table.clone();
+        menu = menu.submenu(format!("Show hidden ({})", hidden.len()), window, cx, move |menu, _, _| {
+            let show = |label: String, c: Option<usize>| {
+                let t = t.clone();
+                PopupMenuItem::new(label).on_click(move |_, window, cx| arrange(&t, window, cx, |d| d.unhide(c)))
+            };
+            let menu = menu.max_h(px(360.)).scrollable(true).item(show("All of them".into(), None)).separator();
+            hidden.iter().fold(menu, |m, (c, name)| m.item(show(name.clone(), Some(*c))))
+        });
+    }
+    menu.separator()
+        .item(change("Fit width to values".into(), Rc::new(move |d| d.fit(Some(col)))))
+        .item(change("Fit all widths".into(), Rc::new(|d| d.fit(None))))
+}
+
+/// Changes which columns are shown, where and how wide.
+pub fn arrange(table: &Grid, window: &mut Window, cx: &mut App, change: impl FnOnce(&mut GridDelegate)) {
+    table.update(cx, |t, cx| {
+        t.clear_selection(cx);
+        change(t.delegate_mut());
+        t.delegate_mut().look_for();
+        t.refresh(cx);
+        t.delegate().send(GridCommand::Arranged, window, cx);
+        cx.notify();
+    });
+}
+
+/// What the values of a column are: of a whole table, or of the rows here.
+fn summarize(table: &Grid, col: usize, window: &mut Window, cx: &mut App) {
+    let d = table.read(cx).delegate();
+    if !d.complete {
+        if let Some(on) = d.on_command.clone() {
+            on(GridCommand::Summary(col), window, cx);
+        }
+        return;
+    }
+    let name = d.columns[col].name.clone();
+    let summary = quarry_core::profile::of(d.rows.iter().filter(|r| r.state != RowState::Inserted).map(|r| r.value(col)));
+    crate::summary::open(&name, "of these rows", summary, window, cx);
+}
+
+/// Says that columns are hidden, so that nobody misses them, and shows them again.
+pub fn hidden_note(table: &Grid, cx: &App) -> Option<impl IntoElement + use<>> {
+    let n = table.read(cx).delegate().hidden_count();
+    let table = table.clone();
+    (n > 0).then(|| {
+        crate::widgets::footer_button("hidden-columns", cx)
+            .child(crate::widgets::icon(gpui_kit::assets::IconName::EyeOff, 11., cx.palette().icon))
+            .child(format!("{n} hidden"))
+            .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Show the hidden columns again").build(window, cx))
+            .on_click(move |_, window, cx| arrange(&table, window, cx, |d| d.unhide(None)))
+    })
+}
+
+/// Goes to the next cell with the text that is looked for.
+pub fn go_to_found(table: &Grid, back: bool, cx: &mut App) {
+    table.update(cx, |t, cx| {
+        let Some((row, shown)) = t.delegate().next_found(back) else { return };
+        t.delegate_mut().block = Some(Block { from: (row, shown), to: (row, shown) });
+        t.delegate_mut().expected = Some((row, shown));
+        t.set_selected_cell(row, shown, cx);
+        t.scroll_to_row(row, cx);
+        t.scroll_to_col(shown, cx);
+        cx.notify();
+    });
 }
 
 /// The selected cell's value in a dialog, where it can be edited too.
@@ -604,10 +922,14 @@ pub fn show_value(table: &Grid, window: &mut Window, cx: &mut App) {
     let save = on.map(|on| {
         Rc::new(move |text: String, window: &mut Window, cx: &mut App| {
             // Nothing typed into a NULL leaves it one.
-            if (was_null && text.is_empty()) || table.read(cx).delegate().block().is_none_or(|b| !b.contains(row, col)) {
+            if (was_null && text.is_empty()) || !table.read(cx).delegate().cells().contains(&(row, col)) {
                 return;
             }
-            table.update(cx, |t, _| t.delegate_mut().block = Some(Block { from: (row, col), to: (row, col) }));
+            table.update(cx, |t, _| {
+                let d = t.delegate_mut();
+                let shown = d.order.iter().position(|c| *c == col).unwrap_or(0);
+                d.block = Some(Block { from: (row, shown), to: (row, shown) });
+            });
             on(GridCommand::SetValue(Value::Text(text)), window, cx);
         }) as Rc<dyn Fn(String, &mut Window, &mut App)>
     });
@@ -619,7 +941,7 @@ pub fn follow(table: &Entity<TableState<GridDelegate>>, ev: &TableEvent, window:
     let shift = window.modifiers().shift;
     table.update(cx, |t, cx| {
         let d = t.delegate_mut();
-        let (rows, cols) = (d.rows.len().saturating_sub(1), d.columns.len().saturating_sub(1));
+        let (rows, cols) = (d.rows.len().saturating_sub(1), d.order.len().saturating_sub(1));
         let from = d.block.map(|b| b.from).filter(|_| shift);
         match ev {
             TableEvent::SelectCell(r, c) => {
@@ -647,7 +969,7 @@ pub fn view(table: &Grid, cx: &App) -> Div {
                 let d = t.delegate_mut();
                 let Some(b) = d.block() else { return };
                 let step = |at: usize, by: isize, n: usize| at.saturating_add_signed(by).min(n.saturating_sub(1));
-                let to = (step(b.to.0, dr, d.rows.len()), step(b.to.1, dc, d.columns.len()));
+                let to = (step(b.to.0, dr, d.rows.len()), step(b.to.1, dc, d.order.len()));
                 d.block = Some(Block { from: b.from, to });
                 t.scroll_to_row(to.0, cx);
                 t.scroll_to_col(to.1, cx);
@@ -668,8 +990,8 @@ pub fn view(table: &Grid, cx: &App) -> Div {
         .on_action(move |_: &SelectAllCells, _, cx| {
             all.update(cx, |t, cx| {
                 let d = t.delegate_mut();
-                if !d.rows.is_empty() && !d.columns.is_empty() {
-                    d.block = Some(Block { from: (0, 0), to: (d.rows.len() - 1, d.columns.len() - 1) });
+                if !d.rows.is_empty() && !d.order.is_empty() {
+                    d.block = Some(Block { from: (0, 0), to: (d.rows.len() - 1, d.order.len() - 1) });
                 }
                 cx.notify();
             })

@@ -8,7 +8,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use quarry_core::Value;
 
-use crate::data_view::{DataView, RowSnapshot};
+use crate::data_view::{CellSink, RowSnapshot};
 use crate::theme::{PaletteExt as _, UI_TEXT};
 use crate::widgets::{placeholder, search_icon};
 
@@ -20,12 +20,13 @@ struct Field {
     name: String,
     type_name: String,
     original: Value,
+    editable: bool,
     input: Entity<TextareaState>,
 }
 
 pub struct RowDetail {
     snapshot: Option<RowSnapshot>,
-    source: Option<WeakEntity<DataView>>,
+    source: Option<CellSink>,
     fields: Vec<Field>,
     search: Entity<InputState>,
     _subs: Vec<Subscription>,
@@ -59,7 +60,7 @@ impl RowDetail {
         Self { snapshot: None, source: None, fields: vec![], search, _subs: vec![sub] }
     }
 
-    pub fn set_row(&mut self, snapshot: Option<RowSnapshot>, source: Option<WeakEntity<DataView>>, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn set_row(&mut self, snapshot: Option<RowSnapshot>, source: Option<CellSink>, window: &mut Window, cx: &mut Context<Self>) {
         self._subs.truncate(1);
         self.fields.clear();
         if let Some(s) = &snapshot {
@@ -69,7 +70,8 @@ impl RowDetail {
                 let input = cx.new(|cx| {
                     TextareaState::new(window, cx).rows(rows).placeholder(if v.is_null() { "NULL" } else { "" }).default_value(text)
                 });
-                if s.editable {
+                let editable = s.editable && !s.readonly.contains(&col);
+                if editable {
                     // Enter makes a new line in a multi-line field; leaving it applies the edit.
                     self._subs.push(cx.subscribe_in(&input, window, move |this, input, ev: &InputEvent, _, cx| {
                         if matches!(ev, InputEvent::Blur) {
@@ -77,7 +79,7 @@ impl RowDetail {
                         }
                     }));
                 }
-                self.fields.push(Field { col, name: c.name.clone(), type_name: c.type_name.clone(), original: v.clone(), input });
+                self.fields.push(Field { col, name: c.name.clone(), type_name: c.type_name.clone(), original: v.clone(), editable, input });
             }
         }
         self.snapshot = snapshot;
@@ -95,9 +97,7 @@ impl RowDetail {
         };
         let row = snap.row;
         let source = source.clone();
-        cx.defer(move |cx| {
-            let _ = source.update(cx, |dv, cx| dv.set_cell(crate::data_view::Grid::Data, row, col, value, cx));
-        });
+        cx.defer(move |cx| source(row, col, value, cx));
     }
 }
 
@@ -108,7 +108,6 @@ impl Render for RowDetail {
             return v_flex().size_full().bg(p.window_secondary).child(placeholder("No row selected", cx));
         }
         let q = self.search.read(cx).value().to_lowercase();
-        let editable = self.snapshot.as_ref().is_some_and(|s| s.editable);
         v_flex()
             .size_full()
             .bg(p.window_secondary)
@@ -134,7 +133,7 @@ impl Render for RowDetail {
                                     .when(null, |d| d.child(div().ml_auto().text_size(px(10.)).italic().text_color(p.null_value).child("NULL"))),
                             )
                             // Read-only fields stay selectable so values can be copied.
-                            .child(Textarea::new(&f.input).xsmall().readonly(!editable))
+                            .child(Textarea::new(&f.input).xsmall().readonly(!f.editable))
                     })),
             )
     }

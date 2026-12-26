@@ -388,6 +388,14 @@ enum TabContent {
 }
 
 impl TabContent {
+    fn has_changes(&self, cx: &App) -> bool {
+        match self {
+            TabContent::Data(d) => d.read(cx).has_changes(cx),
+            TabContent::Query(q) => q.read(cx).has_changes(cx),
+            TabContent::Documents(_) | TabContent::Later(_) => false,
+        }
+    }
+
     /// The table, collection or key a tab shows.
     fn item(&self, cx: &App) -> Option<Item> {
         match self {
@@ -532,7 +540,7 @@ impl ConnWorkspace {
     }
 
     fn has_changes(&self, cx: &App) -> bool {
-        self.tabs.iter().any(|t| matches!(&t.content, TabContent::Data(d) if d.read(cx).has_changes(cx)))
+        self.tabs.iter().any(|t| t.content.has_changes(cx))
     }
 
     fn active_data(&self) -> Option<Entity<DataView>> {
@@ -632,7 +640,11 @@ impl ConnWorkspace {
             DataViewEvent::Changed => cx.notify(),
             DataViewEvent::Stop => this.stop(window, cx),
             DataViewEvent::Log(sql) => this.log(sql.clone(), cx),
-            DataViewEvent::RowSelected(snap) => this.show_row(snap.clone(), Some(view.downgrade()), window, cx),
+            DataViewEvent::RowSelected(snap) => {
+                let view = view.downgrade();
+                let sink: crate::data_view::CellSink = std::rc::Rc::new(move |r, c, v, cx| _ = view.update(cx, |d, cx| d.set_cell(crate::data_view::Grid::Data, r, c, v, cx)));
+                this.show_row(snap.clone(), Some(sink), window, cx)
+            }
             DataViewEvent::OpenTable(item, filters) => this.open_item(item.clone(), filters.clone(), true, window, cx),
             DataViewEvent::OpenSql(sql) => this.open_sql("Query".into(), sql.clone(), None, window, cx),
             DataViewEvent::ShowDocuments => {
@@ -703,12 +715,16 @@ impl ConnWorkspace {
             e.saved_id = saved_id;
             e
         });
-        self._subs.push(cx.subscribe_in(&editor, window, |this, _, ev: &QueryEvent, window, cx| match ev {
+        self._subs.push(cx.subscribe_in(&editor, window, |this, editor, ev: &QueryEvent, window, cx| match ev {
             QueryEvent::Log(sql) => {
                 this.log(sql.clone(), cx);
                 this.sidebar.update(cx, |s, cx| s.refresh_history(cx));
             }
-            QueryEvent::RowSelected(snap) => this.show_row(snap.clone(), None, window, cx),
+            QueryEvent::RowSelected(snap) => {
+                let editor = editor.downgrade();
+                let sink: crate::data_view::CellSink = std::rc::Rc::new(move |r, c, v, cx| _ = editor.update(cx, |e, cx| e.stage(vec![(r, c, v)], cx)));
+                this.show_row(snap.clone(), Some(sink), window, cx)
+            }
             QueryEvent::Changed => cx.notify(),
             QueryEvent::Stop => this.stop(window, cx),
             QueryEvent::AskAi(prompt) => this.ask_ai(prompt.clone(), window, cx),
@@ -736,7 +752,7 @@ impl ConnWorkspace {
         .detach();
     }
 
-    fn show_row(&mut self, snap: Option<RowSnapshot>, source: Option<WeakEntity<DataView>>, window: &mut Window, cx: &mut Context<Self>) {
+    fn show_row(&mut self, snap: Option<RowSnapshot>, source: Option<crate::data_view::CellSink>, window: &mut Window, cx: &mut Context<Self>) {
         self.row_detail.update(cx, |r, cx| r.set_row(snap, source, window, cx));
     }
 
@@ -765,7 +781,7 @@ impl ConnWorkspace {
     }
 
     fn close_tab(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let dirty = matches!(self.tabs.get(i).map(|t| &t.content), Some(TabContent::Data(d)) if d.read(cx).has_changes(cx));
+        let dirty = self.tabs.get(i).is_some_and(|t| t.content.has_changes(cx));
         if dirty {
             let this = cx.entity().downgrade();
             prompt::confirm("Unsaved changes", "This tab has uncommitted changes. Close it and discard them?", "Discard", window, cx, move |window, cx| {
@@ -912,7 +928,8 @@ impl ConnWorkspace {
             match &t.content {
                 TabContent::Data(d) => d.update(cx, |d, cx| d.refresh_access(window, cx)),
                 TabContent::Documents(v) => v.update(cx, |_, cx| cx.notify()),
-                TabContent::Query(_) | TabContent::Later(_) => {}
+                TabContent::Query(q) => q.update(cx, |q, cx| q.refresh_access(cx)),
+                TabContent::Later(_) => {}
             }
         }
         self.row_detail.update(cx, |r, cx| r.set_row(None, None, window, cx));
@@ -1041,18 +1058,24 @@ impl ConnWorkspace {
     fn commit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(d) = self.active_data() {
             d.update(cx, |d, cx| d.commit(window, cx));
+        } else if let Some(q) = self.active_query() {
+            q.update(cx, |q, cx| q.commit(window, cx));
         }
     }
 
     fn discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(d) = self.active_data() {
             d.update(cx, |d, cx| d.discard(window, cx));
+        } else if let Some(q) = self.active_query() {
+            q.update(cx, |q, cx| q.discard(cx));
         }
     }
 
     fn preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(d) = self.active_data() {
             d.update(cx, |d, cx| d.preview(window, cx));
+        } else if let Some(q) = self.active_query().filter(|q| q.read(cx).has_changes(cx)) {
+            q.update(cx, |q, cx| q.preview(window, cx));
         }
     }
 
@@ -1272,7 +1295,7 @@ impl ConnWorkspace {
                         let d = d.read(cx);
                         (d.title(), d.has_changes(cx), IconName::Table)
                     }
-                    TabContent::Query(q) => (q.read(cx).title.clone(), false, IconName::FileCode),
+                    TabContent::Query(q) => (q.read(cx).title.clone(), q.read(cx).has_changes(cx), IconName::FileCode),
                     TabContent::Documents(v) => (v.read(cx).title(), false, IconName::Braces),
                     TabContent::Later(OpenTab::Sql { title, .. }) => (title.clone(), false, IconName::FileCode),
                     TabContent::Later(OpenTab::Rows { item, documents, .. }) => (item.name().to_string(), false, if *documents { IconName::Braces } else { IconName::Table }),
@@ -1455,10 +1478,13 @@ impl Render for ConnWorkspace {
             .on_action(cx.listener(|w, _: &ShowFilter, window, cx| {
                 if let Some(d) = w.active_data() {
                     d.update(cx, |d, cx| d.toggle_filters(window, cx));
+                } else if let Some(q) = w.active_query() {
+                    q.update(cx, |q, cx| q.show_find(window, cx));
                 }
             }))
             .on_action(cx.listener(|w, _: &Commit, window, cx| {
-                if let Some(q) = w.active_query() {
+                // Changed rows of a result come before the text of the query.
+                if let Some(q) = w.active_query().filter(|q| !q.read(cx).has_changes(cx)) {
                     q.update(cx, |q, cx| q.save_query(window, cx));
                 } else {
                     w.commit(window, cx);

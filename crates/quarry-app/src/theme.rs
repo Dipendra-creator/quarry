@@ -107,6 +107,11 @@ impl Look {
 }
 
 impl Palette {
+    /// Behind a cell that holds the text that is looked for.
+    pub fn found(&self) -> Hsla {
+        self.chart[3].opacity(0.35)
+    }
+
     pub fn of(look: Look, dark: bool) -> Self {
         match (look, dark) {
             (Look::Quarry, false) => Self::quarry_light(),

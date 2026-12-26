@@ -118,7 +118,7 @@ fn version(text: &str) -> (u32, u32, u32) {
     (next(), next(), next())
 }
 
-fn grammar(kind: DriverKind) -> Box<dyn Grammar> {
+pub(crate) fn grammar(kind: DriverKind) -> Box<dyn Grammar> {
     match kind {
         DriverKind::MySql | DriverKind::MariaDb | DriverKind::TiDb => Box::new(MySqlDialect {}),
         DriverKind::SqlServer => Box::new(MsSqlDialect {}),
@@ -145,7 +145,7 @@ pub async fn assess(session: &Session, script: &str) -> Vec<Finding> {
     out
 }
 
-fn table_ref(name: &ObjectName) -> Option<TableRef> {
+pub(crate) fn table_ref(name: &ObjectName) -> Option<TableRef> {
     let parts: Vec<String> = name.0.iter().filter_map(|p| p.as_ident()).map(|i| i.value.clone()).collect();
     match parts.as_slice() {
         [t] => Some(TableRef::new(None, t)),

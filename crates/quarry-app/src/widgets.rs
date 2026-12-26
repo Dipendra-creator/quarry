@@ -272,6 +272,11 @@ pub fn search_icon(cx: &App) -> Icon {
     icon(IconName::Search, 12., cx.palette().secondary_text)
 }
 
+/// A name for a menu, cut when it is long.
+pub fn short_name(name: &str) -> String {
+    if name.chars().count() > 30 { format!("{}...", name.chars().take(28).collect::<String>()) } else { name.to_string() }
+}
+
 /// Thin separator line.
 pub fn hline(cx: &App) -> Div {
     div().h(px(1.)).w_full().bg(cx.palette().separator).flex_shrink_0()

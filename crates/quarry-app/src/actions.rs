@@ -79,6 +79,7 @@ pub struct Shortcut {
 
 const WS: &[Option<&str>] = &[Some("Workspace")];
 const DATA: &[Option<&str>] = &[Some("DataView")];
+const FILTER: &[Option<&str>] = &[Some("DataView"), Some("QueryEditor > DataTable")];
 const APP: &[Option<&str>] = &[None];
 // Bound on the editor itself too, so they win over the editor's own Ctrl+Enter.
 const EDITOR_RUN: &[Option<&str>] = &[Some("QueryEditor > Input"), Some("QueryEditor")];
@@ -121,8 +122,8 @@ pub const SHORTCUTS: &[Shortcut] = &[
     shortcut!("insert_row", "Insert row", "Add a row (or a column, in Structure)", "Table data", WS, ["ctrl-i"]),
     shortcut!("duplicate_row", "Duplicate row", "Copy the selected row into a new one", "Table data", DATA, ["ctrl-d"]),
     shortcut!("delete_rows", "Delete row", "Mark the selected row for deletion", "Table data", DATA, ["delete"]),
-    shortcut!("show_filter", "Filter", "Show the filter bar", "Table data", DATA, ["ctrl-f"]),
-    shortcut!("commit", "Commit / Save", "Commit staged changes; in an SQL editor, save the query", "Table data", WS, ["ctrl-s"]),
+    shortcut!("show_filter", "Filter", "Show the filter bar; in a query's result, find a text", "Table data", FILTER, ["ctrl-f"]),
+    shortcut!("commit", "Commit / Save", "Commit staged changes; in an SQL editor without any, save the query", "Table data", WS, ["ctrl-s"]),
     shortcut!("preview_changes", "Preview changes", "Show the SQL of staged changes", "Table data", WS, ["ctrl-shift-p"]),
     shortcut!("discard_changes", "Discard changes", "Drop staged changes", "Table data", WS, ["ctrl-shift-delete", "ctrl-shift-backspace"]),
     shortcut!("saved_changes", "Saved changes", "What this connection saved, with undo", "Table data", WS, ["ctrl-alt-z"]),
