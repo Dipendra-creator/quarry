@@ -101,8 +101,12 @@ pub struct DriverPicker {
 
 impl DriverPicker {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search..."));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search, or paste a connection URL"));
         let _sub = cx.subscribe_in(&search, window, |this: &mut Self, _, ev: &InputEvent, window, cx| {
+            if let (InputEvent::Change, Some(c)) = (ev, quarry_core::address::parse(&this.search.read(cx).value())) {
+                open_form(c, true, cx);
+                return window.remove_window();
+            }
             if matches!(ev, InputEvent::PressEnter { .. }) {
                 this.create(window, cx);
             }
@@ -263,6 +267,7 @@ pub struct ConnectionForm {
     ssh_passphrase: Entity<InputState>,
     private_columns: Entity<InputState>,
     test: TestState,
+    _sub: Subscription,
 }
 
 impl ConnectionForm {
@@ -284,11 +289,28 @@ impl ConnectionForm {
         let port = config.port.map(|p| p.to_string()).unwrap_or_default();
         let ssh = config.ssh.clone().unwrap_or_default();
         let ssh_port = if ssh.port == 0 { String::new() } else { ssh.port.to_string() };
+        let host = field(window, cx, &config.host, host_hint, false);
+        // A whole address pasted here fills in the rest.
+        let _sub = cx.subscribe_in(&host, window, |this: &mut Self, host, ev: &InputEvent, window, cx| {
+            if !matches!(ev, InputEvent::Change) {
+                return;
+            }
+            let Some(found) = quarry_core::address::parse(&host.read(cx).value()) else { return };
+            // MongoDB takes the string itself as its host.
+            if found.driver == DriverKind::MongoDb && this.config.driver == DriverKind::MongoDb {
+                return;
+            }
+            let kept = this.config.clone();
+            let name = this.name.read(cx).value().to_string();
+            let config = ConnectionConfig { id: kept.id, name, group_id: kept.group_id, tag: kept.tag, status_color: kept.status_color, ssh: kept.ssh, ai: kept.ai, save_password: kept.save_password, ..found };
+            *this = Self::new(config, this.is_new, window, cx);
+            cx.notify();
+        });
         Self {
             over_ssh: config.ssh.is_some(),
             ssh_names: !quarry_core::ssh_config::hosts().is_empty(),
             name: field(window, cx, &config.name, "Connection name", false),
-            host: field(window, cx, &config.host, host_hint, false),
+            host,
             port: field(window, cx, &port, &default_port, false),
             user: field(window, cx, &config.user, if config.driver == DriverKind::Redis { "ACL user (empty for the default user)" } else { "user name" }, false),
             password: field(window, cx, config.password.as_deref().unwrap_or_default(), "password", true),
@@ -319,6 +341,7 @@ impl ConnectionForm {
             config,
             is_new,
             test: TestState::Idle,
+            _sub,
         }
     }
 

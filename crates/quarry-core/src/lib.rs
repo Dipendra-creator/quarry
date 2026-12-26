@@ -3,6 +3,7 @@
 //! The GPUI app and the AI tool layer (`quarry-ai`) are both thin clients of
 //! [`session::Session`], so every feature is reachable programmatically.
 
+pub mod address;
 pub mod alter;
 pub mod backup;
 pub mod changes;
