@@ -857,35 +857,45 @@ impl ConnWorkspace {
     }
 
     fn show_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let items = vec![
-            PickerItem { label: "New SQL query".into(), detail: label("new_query", cx), icon: IconName::FileCode },
-            PickerItem { label: "Open anything".into(), detail: label("open_anything", cx), icon: IconName::Search },
-            PickerItem { label: "Open database".into(), detail: label("database_list", cx), icon: IconName::Database },
-            PickerItem { label: "Open SQL file...".into(), detail: label("open_file", cx), icon: IconName::FolderOpen },
-            PickerItem { label: "Processes".into(), detail: label("process_list", cx), icon: IconName::Cpu },
-            PickerItem { label: "AI assistant".into(), detail: label("toggle_assistant", cx), icon: IconName::Sparkles },
-            PickerItem { label: "Reconnect".into(), detail: label("reconnect", cx), icon: IconName::RefreshCw },
-            PickerItem { label: "Disconnect".into(), detail: label("disconnect", cx), icon: IconName::Unplug },
-            PickerItem { label: "Preferences".into(), detail: label("preferences", cx), icon: IconName::Settings },
-            PickerItem { label: "Keyboard shortcuts".into(), detail: label("show_shortcuts", cx), icon: IconName::Keyboard },
-            PickerItem { label: "Check for updates...".into(), detail: label("check_for_updates", cx), icon: IconName::CircleArrowUp },
+        type Run = fn(&mut ConnWorkspace, &mut Window, &mut Context<ConnWorkspace>);
+        let entry = |text: &str, key: &str, icon: IconName, run: Run, cx: &App| {
+            (PickerItem { label: text.into(), detail: if key.is_empty() { String::new() } else { label(key, cx) }, icon }, run)
+        };
+        let entries: Vec<(PickerItem, Run)> = vec![
+            entry("New SQL query", "new_query", IconName::FileCode, |w, window, cx| w.new_query(window, cx), cx),
+            entry("Open anything", "open_anything", IconName::Search, |w, window, cx| w.open_anything(window, cx), cx),
+            entry("Open database", "database_list", IconName::Database, |w, window, cx| w.database_list(window, cx), cx),
+            entry("Open SQL file...", "open_file", IconName::FolderOpen, |w, window, cx| w.open_file(window, cx), cx),
+            entry("Saved changes and undo", "saved_changes", IconName::RotateCcwClock, |w, window, cx| w.saved_changes(window, cx), cx),
+            entry("Processes", "process_list", IconName::Cpu, |w, window, cx| crate::processes::open(w.session.clone(), window, cx), cx),
+            entry("AI assistant", "toggle_assistant", IconName::Sparkles, |w, window, cx| w.toggle_assistant(window, cx), cx),
+            entry("Reconnect", "reconnect", IconName::RefreshCw, |w, window, cx| w.reconnect(window, cx), cx),
+            entry("Disconnect", "disconnect", IconName::Unplug, |w, window, cx| w.disconnect(window, cx), cx),
+            entry("Preferences", "preferences", IconName::Settings, |_, window, cx| crate::preferences::open(window, cx), cx),
+            entry("Keyboard shortcuts", "show_shortcuts", IconName::Keyboard, |_, window, cx| crate::shortcuts::open(window, cx), cx),
+            entry("Check for updates...", "check_for_updates", IconName::CircleArrowUp, |_, window, cx| crate::update::check_now(window, cx), cx),
         ];
+        let (items, runs): (Vec<PickerItem>, Vec<Run>) = entries.into_iter().unzip();
         let this = cx.entity().downgrade();
         picker::open("Menu", "Search for command...", items, window, cx, move |ix, window, cx| {
-            let _ = this.update(cx, |w, cx| match ix {
-                0 => w.new_query(window, cx),
-                1 => w.open_anything(window, cx),
-                2 => w.database_list(window, cx),
-                3 => w.open_file(window, cx),
-                4 => crate::processes::open(w.session.clone(), window, cx),
-                5 => w.toggle_assistant(window, cx),
-                6 => w.reconnect(window, cx),
-                7 => w.disconnect(window, cx),
-                8 => crate::preferences::open(window, cx),
-                9 => crate::shortcuts::open(window, cx),
-                _ => crate::update::check_now(window, cx),
-            });
+            let _ = this.update(cx, |w, cx| runs[ix](w, window, cx));
         });
+    }
+
+    fn saved_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::saved_changes::open(self.session.clone(), cx.entity().downgrade(), window, cx);
+    }
+
+    /// Rows changed behind the open tabs: show them, unless edits are staged.
+    pub fn rows_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for t in &self.tabs {
+            if let TabContent::Data(d) = &t.content {
+                if !d.read(cx).has_changes(cx) {
+                    d.update(cx, |d, cx| d.reload(window, cx));
+                }
+            }
+        }
+        self.sidebar.update(cx, |s, cx| s.refresh_history(cx));
     }
 
     fn render_tab_bar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1094,6 +1104,7 @@ impl Render for ConnWorkspace {
             }))
             .on_action(cx.listener(|w, _: &Reload, window, cx| w.reload(window, cx)))
             .on_action(cx.listener(|w, _: &OpenProcessList, window, cx| crate::processes::open(w.session.clone(), window, cx)))
+            .on_action(cx.listener(|w, _: &SavedChanges, window, cx| w.saved_changes(window, cx)))
             .on_action(cx.listener(|w, _: &OpenFile, window, cx| w.open_file(window, cx)))
             .on_action(cx.listener(|w, _: &Reconnect, window, cx| w.reconnect(window, cx)))
             .on_action(cx.listener(|w, _: &DatabaseList, window, cx| w.database_list(window, cx)))

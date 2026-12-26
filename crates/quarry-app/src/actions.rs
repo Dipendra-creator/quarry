@@ -45,6 +45,7 @@ gpui_kit::actions!(
         ToggleAssistant,
         CheckForUpdates,
         ShowShortcuts,
+        SavedChanges,
     ]
 );
 
@@ -104,6 +105,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     shortcut!("commit", "Commit / Save", "Commit staged changes; in an SQL editor, save the query", "Table data", WS, ["ctrl-s"]),
     shortcut!("preview_changes", "Preview changes", "Show the SQL of staged changes", "Table data", WS, ["ctrl-shift-p"]),
     shortcut!("discard_changes", "Discard changes", "Drop staged changes", "Table data", WS, ["ctrl-shift-delete", "ctrl-shift-backspace"]),
+    shortcut!("saved_changes", "Saved changes", "What this connection saved, with undo", "Table data", WS, ["ctrl-alt-z"]),
     shortcut!("run_current", "Run current", "Run the selection, or the statement at the cursor", "SQL editor", EDITOR_RUN, ["ctrl-enter"]),
     shortcut!("run_all", "Run all", "Run every statement in the editor", "SQL editor", EDITOR_RUN, ["ctrl-shift-enter"]),
     shortcut!("save_file", "Save as file", "Save the editor to a .sql file", "SQL editor", &[Some("QueryEditor")], ["ctrl-shift-s"]),
@@ -155,6 +157,7 @@ fn action(id: &str) -> Option<Box<dyn Action>> {
         "commit" => Box::new(Commit),
         "preview_changes" => Box::new(PreviewChanges),
         "discard_changes" => Box::new(DiscardChanges),
+        "saved_changes" => Box::new(SavedChanges),
         "run_current" => Box::new(RunCurrent),
         "run_all" => Box::new(RunAll),
         "save_file" => Box::new(SaveFile),

@@ -18,6 +18,7 @@ mod processes;
 mod prompt;
 mod query_editor;
 mod row_detail;
+mod saved_changes;
 mod shortcuts;
 mod sidebar;
 mod state;

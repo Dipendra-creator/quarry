@@ -462,7 +462,7 @@ impl ConnectionForm {
         h_flex()
             .gap(px(10.))
             .child(div().w(px(110.)).flex_shrink_0().text_right().text_size(UI_TEXT).text_color(cx.palette().text).child(label))
-            .child(div().flex_1().child(field))
+            .child(div().flex_1().min_w(px(0.)).child(field))
     }
 }
 
