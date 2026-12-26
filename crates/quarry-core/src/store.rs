@@ -47,6 +47,13 @@ pub struct ConnectionList {
     unknown: Vec<serde_json::Value>,
 }
 
+impl ConnectionList {
+    /// Connections in the file that only a newer Quarry can read.
+    pub fn for_newer(&self) -> usize {
+        self.unknown.len()
+    }
+}
+
 /// The list as the file has it.
 #[derive(Default, Serialize, Deserialize)]
 struct Written {
@@ -312,7 +319,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("quarry-store-{}.json", uuid::Uuid::new_v4()));
         std::fs::write(&path, r#"{"groups":[],"connections":[{"id":"1","name":"New","driver":"duckdb9","secret":7},{"id":"2","name":"Old","driver":"sqlite"}]}"#).unwrap();
         let mut store = ConnectionStore::load_from(path.clone()).unwrap();
-        assert_eq!(store.list.connections.len(), 1);
+        assert_eq!((store.list.connections.len(), store.list.for_newer()), (1, 1));
         store.add_group("Mine").unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("duckdb9") && text.contains("secret") && text.contains("Mine"), "{text}");
