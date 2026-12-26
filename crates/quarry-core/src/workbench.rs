@@ -111,6 +111,8 @@ mod tests {
         let from = s.execute("SELECT table_name, came_from, row_count FROM workbench_sources ORDER BY 1").await.unwrap().rows;
         assert_eq!((from.len(), from[1][1].display(), from[1][2].display()), (3, "Other: orders".into(), "2".into()));
         assert_eq!(s.list_items(None).await.unwrap().len(), 4, "nothing half done is left");
-        std::fs::remove_file(&c.file_path).unwrap();
+        drop(s);
+        // Windows may hold on to it a moment longer.
+        let _ = std::fs::remove_file(&c.file_path);
     }
 }
