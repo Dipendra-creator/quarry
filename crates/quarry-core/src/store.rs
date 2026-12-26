@@ -38,11 +38,63 @@ pub(crate) fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(from = "Written", into = "Written")]
 pub struct ConnectionList {
-    #[serde(default)]
     pub groups: Vec<ConnectionGroup>,
-    #[serde(default)]
     pub connections: Vec<ConnectionConfig>,
+    /// Those of a newer Quarry that this one cannot read, such as of an engine
+    /// it does not know. Kept as they are.
+    unknown: Vec<serde_json::Value>,
+}
+
+/// The list as the file has it.
+#[derive(Default, Serialize, Deserialize)]
+struct Written {
+    #[serde(default)]
+    groups: Vec<ConnectionGroup>,
+    #[serde(default)]
+    connections: Vec<serde_json::Value>,
+}
+
+impl From<Written> for ConnectionList {
+    fn from(w: Written) -> Self {
+        let mut list = ConnectionList { groups: w.groups, ..Default::default() };
+        for c in w.connections {
+            match serde_json::from_value(c.clone()) {
+                Ok(c) => list.connections.push(c),
+                Err(_) => list.unknown.push(c),
+            }
+        }
+        list
+    }
+}
+
+impl From<ConnectionList> for Written {
+    fn from(l: ConnectionList) -> Self {
+        let known = l.connections.iter().filter_map(|c| serde_json::to_value(c).ok());
+        Written { groups: l.groups, connections: known.chain(l.unknown).collect() }
+    }
+}
+
+/// Puts files aside that cannot be read, as after a full disk or a wrong edit,
+/// so that Quarry still starts. Says what it did, for the user.
+pub fn set_aside_unreadable() -> Vec<String> {
+    let checks: [(&str, fn() -> Result<()>); 4] = [
+        ("connections.json", || ConnectionStore::load().map(drop)),
+        ("queries.json", || SavedQueries::load().map(drop)),
+        ("dashboards.json", || crate::chart::Dashboards::load().map(drop)),
+        ("backups.json", || crate::backup::Schedules::load().map(drop)),
+    ];
+    let mut notes = vec![];
+    for (name, load) in checks {
+        let Err(e) = load() else { continue };
+        let path = config_dir().join(name);
+        let aside = path.with_extension(format!("unreadable-{}.json", now()));
+        if std::fs::rename(&path, &aside).is_ok() {
+            notes.push(format!("{name} could not be read ({}). Quarry started without it, and kept it as {}.", e.root_cause(), aside.display()));
+        }
+    }
+    notes
 }
 
 pub struct ConnectionStore {
@@ -255,6 +307,18 @@ impl SavedQueries {
 mod tests {
     use super::*;
     use crate::model::DriverKind;
+
+    #[test]
+    fn connections_of_a_newer_quarry_are_kept() {
+        let path = std::env::temp_dir().join(format!("quarry-store-{}.json", uuid::Uuid::new_v4()));
+        std::fs::write(&path, r#"{"groups":[],"connections":[{"id":"1","name":"New","driver":"duckdb9","secret":7},{"id":"2","name":"Old","driver":"sqlite"}]}"#).unwrap();
+        let mut store = ConnectionStore::load_from(path.clone()).unwrap();
+        assert_eq!(store.list.connections.len(), 1);
+        store.add_group("Mine").unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("duckdb9") && text.contains("secret") && text.contains("Mine"), "{text}");
+        let _ = std::fs::remove_file(path);
+    }
 
     #[test]
     fn password_never_hits_disk() {
