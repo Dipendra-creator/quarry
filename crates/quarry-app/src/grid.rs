@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::table::{Column, ColumnSort, TableDelegate, TableState};
+use gpui_kit::component::table::{Column, ColumnSort, DataTable, TableDelegate, TableState};
 use gpui_kit::component::{Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -63,7 +63,14 @@ pub struct CellEditor {
     pub input: Entity<InputState>,
 }
 
+struct OpenMenu {
+    menu: Entity<PopupMenu>,
+    position: Point<Pixels>,
+    _closes: Subscription,
+}
+
 pub struct GridDelegate {
+    menu: Option<OpenMenu>,
     pub columns: Vec<ResultColumn>,
     pub rows: Vec<GridRow>,
     pub editable: bool,
@@ -81,6 +88,7 @@ pub struct GridDelegate {
 impl GridDelegate {
     pub fn new() -> Self {
         Self {
+            menu: None,
             columns: vec![],
             rows: vec![],
             editable: false,
@@ -282,6 +290,19 @@ impl TableDelegate for GridDelegate {
             .px(px(4.))
             .text_size(UI_TEXT)
             .when_some(bg, |d, bg| d.bg(bg))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |t, ev: &MouseDownEvent, window, cx| {
+                    if t.delegate().on_command.is_none() {
+                        return;
+                    }
+                    // The library's own menu opens on rows only, never on a cell.
+                    cx.stop_propagation();
+                    t.set_selected_cell(row_ix, col_ix, cx);
+                    let (table, position) = (cx.entity(), ev.position);
+                    window.defer(cx, move |window, cx| open_menu(&table, (row_ix, col_ix), position, window, cx));
+                }),
+            )
             .when(numeric, |d| d.justify_end())
             .child(
                 div()
@@ -293,35 +314,73 @@ impl TableDelegate for GridDelegate {
             .into_any_element()
     }
 
-    fn context_menu(&mut self, row_ix: usize, menu: PopupMenu, _: &mut Window, cx: &mut Context<TableState<Self>>) -> PopupMenu {
-        let Some(on) = self.on_command.clone() else { return menu };
-        let col = cx.entity().read(cx).selected_cell().filter(|(r, _)| *r == row_ix).map(|(_, c)| c).unwrap_or(0);
-        let item = |label: &'static str, make: Rc<dyn Fn() -> GridCommand>| {
-            let on = on.clone();
-            PopupMenuItem::new(label).on_click(move |_, window, cx| on(make(), window, cx))
-        };
-        let mut menu = menu
-            .item(item("Copy", Rc::new(move || GridCommand::CopyCell(row_ix, col))))
-            .item(item("Copy Row", Rc::new(move || GridCommand::CopyRows(vec![row_ix]))));
-        if self.references.get(col).copied().unwrap_or(false) {
-            menu = menu.item(item("Open Referenced Row", Rc::new(move || GridCommand::OpenReference(row_ix, col))));
-        }
-        if self.editable {
-            menu = menu
-                .separator()
-                .item(item("Edit Cell", Rc::new(move || GridCommand::EditCell(row_ix, col))))
-                .item(item("Set as NULL", Rc::new(move || GridCommand::SetValue(row_ix, col, Value::Null))))
-                .item(item("Set as Empty String", Rc::new(move || GridCommand::SetValue(row_ix, col, Value::Text(String::new())))))
-                .separator()
-                .item(item("Duplicate Row", Rc::new(move || GridCommand::Duplicate(row_ix))))
-                .item(item("Delete Row", Rc::new(move || GridCommand::Delete(row_ix))));
-        }
-        menu
-    }
-
     fn cell_text(&self, row_ix: usize, col_ix: usize, _: &App) -> String {
         self.rows.get(row_ix).map(|r| r.value(col_ix).display()).unwrap_or_default()
     }
+}
+
+type Grid = Entity<TableState<GridDelegate>>;
+
+fn open_menu(table: &Grid, cell: (usize, usize), position: Point<Pixels>, window: &mut Window, cx: &mut App) {
+    let before = window.focused(cx);
+    let t = table.clone();
+    let menu = PopupMenu::build(window, cx, move |menu, _, cx| fill_menu(&t, cell, menu, cx));
+    let closes = window.subscribe(&menu, cx, {
+        let table = table.clone();
+        move |menu, _: &DismissEvent, window, cx| {
+            // Unless a dialog that the menu opened has the focus by now.
+            if menu.focus_handle(cx).contains_focused(window, cx)
+                && let Some(f) = &before
+            {
+                f.focus(window, cx);
+            }
+            table.update(cx, |t, cx| {
+                t.delegate_mut().menu = None;
+                cx.notify();
+            });
+        }
+    });
+    menu.focus_handle(cx).focus(window, cx);
+    table.update(cx, |t, cx| {
+        t.delegate_mut().menu = Some(OpenMenu { menu, position, _closes: closes });
+        cx.notify();
+    });
+}
+
+fn fill_menu(table: &Grid, (row, col): (usize, usize), menu: PopupMenu, cx: &App) -> PopupMenu {
+    let d = table.read(cx).delegate();
+    let Some(on) = d.on_command.clone() else { return menu };
+    let item = |label: &'static str, make: Rc<dyn Fn() -> GridCommand>| {
+        let on = on.clone();
+        PopupMenuItem::new(label).on_click(move |_, window, cx| on(make(), window, cx))
+    };
+    let mut menu = menu
+        .item(item("Copy", Rc::new(move || GridCommand::CopyCell(row, col))))
+        .item(item("Copy row", Rc::new(move || GridCommand::CopyRows(vec![row]))));
+    if d.references.get(col).copied().unwrap_or(false) {
+        menu = menu.item(item("Open referenced row", Rc::new(move || GridCommand::OpenReference(row, col))));
+    }
+    if d.editable {
+        menu = menu
+            .separator()
+            .item(item("Edit cell", Rc::new(move || GridCommand::EditCell(row, col))))
+            .item(item("Set to NULL", Rc::new(move || GridCommand::SetValue(row, col, Value::Null))))
+            .item(item("Set to empty text", Rc::new(move || GridCommand::SetValue(row, col, Value::Text(String::new())))))
+            .separator()
+            .item(item("Duplicate row", Rc::new(move || GridCommand::Duplicate(row))))
+            .item(item("Delete row", Rc::new(move || GridCommand::Delete(row))));
+    }
+    menu
+}
+
+/// The grid with the menu of its cells.
+pub fn view(table: &Grid, cx: &App) -> Div {
+    div()
+        .size_full()
+        .child(DataTable::new(table).stripe(true).bordered(false).xsmall())
+        .children(table.read(cx).delegate().menu.as_ref().map(|m| {
+            deferred(anchored().position(m.position).snap_to_window_with_margin(px(8.)).child(div().occlude().child(m.menu.clone()))).with_priority(1)
+        }))
 }
 
 /// A read-only grid entity for the given data.

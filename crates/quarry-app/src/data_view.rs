@@ -9,7 +9,7 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::popover::Popover;
-use gpui_kit::component::table::{ColumnSort, DataTable, TableEvent, TableState};
+use gpui_kit::component::table::{ColumnSort, TableEvent, TableState};
 use gpui_kit::component::{Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -1156,7 +1156,7 @@ impl DataView {
             let body = match t.clone() {
                 Some(t) if rows > 0 => div()
                     .h(px(HEADER + rows.min(max_rows) as f32 * ROW + SCROLLBAR))
-                    .child(DataTable::new(&t).stripe(true).bordered(false).xsmall())
+                    .child(crate::grid::view(&t, cx))
                     .into_any_element(),
                 Some(_) => div().px(px(8.)).pb(px(8.)).text_size(UI_TEXT).text_color(p.secondary_text).child(empty).into_any_element(),
                 None => div().into_any_element(),
@@ -1191,7 +1191,7 @@ impl Render for DataView {
         } else if let Some(err) = &self.error {
             div().size_full().p(px(16.)).text_size(UI_TEXT).text_color(p.danger).font_family(MONO).child(err.clone()).into_any_element()
         } else {
-            DataTable::new(&self.table).stripe(true).bordered(false).xsmall().into_any_element()
+            crate::grid::view(&self.table, cx).into_any_element()
         };
         v_flex()
             .key_context("DataView")
