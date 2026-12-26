@@ -1,0 +1,55 @@
+name: Smoke
+
+on:
+  push:
+    branches: [smoke-test]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  smoke:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x64, runner: windows-2022 }
+          - { name: windows-arm64, runner: windows-11-arm }
+          - { name: macos-arm64, runner: macos-15 }
+          - { name: macos-x64, runner: macos-15-intel }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Download the packages of a finished build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$(cat smoke/run-id)" -n quarry-${{ matrix.name }} -D packages && ls -la packages
+      - name: Open it, click through it, take pictures
+        run: |
+          PY=python; [ "$RUNNER_OS" = macOS ] && PY=python3
+          $PY -m venv venv || true
+          VPY=venv/bin/python; [ "$RUNNER_OS" = Windows ] && VPY=venv/Scripts/python.exe
+          $VPY -m pip install -q pyautogui pillow
+          mkdir app && cd app
+          if [ "$RUNNER_OS" = Windows ]; then
+            7z x ../packages/Quarry-*-windows-*.zip > /dev/null
+            APP=$(cygpath -w "$(find "$PWD" -name quarry.exe | head -1)"); MCP=$(cygpath -w "$(find "$PWD" -name quarry-mcp.exe | head -1)")
+          else
+            ditto -x -k ../packages/Quarry-*-macos-*.zip .
+            APP=$(find "$PWD" -path '*MacOS/quarry' | head -1); MCP=$(find "$PWD" -name quarry-mcp | head -1)
+          fi
+          cd ..; echo "$APP | $MCP"
+          $VPY smoke/drive.py "$APP" "$MCP" results || echo "FAILED" >> results/log.txt
+      - name: Put the pictures on a branch of their own
+        if: always()
+        run: |
+          mkdir r && cp -r results/* r/ && cd r && git init -q -b smoke-results-${{ matrix.name }}
+          git config user.name "Dipendra Bhardwaj"; git config user.email "66115431+Dipendra-creator@users.noreply.github.com"
+          git add -A && git commit -qm "Pictures of a test run"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" HEAD
