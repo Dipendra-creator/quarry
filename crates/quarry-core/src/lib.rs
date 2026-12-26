@@ -41,6 +41,7 @@ pub mod transfer;
 pub mod triggers;
 pub mod types;
 pub mod undo;
+pub mod users;
 pub mod value;
 
 pub use changes::{KeyKind, RowChange};

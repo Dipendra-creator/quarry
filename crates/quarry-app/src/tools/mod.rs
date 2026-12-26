@@ -17,6 +17,7 @@ mod diagram;
 mod doctor;
 mod endpoint;
 mod testcopy;
+mod users;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -26,12 +27,13 @@ pub enum Page {
     MoveDatabase,
     TestCopy,
     Doctor,
+    Users,
     Backups,
     Connections,
 }
 
 impl Page {
-    pub const ALL: [Page; 8] = [Page::Diagram, Page::Compare, Page::CopyTables, Page::MoveDatabase, Page::TestCopy, Page::Doctor, Page::Backups, Page::Connections];
+    pub const ALL: [Page; 9] = [Page::Diagram, Page::Compare, Page::CopyTables, Page::MoveDatabase, Page::TestCopy, Page::Doctor, Page::Users, Page::Backups, Page::Connections];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -41,6 +43,7 @@ impl Page {
             Page::MoveDatabase => "Move a database",
             Page::TestCopy => "Safe test copy",
             Page::Doctor => "Database doctor",
+            Page::Users => "Users and permissions",
             Page::Backups => "Automatic backups",
             Page::Connections => "Move connections",
         }
@@ -54,6 +57,7 @@ impl Page {
             Page::MoveDatabase => IconName::Truck,
             Page::TestCopy => IconName::VenetianMask,
             Page::Doctor => IconName::Stethoscope,
+            Page::Users => IconName::Users,
             Page::Backups => IconName::CalendarClock,
             Page::Connections => IconName::FileLock,
         }
@@ -67,6 +71,7 @@ impl Page {
             Page::MoveDatabase => "Copy a whole database to another place, then compare every row with the original. The original stays as it is.",
             Page::TestCopy => "A small copy of a real database to test with, with made-up names, emails and phone numbers.",
             Page::Doctor => "Find what makes a database slow or can break it, and which queries take the most time.",
+            Page::Users => "See who can sign in to a server and what they may do in a database. Add people, change it, or take it away.",
             Page::Backups => "Back up connections by themselves, every few hours, days or weeks.",
             Page::Connections => "Take your connections to another computer in one locked file.",
         }
@@ -80,6 +85,7 @@ impl Page {
             Page::MoveDatabase => cx.new(|cx| copy::Copy::new(copy::Mode::Database, window, cx)).into(),
             Page::TestCopy => cx.new(|cx| testcopy::TestCopy::new(window, cx)).into(),
             Page::Doctor => cx.new(|cx| doctor::Doctor::new(window, cx)).into(),
+            Page::Users => cx.new(|cx| users::Users::new(window, cx)).into(),
             Page::Backups => cx.new(|cx| backups::Backups::new(window, cx)).into(),
             Page::Connections => cx.new(|cx| connections::MoveConnections::new(window, cx)).into(),
         }

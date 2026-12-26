@@ -94,6 +94,8 @@ through `quarry-ai`.
   save in it a savepoint, and stops running statements.
 - `plan` turns each engine's plan into one tree of steps with their share of the work, and
   says what stands out.
+- `users` lists users with their rights in one database, and writes the SQL that changes them.
+  Its test signs in as the users it makes and tries what they may do.
 - `triggers` lists, writes and drops triggers, and renames tables. `newtable` works out a
   table from a file, `address` a connection from a URL, and `tabs` keeps open tabs.
 - `clip`, `choices` and `hint` serve the grid: blocks of cells as text, what a cell can be

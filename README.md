@@ -306,6 +306,7 @@ MariaDB, SQL Server and SQLite.
 | **Move a database** | Copies every table, then compares every row with the original. Views and functions move too between two servers of the same engine | The original stays as it is. Triggers, users and permissions are not moved, and what needs your hand is listed |
 | **Safe test copy** | A small copy with made-up names, emails, phone numbers and the like. The same real value gets the same stand-in everywhere, so rows still match | It lists which columns were masked and which were not. This is **not** full anonymity: what stays, and how rows relate, can still point to a person |
 | **Database doctor** | Finds missing and doubled indexes, tables full of dead rows, row numbers that run out, transactions left open and the slowest queries, with SQL that solves what can be solved | It only reads. Slow queries need `pg_stat_statements` on PostgreSQL and the performance schema on MariaDB |
+| **Users and permissions** | Shows who can sign in and what each may do in a database. Add a user who can read, read and write, or everything, change it, set a new password, or delete them | Not for SQLite. It shows the SQL first. A user who still owns tables on PostgreSQL is not deleted |
 | **Automatic backups** | Backs up connections every few hours, days or weeks, and keeps the newest | Only while Quarry is open; a missed one runs when you open it again. The files are not encrypted. The connection's password must be stored |
 | **Move connections** | Your connections in one file for another computer, locked with a passphrase ([`age`](https://age-encryption.org)) | You choose whether passwords go in. Without the passphrase the file cannot be opened, by anyone |
 
@@ -660,7 +661,6 @@ Features TablePlus has that Quarry does not have yet:
 - [ ] Drivers: DuckDB, Oracle, Redshift, Greenplum, Vertica, Cassandra,
       Snowflake, BigQuery, libSQL/Turso, Cloudflare D1, DynamoDB, Elasticsearch
 - [ ] Redis Cluster and Sentinel, and searching keys on the server beyond the first 10,000
-- [ ] User and privilege management
 - [ ] Map view
 - [ ] Plugins, more UI languages
 
