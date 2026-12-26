@@ -91,6 +91,8 @@ struct ToolsHandle(Option<(AnyWindowHandle, WeakEntity<ToolsWindow>)>);
 impl Global for ToolsHandle {}
 
 struct ToolsWindow {
+    /// So that shortcuts reach this window before anything in it is clicked.
+    focus: FocusHandle,
     page: Page,
     /// Built when first shown, and kept: a page may be in the middle of a job.
     views: Vec<(Page, AnyView)>,
@@ -117,7 +119,9 @@ pub fn open(page: Page, cx: &mut App) {
     let options = crate::widgets::window_options("Quarry Tools", size, gpui_kit::size(px(820.), px(560.)), cx);
     let opened = gpui_kit::open_window(options, cx, |window, cx| {
         cx.new(|cx| {
-            let mut w = ToolsWindow { page, views: vec![] };
+            let focus = cx.focus_handle();
+            window.focus(&focus, cx);
+            let mut w = ToolsWindow { focus, page, views: vec![] };
             w.show(page, window, cx);
             w
         })
@@ -143,6 +147,7 @@ impl Render for ToolsWindow {
         let p = cx.palette().clone();
         let view = self.views.iter().find(|(p, _)| *p == self.page).map(|(_, v)| v.clone());
         v_flex()
+            .track_focus(&self.focus)
             .size_full()
             .bg(p.window)
             .text_color(p.text)

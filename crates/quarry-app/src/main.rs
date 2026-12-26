@@ -59,7 +59,15 @@ fn main() {
         cx.on_action(|_: &actions::CloseWindow, cx| {
             cx.defer(|cx| {
                 if let Some(w) = cx.active_window() {
-                    let _ = w.update(cx, |_, window, _| window.remove_window());
+                    let _ = w.update(cx, |_, window, cx| {
+                        use gpui_kit::component::WindowExt as _;
+                        // A dialog goes first, and not the window with it.
+                        if window.has_active_dialog(cx) {
+                            window.close_dialog(cx);
+                        } else {
+                            window.remove_window();
+                        }
+                    });
                 }
             })
         });
