@@ -23,6 +23,7 @@ mod shortcuts;
 mod sidebar;
 mod state;
 mod theme;
+mod tools;
 mod update;
 mod welcome;
 mod widgets;

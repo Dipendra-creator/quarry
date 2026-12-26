@@ -224,6 +224,7 @@ impl Welcome {
                     .px(px(16.))
                     .pb(px(34.))
                     .gap(px(16.))
+                    .child(big_button("tools", IconName::Wrench, "Tools...").on_click(|_, _, cx| crate::tools::open_last(cx)))
                     .child(big_button("backup", IconName::DatabaseBackup, "Backup database...").on_click(|_, window, cx| {
                         crate::backup::open_backup(window, cx)
                     }))

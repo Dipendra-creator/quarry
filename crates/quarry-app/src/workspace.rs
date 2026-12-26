@@ -867,6 +867,7 @@ impl ConnWorkspace {
             entry("Open database", "database_list", IconName::Database, |w, window, cx| w.database_list(window, cx), cx),
             entry("Open SQL file...", "open_file", IconName::FolderOpen, |w, window, cx| w.open_file(window, cx), cx),
             entry("Saved changes and undo", "saved_changes", IconName::RotateCcwClock, |w, window, cx| w.saved_changes(window, cx), cx),
+            entry("Tools...", "", IconName::Wrench, |_, _, cx| crate::tools::open_last(cx), cx),
             entry("Processes", "process_list", IconName::Cpu, |w, window, cx| crate::processes::open(w.session.clone(), window, cx), cx),
             entry("AI assistant", "toggle_assistant", IconName::Sparkles, |w, window, cx| w.toggle_assistant(window, cx), cx),
             entry("Reconnect", "reconnect", IconName::RefreshCw, |w, window, cx| w.reconnect(window, cx), cx),

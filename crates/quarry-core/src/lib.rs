@@ -18,6 +18,7 @@ pub mod shell_env;
 pub mod sql;
 pub mod ssh;
 pub mod store;
+pub mod transfer;
 pub mod undo;
 pub mod value;
 
