@@ -17,6 +17,7 @@ pub fn view(plan: &Plan, open: &HashSet<usize>, cx: &App, toggle: impl Fn(usize,
     let p = cx.palette().clone();
     let toggle = std::rc::Rc::new(toggle);
     let has_ms = plan.list().iter().any(|(_, s)| s.ms.is_some());
+    let has_rows = plan.list().iter().any(|(_, s)| s.rows.or(s.rows_expected).is_some());
     let has_share = plan.list().iter().any(|(_, s)| s.share.is_some());
     let cell = |w: f32| div().w(px(w)).flex_shrink_0().text_right().text_size(UI_TEXT);
     let head = h_flex()
@@ -29,7 +30,7 @@ pub fn view(plan: &Plan, open: &HashSet<usize>, cx: &App, toggle: impl Fn(usize,
         .text_color(p.secondary_text)
         .child(div().flex_1().text_size(UI_TEXT).child("Step, from the last to the first"))
         .when(has_share, |d| d.child(div().w(px(130.)).flex_shrink_0().text_size(UI_TEXT).child(if has_ms { "Part of the time" } else { "Part of the work" })))
-        .child(cell(90.).child("Rows"))
+        .when(has_rows, |d| d.child(cell(90.).child("Rows")))
         .when(has_ms, |d| d.child(cell(80.).child("Time")));
     let most = plan.list().iter().filter_map(|(_, s)| s.share).fold(0., f64::max);
     let steps = plan.list().into_iter().enumerate().map(|(i, (depth, s))| {
@@ -101,11 +102,13 @@ pub fn view(plan: &Plan, open: &HashSet<usize>, cx: &App, toggle: impl Fn(usize,
                                 .child(cell(34.).text_color(p.text).child(format!("{:.0}%", share * 100.))),
                         )
                     })
-                    .child(cell(90.).text_color(if s.rows.is_some() { p.text } else { p.secondary_text }).child(match (s.rows, s.rows_expected) {
-                        (Some(r), _) => number(r),
-                        (None, Some(r)) => format!("~{}", number(r)),
-                        _ => String::new(),
-                    }))
+                    .when(has_rows, |d| {
+                        d.child(cell(90.).text_color(if s.rows.is_some() { p.text } else { p.secondary_text }).child(match (s.rows, s.rows_expected) {
+                            (Some(r), _) => number(r),
+                            (None, Some(r)) => format!("~{}", number(r)),
+                            _ => String::new(),
+                        }))
+                    })
                     .when(has_ms, |d| d.child(cell(80.).text_color(p.text).child(s.ms.map(time).unwrap_or_default()))),
             )
             .children(s.hint.as_ref().map(|h| {

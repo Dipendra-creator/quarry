@@ -712,56 +712,6 @@ impl Sidebar {
 
     fn render_bottom(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let this = cx.entity().downgrade();
-        let templates = |driver: DriverKind, schema: Option<String>| -> Vec<(&'static str, String)> {
-            if driver == DriverKind::MongoDb {
-                return vec![
-                    ("New collection...", "db.createCollection(\"new_collection\")".into()),
-                    (
-                        "New document...",
-                        "db.new_collection.insertOne({\n  name: \"Ann\",\n  tags: [\"admin\"],\n  createdAt: new Date()\n})".into(),
-                    ),
-                    ("New view...", "db.createView(\"new_view\", \"new_collection\", [\n  { $match: { tags: \"admin\" } }\n])".into()),
-                    ("New index...", "db.new_collection.createIndex({ name: 1 }, { unique: true })".into()),
-                ];
-            }
-            if driver == DriverKind::Redis {
-                return vec![
-                    ("New string...", "SET new:string \"value\"".into()),
-                    ("New hash...", "HSET new:hash field1 \"value 1\" field2 \"value 2\"".into()),
-                    ("New list...", "RPUSH new:list first second third".into()),
-                    ("New set...", "SADD new:set red green blue".into()),
-                    ("New sorted set...", "ZADD new:zset 1 first 2 second 3 third".into()),
-                    ("New stream...", "XADD new:stream * event created by quarry".into()),
-                ];
-            }
-            let (id, ty) = match driver.base() {
-                DriverKind::Postgres => ("id SERIAL PRIMARY KEY", "TEXT"),
-                DriverKind::Sqlite => ("id INTEGER PRIMARY KEY AUTOINCREMENT", "TEXT"),
-                DriverKind::SqlServer => ("id INT IDENTITY(1,1) PRIMARY KEY", "NVARCHAR(255)"),
-                _ => ("id INT AUTO_INCREMENT PRIMARY KEY", "VARCHAR(255)"),
-            };
-            // New objects go into the schema shown in the sidebar.
-            let name = |n: &str| match &schema {
-                Some(s) if driver.has_schemas() => format!("{}.{n}", Dialect(driver).quote_ident(s)),
-                _ => n.to_string(),
-            };
-            let mut templates = vec![
-                ("New table as SQL...", format!("CREATE TABLE {} (\n    {id},\n    name {ty} NOT NULL\n);", name("new_table"))),
-                ("New view...", format!("CREATE VIEW {} AS\nSELECT 1 AS one;", name("new_view"))),
-            ];
-            // TiDB has no stored functions.
-            if driver != DriverKind::TiDb {
-                templates.push((
-                    "New function...",
-                    match driver.base() {
-                        DriverKind::Postgres => format!("CREATE FUNCTION {}() RETURNS integer AS $$\n    SELECT 1;\n$$ LANGUAGE sql;", name("new_function")),
-                        DriverKind::SqlServer => format!("CREATE FUNCTION {}() RETURNS INT AS\nBEGIN\n    RETURN 1;\nEND;", name("new_function")),
-                        _ => "CREATE FUNCTION new_function() RETURNS INT DETERMINISTIC\nRETURN 1;".to_string(),
-                    },
-                ));
-            }
-            templates
-        };
         let driver = self.session.kind();
         let schema = self.session.schema();
         h_flex()
@@ -883,5 +833,134 @@ impl Render for Sidebar {
             )
             .child(div().flex_1().px(px(4.)).overflow_hidden().child(body))
             .when(self.mode == 0, |d| d.child(self.render_bottom(cx)))
+    }
+}
+
+/// Statements that make new things, to be changed in the editor.
+fn templates(driver: DriverKind, schema: Option<String>) -> Vec<(&'static str, String)> {
+    if driver == DriverKind::MongoDb {
+        return vec![
+            ("New collection...", "db.createCollection(\"new_collection\")".into()),
+            (
+                "New document...",
+                "db.new_collection.insertOne({\n  name: \"Ann\",\n  tags: [\"admin\"],\n  createdAt: new Date()\n})".into(),
+            ),
+            ("New view...", "db.createView(\"new_view\", \"new_collection\", [\n  { $match: { tags: \"admin\" } }\n])".into()),
+            ("New index...", "db.new_collection.createIndex({ name: 1 }, { unique: true })".into()),
+        ];
+    }
+    if driver == DriverKind::Redis {
+        return vec![
+            ("New string...", "SET new:string \"value\"".into()),
+            ("New hash...", "HSET new:hash field1 \"value 1\" field2 \"value 2\"".into()),
+            ("New list...", "RPUSH new:list first second third".into()),
+            ("New set...", "SADD new:set red green blue".into()),
+            ("New sorted set...", "ZADD new:zset 1 first 2 second 3 third".into()),
+            ("New stream...", "XADD new:stream * event created by quarry".into()),
+        ];
+    }
+    if driver == DriverKind::ClickHouse {
+        return vec![
+            ("New table as SQL...", "CREATE TABLE new_table (\n    id UInt64,\n    name String,\n    created DateTime DEFAULT now()\n)\nENGINE = MergeTree\nORDER BY id;".into()),
+            ("New view...", "CREATE VIEW new_view AS\nSELECT 1 AS one;".into()),
+            ("New function...", "CREATE FUNCTION new_function AS (x) -> x * 2;".into()),
+        ];
+    }
+    let (id, ty) = match driver.base() {
+        DriverKind::Postgres => ("id SERIAL PRIMARY KEY", "TEXT"),
+        DriverKind::Sqlite => ("id INTEGER PRIMARY KEY AUTOINCREMENT", "TEXT"),
+        DriverKind::SqlServer => ("id INT IDENTITY(1,1) PRIMARY KEY", "NVARCHAR(255)"),
+        _ => ("id INT AUTO_INCREMENT PRIMARY KEY", "VARCHAR(255)"),
+    };
+    // New objects go into the schema shown in the sidebar.
+    let name = |n: &str| match &schema {
+        Some(s) if driver.has_schemas() => format!("{}.{n}", Dialect(driver).quote_ident(s)),
+        _ => n.to_string(),
+    };
+    let mut templates = vec![
+        ("New table as SQL...", format!("CREATE TABLE {} (\n    {id},\n    name {ty} NOT NULL\n);", name("new_table"))),
+        ("New view...", format!("CREATE VIEW {} AS\nSELECT 1 AS one;", name("new_view"))),
+    ];
+    // TiDB has no stored functions, and SQLite takes them only from apps.
+    if !matches!(driver, DriverKind::TiDb | DriverKind::Sqlite) {
+        templates.push((
+            "New function...",
+            match driver.base() {
+                DriverKind::Postgres => format!("CREATE FUNCTION {}() RETURNS integer AS $$\n    SELECT 1;\n$$ LANGUAGE sql;", name("new_function")),
+                DriverKind::SqlServer => format!("CREATE FUNCTION {}() RETURNS INT AS\nBEGIN\n    RETURN 1;\nEND;", name("new_function")),
+                _ => "CREATE FUNCTION new_function() RETURNS INT DETERMINISTIC\nRETURN 1;".to_string(),
+            },
+        ));
+    }
+    if !matches!(driver, DriverKind::TiDb | DriverKind::CockroachDb) {
+        templates.push((
+            "New trigger...",
+            match driver.base() {
+                DriverKind::Postgres => format!(
+                    "CREATE FUNCTION {f}() RETURNS trigger AS $$\nBEGIN\n    NEW.name := trim(NEW.name);\n    RETURN NEW;\nEND;\n$$ LANGUAGE plpgsql;\n\nCREATE TRIGGER new_trigger BEFORE INSERT OR UPDATE ON {t}\nFOR EACH ROW EXECUTE FUNCTION {f}();",
+                    f = name("new_trigger"),
+                    t = name("new_table")
+                ),
+                DriverKind::SqlServer => format!("CREATE TRIGGER {} ON {} AFTER INSERT AS\nBEGIN\n    SET NOCOUNT ON;\n    PRINT 'a row was added';\nEND;", name("new_trigger"), name("new_table")),
+                DriverKind::Sqlite => "CREATE TRIGGER new_trigger AFTER INSERT ON new_table\nBEGIN\n    UPDATE new_table SET name = trim(name) WHERE id = NEW.id;\nEND;".to_string(),
+                _ => "CREATE TRIGGER new_trigger BEFORE INSERT ON new_table\nFOR EACH ROW\nBEGIN\n    SET NEW.name = TRIM(NEW.name);\nEND;".to_string(),
+            },
+        ));
+    }
+    templates
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use quarry_core::{ConnectionConfig, Outcome};
+
+    #[::core::prelude::v1::test]
+    fn new_things_can_be_made_as_they_are() {
+        quarry_core::runtime().block_on(async {
+            for (kind, var) in [
+                (DriverKind::Sqlite, ""),
+                (DriverKind::Postgres, "QUARRY_TEST_PG"),
+                (DriverKind::MySql, "QUARRY_TEST_MYSQL"),
+                (DriverKind::MariaDb, "QUARRY_TEST_MARIADB"),
+                (DriverKind::SqlServer, "QUARRY_TEST_MSSQL"),
+                (DriverKind::ClickHouse, "QUARRY_TEST_CLICKHOUSE"),
+            ] {
+                let mut c = ConnectionConfig::new(kind);
+                let name = format!("quarry_new_{}", std::process::id());
+                if kind == DriverKind::Sqlite {
+                    c.file_path = ":memory:".into();
+                } else {
+                    let Ok(spec) = std::env::var(var) else { continue };
+                    let p: Vec<&str> = spec.split(':').collect();
+                    (c.host, c.port, c.user, c.password) = (p[0].into(), p[1].parse().ok(), p[2].into(), Some(p[3].into()));
+                }
+                let admin = Session::connect(c.clone()).await.unwrap();
+                admin.set_read_only(false).await.unwrap();
+                let s = if kind == DriverKind::Sqlite {
+                    admin.clone()
+                } else {
+                    admin.execute(&format!("CREATE DATABASE {name}")).await.unwrap();
+                    c.database = name.clone();
+                    let s = Session::connect(c).await.unwrap();
+                    s.set_read_only(false).await.unwrap();
+                    s
+                };
+                for (label, sql) in templates(kind, s.schema()) {
+                    for o in s.run_script(&sql, None).await {
+                        if let Outcome::Error(e) = o.outcome {
+                            // The server's own setting, not the statement.
+                            assert!(e.contains("log_bin_trust"), "{kind:?} {label}: {e}\n{sql}");
+                        }
+                    }
+                }
+                drop(s);
+                if kind != DriverKind::Sqlite {
+                    let force = if kind == DriverKind::Postgres { " WITH (FORCE)" } else { "" };
+                    let _ = admin.execute("DROP FUNCTION IF EXISTS new_function").await;
+                    let _ = admin.execute(&format!("DROP DATABASE {name}{force}")).await;
+                }
+            }
+        });
     }
 }

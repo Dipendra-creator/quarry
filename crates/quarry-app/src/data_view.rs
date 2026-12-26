@@ -1176,7 +1176,10 @@ impl DataView {
         } else {
             let shown = self.table.read(cx).delegate().rows.len() as u64;
             let rows = match self.total {
-                Some(t) if self.offset > 0 || t > shown => format!("{}-{} of {} rows", self.offset + 1, self.offset + shown, t),
+                Some(t) if self.offset > 0 || t > shown => {
+                    let full = |n: u64| quarry_core::chart::full(n as f64);
+                    format!("{}-{} of {} rows", full(self.offset + 1), full(self.offset + shown), full(t))
+                },
                 Some(t) => quarry_core::chart::count(t, "row"),
                 None => quarry_core::chart::count(shown, "row"),
             };

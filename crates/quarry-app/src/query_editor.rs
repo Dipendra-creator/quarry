@@ -223,6 +223,7 @@ impl QueryEditor {
         if self.running() {
             return;
         }
+        self.editor.update(cx, |e, cx| e.dismiss_completion_overlay(cx));
         self.running = Some(Instant::now());
         crate::widgets::tick(cx, |this: &Self| this.running());
         cx.notify();
@@ -741,7 +742,7 @@ Find the cause and give me a corrected query:
             _ if measured => "It ran, and the rows were counted".into(),
             _ => "The server's estimate. The statement did not run.".to_string(),
         };
-        let can_measure = !measured && self.session.kind() != DriverKind::Sqlite && sql::is_read_only_for(self.session.kind(), &t.of);
+        let can_measure = !measured && !matches!(self.session.kind(), DriverKind::Sqlite | DriverKind::ClickHouse) && sql::is_read_only_for(self.session.kind(), &t.of);
         v_flex()
             .flex_1()
             .min_h(px(0.))
