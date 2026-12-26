@@ -35,6 +35,7 @@ pub mod schema;
 pub mod session;
 pub mod shell_env;
 pub mod sql;
+pub mod sqlfiles;
 pub mod ssh;
 pub mod ssh_config;
 pub mod store;

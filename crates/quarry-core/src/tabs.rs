@@ -20,6 +20,12 @@ pub enum OpenTab {
         /// Of a query in the Queries list.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         saved_id: Option<String>,
+        /// The file it is kept in.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        file: Option<PathBuf>,
+        /// It has text that the file does not have yet.
+        #[serde(default)]
+        edited: bool,
     },
     /// A table, or with `documents` a collection or key shown as JSON.
     Rows {
@@ -115,7 +121,7 @@ mod tests {
     #[test]
     fn come_back() {
         let dir = std::env::temp_dir().join(format!("quarry_tabs_{}", std::process::id()));
-        let sql = |s: &str| OpenTab::Sql { title: "SQL Query".into(), sql: s.into(), saved_id: None };
+        let sql = |s: &str| OpenTab::Sql { title: "SQL Query".into(), sql: s.into(), saved_id: None, file: None, edited: false };
         let table = OpenTab::Rows {
             item: Item { table: TableRef { schema: Some("public".into()), name: "users".into() }, kind: ItemKind::Table, comment: None },
             filters: vec![],

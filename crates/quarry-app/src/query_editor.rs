@@ -16,6 +16,7 @@ use quarry_core::chart::{self, ChartSpec, Tile};
 use quarry_core::export::ExportFormat;
 use quarry_core::session::{Outcome, StatementOutcome};
 use quarry_core::query::QueryResult;
+use quarry_core::sqlfiles::SqlFile;
 use quarry_core::{DriverKind, Session, TableRef, sql};
 
 use crate::charts::ChartView;
@@ -102,6 +103,8 @@ pub struct QueryEditor {
     pub title: String,
     /// Saved-query id when opened from the Queries list.
     pub saved_id: Option<String>,
+    /// The file the SQL is kept in, when it was opened from one.
+    pub file: Option<SqlFile>,
     pub editor: Entity<EditorState>,
     /// Tables and columns for autocomplete, from the current schema.
     catalog: std::rc::Rc<std::cell::RefCell<Catalog>>,
@@ -150,6 +153,7 @@ impl QueryEditor {
             session,
             title,
             saved_id: None,
+            file: None,
             editor,
             catalog,
             results: vec![],
@@ -590,7 +594,42 @@ Find the cause and give me a corrected query:
         self.editor.update(cx, |e, cx| e.set_value(min, window, cx));
     }
 
+    /// Whether the file does not have what the editor has.
+    pub fn file_differs(&self, cx: &App) -> bool {
+        self.file.as_ref().is_some_and(|f| f.text != self.sql(cx))
+    }
+
+    /// Takes over what another program wrote into the file, unless there is
+    /// something here that is not saved.
+    pub fn follow_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(now) = self.file.as_ref().filter(|_| !self.file_differs(cx)).and_then(|f| f.changed()) else { return };
+        let text = now.text.clone();
+        self.file = Some(now);
+        self.editor.update(cx, |e, cx| e.set_value(text, window, cx));
+    }
+
+    /// Writes the file. Asks first when someone else changed it since.
+    fn write_file(&mut self, sure: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let sql = self.sql(cx);
+        let Some(file) = &mut self.file else { return };
+        if !sure && file.changed().is_some_and(|now| now.text != sql) {
+            let (this, name) = (cx.entity().downgrade(), file.name());
+            let says = format!("Another program changed {name} since it was opened here. Saving puts your text in its place.");
+            return prompt::confirm("The file has changed", &says, "Save mine", window, cx, move |window, cx| {
+                let _ = this.update(cx, |e, cx| e.write_file(true, window, cx));
+            });
+        }
+        if let Err(e) = file.save(&sql) {
+            prompt::error("Could not save file", &format!("{e:#}"), window, cx);
+        }
+        cx.emit(QueryEvent::Changed);
+        cx.notify();
+    }
+
     pub fn save_query(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.file.is_some() {
+            return self.write_file(false, window, cx);
+        }
         let sql = self.sql(cx);
         let conn = self.session.config.id.clone();
         let existing = self.saved_id.clone();
@@ -617,13 +656,15 @@ Find the cause and give me a corrected query:
         let rx = cx.prompt_for_new_path(&crate::backup::home(), Some(&name));
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(path))) = rx.await else { return };
-            let r = std::fs::write(&path, sql);
+            let mut file = SqlFile::new(&path);
+            let r = file.save(&sql);
             let _ = this.update_in(cx, |e, window, cx| match r {
                 Ok(()) => {
-                    e.title = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(e.title.clone());
+                    e.title = file.name();
+                    e.file = Some(file);
                     cx.emit(QueryEvent::Changed);
                 }
-                Err(err) => prompt::error("Could not save file", &err.to_string(), window, cx),
+                Err(err) => prompt::error("Could not save file", &format!("{err:#}"), window, cx),
             });
         })
         .detach();

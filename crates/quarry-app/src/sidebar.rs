@@ -27,6 +27,8 @@ pub enum SidebarEvent {
     OpenNewTab(Item),
     OpenStructure(Item),
     OpenSql { title: String, sql: String, saved_id: Option<String> },
+    /// A file of the folder of SQL files.
+    OpenPath(std::path::PathBuf),
     ShowDdl(Item),
     Log(String),
     /// The current schema changed: title bar and editors follow it.
@@ -56,6 +58,8 @@ pub struct Sidebar {
     /// A schema switch is running.
     switching: bool,
     history: Vec<HistoryEntry>,
+    /// The SQL files of the connection's folder, or why there are none.
+    files: Result<Vec<std::path::PathBuf>, String>,
     scroll: UniformListScrollHandle,
     _subs: Vec<Subscription>,
 }
@@ -107,6 +111,7 @@ impl Sidebar {
             schemas: vec![],
             switching: false,
             history: vec![],
+            files: Ok(vec![]),
             scroll: UniformListScrollHandle::new(),
             _subs: subs,
         };
@@ -637,8 +642,11 @@ impl Sidebar {
             .filter(|s| q.is_empty() || s.name.to_lowercase().contains(&q) || s.sql.to_lowercase().contains(&q))
             .cloned()
             .collect();
-        if saved.is_empty() {
-            return placeholder("No saved queries. Use \"Save\" in a SQL editor tab.", cx).into_any_element();
+        let folder = AppState::get(cx).settings.sql_folders.get(&conn).cloned();
+        let files = self.render_files(&q, folder.as_deref(), cx);
+        if saved.is_empty() && folder.is_none() {
+            let hint = placeholder("No saved queries. Use \"Save\" in a SQL editor tab.", cx);
+            return v_flex().size_full().child(div().flex_1().child(hint)).child(files).into_any_element();
         }
         v_flex()
             .id("queries")
@@ -671,7 +679,115 @@ impl Sidebar {
                         }))
                     })
             }))
+            .child(files)
             .into_any_element()
+    }
+
+    /// Lists the folder again; other programs write there too.
+    pub fn refresh_files(&mut self, cx: &mut Context<Self>) {
+        let Some(folder) = AppState::get(cx).settings.sql_folders.get(&self.session.config.id).cloned() else { return };
+        cx.spawn(async move |this, cx| {
+            let found = db(async move { tokio::task::spawn_blocking(move || quarry_core::sqlfiles::list(&folder)).await? }).await;
+            let _ = this.update(cx, |s, cx| {
+                s.files = found.map_err(|e| format!("{e:#}"));
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn set_folder(&mut self, folder: Option<std::path::PathBuf>, cx: &mut Context<Self>) {
+        let id = self.session.config.id.clone();
+        cx.update_global::<AppState, _>(|s, _| {
+            match folder {
+                Some(f) => _ = s.settings.sql_folders.insert(id, f),
+                None => _ = s.settings.sql_folders.remove(&id),
+            }
+            s.settings.save();
+        });
+        self.files = Ok(vec![]);
+        self.refresh_files(cx);
+        cx.notify();
+    }
+
+    fn choose_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: None });
+        cx.spawn_in(window, async move |this, cx| {
+            let picked = rx.await.ok().and_then(|r| r.ok()).flatten().and_then(|p| p.into_iter().next());
+            // For trying it on a machine that has no file dialog.
+            #[cfg(debug_assertions)]
+            let picked = picked.or_else(|| std::env::var_os("QUARRY_TRY_FOLDER").map(std::path::PathBuf::from));
+            if let Some(folder) = picked {
+                let _ = this.update(cx, |s, cx| s.set_folder(Some(folder), cx));
+            }
+        })
+        .detach();
+    }
+
+    /// The SQL files of a folder, such as one that a team shares with git.
+    fn render_files(&self, q: &str, folder: Option<&std::path::Path>, cx: &mut Context<Self>) -> AnyElement {
+        let p = cx.palette().clone();
+        let Some(folder) = folder else {
+            return div()
+                .p(px(8.))
+                .child(crate::widgets::footer_button("sql-folder", cx).child(icon(IconName::Folder, 11., p.icon)).child("Show a folder of SQL files...").on_click(cx.listener(|s, _, window, cx| s.choose_folder(window, cx))))
+                .into_any_element();
+        };
+        let name = folder.file_name().map_or_else(|| folder.display().to_string(), |n| n.to_string_lossy().into_owned());
+        let full: SharedString = folder.display().to_string().into();
+        let small = |id: &'static str, i: IconName, tip: &'static str| {
+            div()
+                .id(id)
+                .p(px(4.))
+                .rounded(px(4.))
+                .hover(|s| s.bg(p.hover))
+                .child(icon(i, 11., p.icon))
+                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx))
+        };
+        let head = h_flex()
+            .id("sql-folder-head")
+            .h(px(28.))
+            .px(px(8.))
+            .gap(px(4.))
+            .text_size(UI_TEXT)
+            .text_color(p.secondary_text)
+            .child(icon(IconName::Folder, 12., p.secondary_text))
+            .child(div().id("sql-folder-name").flex_1().min_w(px(0.)).truncate().child(name).tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(full.clone()).build(window, cx)))
+            .child(small("sql-folder-again", IconName::RefreshCw, "Look again").on_click(cx.listener(|s, _, _, cx| s.refresh_files(cx))))
+            .child(small("sql-folder-other", IconName::FolderOpen, "Another folder").on_click(cx.listener(|s, _, window, cx| s.choose_folder(window, cx))))
+            .child(small("sql-folder-off", IconName::X, "Do not show it here. The files stay.").on_click(cx.listener(|s, _, _, cx| s.set_folder(None, cx))));
+        let note = |text: String| div().px(px(8.)).text_size(UI_TEXT).text_color(p.secondary_text).child(text);
+        let files = match &self.files {
+            Err(e) => return v_flex().pt(px(6.)).child(head).child(note(e.clone())).into_any_element(),
+            Ok(files) => files,
+        };
+        let shown: Vec<&std::path::PathBuf> = files.iter().filter(|f| q.is_empty() || f.to_string_lossy().to_lowercase().contains(q)).collect();
+        let empty = files.is_empty();
+        let mut last = None;
+        let mut rows: Vec<AnyElement> = vec![];
+        for (i, f) in shown.into_iter().enumerate() {
+            let dir = f.parent().filter(|d| !d.as_os_str().is_empty());
+            if dir != last {
+                last = dir;
+                rows.extend(dir.map(|d| note(d.display().to_string()).pt(px(6.)).pb(px(2.)).text_size(px(11.)).truncate().into_any_element()));
+            }
+            let path = folder.join(f);
+            rows.push(
+                h_flex()
+                    .id(("sql-file", i))
+                    .h(px(24.))
+                    .px(px(8.))
+                    .gap(px(6.))
+                    .rounded(px(4.))
+                    .text_size(UI_TEXT)
+                    .hover(|st| st.bg(p.hover))
+                    .child(icon(IconName::FileCode, 13., p.icon))
+                    .child(div().truncate().child(f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()))
+                    .on_click(cx.listener(move |_, _, _, cx| cx.emit(SidebarEvent::OpenPath(path.clone()))))
+                    .into_any_element(),
+            );
+        }
+        v_flex().pt(px(6.)).child(head).children(rows).when(empty, |d| d.child(note("No .sql files in this folder.".into()))).into_any_element()
     }
 
     fn render_history(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -822,8 +938,10 @@ impl Render for Sidebar {
             .child(div().pt(px(4.)).child(flat_switch("sb-mode", &["Items", "Queries", "History"], self.mode, cx, move |i, _, cx| {
                 let _ = this.update(cx, |s, cx| {
                     s.mode = i;
-                    if i == 2 {
-                        s.refresh_history(cx);
+                    match i {
+                        1 => s.refresh_files(cx),
+                        2 => s.refresh_history(cx),
+                        _ => {}
                     }
                     cx.notify();
                 });

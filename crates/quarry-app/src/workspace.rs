@@ -11,6 +11,7 @@ use gpui_kit::component::button::Button;
 use gpui_kit::component::{Sizable as _, TitleBar, h_flex, h_resizable, resizable_panel, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use quarry_core::sqlfiles::SqlFile;
 use quarry_core::tabs::{OpenTab, OpenTabs};
 use quarry_core::{Filter, Item, ItemKind, SafeMode, Session};
 
@@ -430,7 +431,7 @@ impl TabContent {
             TabContent::Query(q) => {
                 let q = q.read(cx);
                 let sql = q.sql(cx);
-                (!sql.trim().is_empty()).then(|| OpenTab::Sql { title: q.title.clone(), sql, saved_id: q.saved_id.clone() })
+                (!sql.trim().is_empty()).then(|| OpenTab::Sql { title: q.title.clone(), sql, saved_id: q.saved_id.clone(), file: q.file.as_ref().map(|f| f.path.clone()), edited: q.file_differs(cx) })
             }
             TabContent::Later(t) => Some(t.clone()),
         }
@@ -577,6 +578,7 @@ impl ConnWorkspace {
     fn on_sidebar_event(&mut self, _: &Entity<Sidebar>, ev: &SidebarEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
             SidebarEvent::Open(item) => self.open_item(item.clone(), vec![], false, window, cx),
+            SidebarEvent::OpenPath(path) => self.open_path(path.clone(), window, cx),
             SidebarEvent::OpenNewTab(item) => self.open_item(item.clone(), vec![], true, window, cx),
             SidebarEvent::OpenStructure(item) => {
                 self.open_item(item.clone(), vec![], true, window, cx);
@@ -776,7 +778,13 @@ impl ConnWorkspace {
     fn activate(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(TabContent::Later(t)) = self.tabs.get(i).map(|t| &t.content) {
             let content = match t.clone() {
-                OpenTab::Sql { title, sql, saved_id } => TabContent::Query(self.make_query(title, sql, saved_id, window, cx)),
+                OpenTab::Sql { title, sql, saved_id, file, edited } => {
+                    let file = file.and_then(|f| SqlFile::open(&f).ok()).map(|f| if edited { f.unsure() } else { f });
+                    let sql = file.as_ref().filter(|_| !edited).map_or(sql, |f| f.text.clone());
+                    let editor = self.make_query(title, sql, saved_id, window, cx);
+                    editor.update(cx, |e, _| e.file = file);
+                    TabContent::Query(editor)
+                }
                 OpenTab::Rows { item, documents: true, .. } => TabContent::Documents(self.make_documents(item, window, cx)),
                 OpenTab::Rows { item, filters, .. } => TabContent::Data(self.make_data(item, filters, window, cx)),
             };
@@ -789,6 +797,8 @@ impl ConnWorkspace {
             Some(TabContent::Data(d)) => d.read(cx).focus_handle(cx).focus(window, cx),
             Some(TabContent::Documents(v)) => v.read(cx).focus_handle(cx).focus(window, cx),
             Some(TabContent::Query(q)) => {
+                let q = q.clone();
+                q.update(cx, |q, cx| q.follow_file(window, cx));
                 let h = q.read(cx).editor_focus(cx);
                 window.focus(&h, cx);
             }
@@ -799,6 +809,15 @@ impl ConnWorkspace {
 
     fn close_tab(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         let dirty = self.tabs.get(i).is_some_and(|t| t.content.has_changes(cx));
+        if let Some(TabContent::Query(q)) = self.tabs.get(i).map(|t| &t.content)
+            && q.read(cx).file_differs(cx)
+        {
+            let this = cx.entity().downgrade();
+            let says = format!("What you changed in {} is not in the file yet.", q.read(cx).title);
+            return prompt::confirm("File not saved", &says, "Close without saving", window, cx, move |window, cx| {
+                let _ = this.update(cx, |w, cx| w.remove_tab(i, window, cx));
+            });
+        }
         if dirty {
             let this = cx.entity().downgrade();
             prompt::confirm("Unsaved changes", "This tab has uncommitted changes. Close it and discard them?", "Discard", window, cx, move |window, cx| {
@@ -1228,10 +1247,26 @@ impl ConnWorkspace {
     }
 
     fn open_path(&mut self, path: std::path::PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let title = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        match std::fs::read(&path) {
-            Ok(bytes) => self.open_sql(title, quarry_core::newtable::decode(&bytes), None, window, cx),
-            Err(e) => prompt::error("Could not open file", &e.to_string(), window, cx),
+        // A file is open once.
+        let is_it = |t: &Tab| match &t.content {
+            TabContent::Query(q) => q.read(cx).file.as_ref().is_some_and(|f| f.path == path),
+            TabContent::Later(OpenTab::Sql { file, .. }) => file.as_ref() == Some(&path),
+            _ => false,
+        };
+        if let Some(i) = self.tabs.iter().position(is_it) {
+            return self.activate(i, window, cx);
+        }
+        match SqlFile::open(&path) {
+            Ok(f) => {
+                self.open_sql(f.name(), f.text.clone(), None, window, cx);
+                if let Some(q) = self.active_query() {
+                    q.update(cx, |q, cx| {
+                        q.file = Some(f);
+                        cx.notify();
+                    });
+                }
+            }
+            Err(e) => prompt::error("Could not open file", &format!("{e:#}"), window, cx),
         }
     }
 
@@ -1312,7 +1347,7 @@ impl ConnWorkspace {
                         let d = d.read(cx);
                         (d.title(), d.has_changes(cx), IconName::Table)
                     }
-                    TabContent::Query(q) => (q.read(cx).title.clone(), q.read(cx).has_changes(cx), IconName::FileCode),
+                    TabContent::Query(q) => (q.read(cx).title.clone(), q.read(cx).has_changes(cx) || q.read(cx).file_differs(cx), IconName::FileCode),
                     TabContent::Documents(v) => (v.read(cx).title(), false, IconName::Braces),
                     TabContent::Later(OpenTab::Sql { title, .. }) => (title.clone(), false, IconName::FileCode),
                     TabContent::Later(OpenTab::Rows { item, documents, .. }) => (item.name().to_string(), false, if *documents { IconName::Braces } else { IconName::Table }),

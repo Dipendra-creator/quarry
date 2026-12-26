@@ -56,6 +56,8 @@ pub struct Settings {
     pub check_updates: bool,
     /// Unix time of the last update check.
     pub last_update_check: u64,
+    /// Folders of SQL files, by the connection they are shown with.
+    pub sql_folders: std::collections::BTreeMap<String, std::path::PathBuf>,
 }
 
 impl Default for Settings {
@@ -71,6 +73,7 @@ impl Default for Settings {
             ai: AiSettings::default(),
             check_updates: true,
             last_update_check: 0,
+            sql_folders: Default::default(),
         }
     }
 }
