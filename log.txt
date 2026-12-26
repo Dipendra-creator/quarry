@@ -1,0 +1,5 @@
+installed 0.3.0
+runs as [1417] [('', 580, 242, 760, 536)]
+runs as [1837] [('Quarry', 580, 224, 760, 572)]
+installed 0.6.0
+restarted: True | connections: ['Shop']
