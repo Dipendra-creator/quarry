@@ -45,6 +45,8 @@ struct ResultTab {
     chart: Option<(ChartSpec, Entity<ChartView>)>,
     /// How the statement is run, in place of its rows.
     plan: Option<PlanTab>,
+    /// What to say in place of the statement and its result.
+    says: Option<String>,
 }
 
 struct PlanTab {
@@ -53,6 +55,36 @@ struct PlanTab {
     of: String,
     /// Steps with their details shown.
     open: std::collections::HashSet<usize>,
+}
+
+/// Results that get a tab; a script can have thousands of statements.
+const MAX_TABS: usize = 30;
+
+/// Of a long script, the last results that have rows, and the last of all.
+/// Also what to say about the rest.
+fn the_ones_to_show(all: Vec<StatementOutcome>, took: std::time::Duration) -> (Vec<StatementOutcome>, Option<String>) {
+    if all.len() <= MAX_TABS {
+        return (all, None);
+    }
+    let total = all.len();
+    let changed: u64 = all.iter().filter_map(|o| if let Outcome::Result(r) = &o.outcome { r.rows_affected } else { None }).sum();
+    let failed = matches!(all.last(), Some(StatementOutcome { outcome: Outcome::Error(_), .. }));
+    let mut shown: Vec<StatementOutcome> = all
+        .into_iter()
+        .enumerate()
+        .rev()
+        .filter(|(i, o)| *i + 1 == total || matches!(&o.outcome, Outcome::Result(r) if r.has_rows()))
+        .take(MAX_TABS)
+        .map(|(_, o)| o)
+        .collect();
+    shown.reverse();
+    let count = quarry_core::chart::count;
+    let mut says = if failed { format!("{} ran, and the next one failed.", count(total as u64 - 1, "statement")) } else { format!("{} ran.", count(total as u64, "statement")) };
+    if changed > 0 {
+        says += &format!("\n{} changed.", count(changed, "row"));
+    }
+    says += &format!("\nIt took {}.\n\nThe tabs show the last results with rows, up to {MAX_TABS}. The console lists the statements.", crate::plan_view::time(took.as_secs_f64() * 1000.));
+    (shown, Some(says))
 }
 
 /// What the result pane shows.
@@ -72,6 +104,7 @@ pub struct QueryEditor {
     /// Tables and columns for autocomplete, from the current schema.
     catalog: std::rc::Rc<std::cell::RefCell<Catalog>>,
     results: Vec<ResultTab>,
+    tab_scroll: ScrollHandle,
     active: usize,
     show: Show,
     /// The chart that was last set up here, for the next run.
@@ -116,6 +149,7 @@ impl QueryEditor {
             editor,
             catalog,
             results: vec![],
+            tab_scroll: ScrollHandle::new(),
             active: 0,
             show: Show::Data,
             chart_spec: None,
@@ -202,7 +236,7 @@ impl QueryEditor {
                     Ok(plan) => (Outcome::Result(QueryResult { duration_ms: started.elapsed().as_millis() as u64, ..Default::default() }), Some(PlanTab { plan, of: of.clone(), open: Default::default() })),
                     Err(e) => (Outcome::Error(format!("{e:#}")), None),
                 };
-                this.results = vec![ResultTab { outcome: StatementOutcome { statement: of.clone(), source: of, outcome, notices: vec![] }, table: None, chart: None, plan }];
+                this.results = vec![ResultTab { outcome: StatementOutcome { statement: of.clone(), source: of, outcome, notices: vec![] }, table: None, chart: None, plan, says: None }];
                 this.active = 0;
                 if this.show != Show::Chart {
                     this.show = Show::Message;
@@ -318,8 +352,8 @@ Find the cause and give me a corrected query:
                 cx.spawn_in(window, async move |this, cx| {
                     let outcomes = db(async move { Ok(session.run_script(&script, limit).await) }).await.unwrap_or_default();
                     let _ = this.update_in(cx, |this, window, cx| {
-                        this.running = None;
-                        this.set_results(outcomes, window, cx);
+                        let took = this.running.take().map(|t| t.elapsed()).unwrap_or_default();
+                        this.set_results(outcomes, took, window, cx);
                     });
                 })
                 .detach();
@@ -327,12 +361,15 @@ Find the cause and give me a corrected query:
         });
     }
 
-    fn set_results(&mut self, outcomes: Vec<StatementOutcome>, window: &mut Window, cx: &mut Context<Self>) {
+    fn set_results(&mut self, outcomes: Vec<StatementOutcome>, took: std::time::Duration, window: &mut Window, cx: &mut Context<Self>) {
         let kind = self.session.kind();
+        for o in &outcomes {
+            cx.emit(QueryEvent::Log(o.statement.clone()));
+        }
+        let (outcomes, summary) = the_ones_to_show(outcomes, took);
         self.results = outcomes
             .into_iter()
             .map(|o| {
-                cx.emit(QueryEvent::Log(o.statement.clone()));
                 let table = match &o.outcome {
                     Outcome::Result(r) if r.has_rows() => {
                         let t = readonly_table(r.columns.clone(), r.rows.clone(), window, cx);
@@ -358,11 +395,17 @@ Find the cause and give me a corrected query:
                     }
                     _ => None,
                 };
-                ResultTab { outcome: o, table, chart: None, plan: None }
+                ResultTab { outcome: o, table, chart: None, plan: None, says: None }
             })
             .collect();
+        if let Some(says) = summary {
+            let outcome = Outcome::Result(QueryResult::default());
+            let about = StatementOutcome { statement: "All statements".into(), source: String::new(), outcome, notices: vec![] };
+            self.results.insert(0, ResultTab { outcome: about, table: None, chart: None, plan: None, says: Some(says) });
+        }
         // Show the last statement's result, or the error that stopped the run.
         self.active = self.results.len().saturating_sub(1);
+        self.tab_scroll.scroll_to_item(self.active);
         // A chart stays in view while its query is changed and run again.
         let has_table = self.results.last().is_some_and(|r| r.table.is_some());
         self.show = match self.show {
@@ -745,9 +788,12 @@ Find the cause and give me a corrected query:
             .bg(p.tab)
             .border_b_1()
             .border_color(p.separator)
+            .id("result-tabs")
+            .overflow_x_scroll()
+            .track_scroll(&self.tab_scroll)
             .children(self.results.iter().enumerate().map(|(i, r)| {
                 let failed = matches!(r.outcome.outcome, Outcome::Error(_));
-                let label: String = r.outcome.statement.chars().take(40).map(|c| if c.is_whitespace() { ' ' } else { c }).collect();
+                let label = sql::short(&r.outcome.statement, 40);
                 div()
                     .id(("result-tab", i))
                     .h(px(26.))
@@ -756,6 +802,7 @@ Find the cause and give me a corrected query:
                     .items_center()
                     .rounded(px(14.))
                     .max_w(px(220.))
+                    .flex_shrink_0()
                     .text_size(UI_TEXT)
                     .text_color(if failed { p.danger } else { p.text })
                     .when(i == self.active, |d| d.bg(p.tab_selected))
@@ -778,6 +825,7 @@ Find the cause and give me a corrected query:
             return v_flex().size_full().child(tabs).child(view).into_any_element();
         }
         let (status, count, message) = match &current.outcome.outcome {
+            _ if current.says.is_some() => (String::new(), String::new(), current.says.clone().unwrap_or_default()),
             Outcome::Result(r) => (format!("{} ms", r.duration_ms), r.summary(), format!("{}\n\n{}", current.outcome.statement, r.summary())),
             Outcome::Error(e) => ("Error".to_string(), String::new(), format!("{}\n\n{e}", current.outcome.statement)),
         };

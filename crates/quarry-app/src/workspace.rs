@@ -432,6 +432,7 @@ pub struct ConnWorkspace {
     assistant: Option<Entity<AssistantPanel>>,
     show_assistant: bool,
     tabs: Vec<Tab>,
+    tab_scroll: ScrollHandle,
     active_tab: Option<usize>,
     /// Tabs that were closed, the newest last.
     closed: Vec<OpenTab>,
@@ -460,6 +461,7 @@ impl ConnWorkspace {
             assistant: None,
             show_assistant: false,
             tabs: vec![],
+            tab_scroll: ScrollHandle::new(),
             active_tab: None,
             closed: vec![],
             kept: OpenTabs::default(),
@@ -748,6 +750,7 @@ impl ConnWorkspace {
             self.tabs[i].content = content;
         }
         self.active_tab = Some(i);
+        self.tab_scroll.scroll_to_item(i);
         self.row_detail.update(cx, |r, cx| r.set_row(None, None, window, cx));
         match self.tabs.get(i).map(|t| &t.content) {
             Some(TabContent::Data(d)) => d.read(cx).focus_handle(cx).focus(window, cx),
@@ -1262,6 +1265,7 @@ impl ConnWorkspace {
             .border_b_1()
             .border_color(p.separator)
             .overflow_x_scroll()
+            .track_scroll(&self.tab_scroll)
             .children(self.tabs.iter().enumerate().map(|(i, t)| {
                 let (title, dirty, tab_icon) = match &t.content {
                     TabContent::Data(d) => {
@@ -1280,6 +1284,7 @@ impl ConnWorkspace {
                     .h(px(26.))
                     .min_w(px(110.))
                     .max_w(px(220.))
+                    .flex_shrink_0()
                     .pl(px(24.))
                     .pr(px(4.))
                     .gap(px(4.))

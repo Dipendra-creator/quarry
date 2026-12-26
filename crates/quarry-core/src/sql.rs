@@ -493,6 +493,16 @@ pub(crate) fn strip_leading_comments(s: &str) -> &str {
     Lex::ANY.without_comments(s)
 }
 
+/// The start of a statement on one line, without comments before it.
+pub fn short(statement: &str, letters: usize) -> String {
+    let mut out: String = strip_leading_comments(statement).split_whitespace().collect::<Vec<_>>().join(" ").chars().take(letters + 1).collect();
+    if out.chars().count() > letters {
+        out.pop();
+        out.push('…');
+    }
+    out
+}
+
 /// Splits a script the way `kind`'s own clients do. SQL Server scripts are
 /// cut into batches at `GO` lines first. Inside a batch, semicolons within
 /// `BEGIN … END` and `CASE … END` do not split, an `ELSE` stays with its
