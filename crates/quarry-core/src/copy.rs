@@ -840,6 +840,21 @@ fn short(e: anyhow::Error, copy: &TableCopy) -> anyhow::Error {
 /// Runs a plan. `progress` hears about each batch; set `cancel` to stop,
 /// which leaves finished tables and drops the unfinished one's rows.
 pub async fn run(source: &Session, target: &Session, plan: &Plan, progress: &(dyn Fn(Progress) + Send + Sync), cancel: &AtomicBool) -> Result<Vec<TableResult>> {
+    run_chosen(source, target, plan, None, progress, cancel).await
+}
+
+/// Rows picked beforehand, by source table, in the order of its plan's columns.
+pub type Chosen = HashMap<TableRef, Vec<Vec<Value>>>;
+
+/// [`run`], writing only `chosen` rows when given.
+pub(crate) async fn run_chosen(
+    source: &Session,
+    target: &Session,
+    plan: &Plan,
+    chosen: Option<Chosen>,
+    progress: &(dyn Fn(Progress) + Send + Sync),
+    cancel: &AtomicBool,
+) -> Result<Vec<TableResult>> {
     target.ensure_writable()?;
     if source.config.id == target.config.id && source.database() == target.database() && plan.tables.iter().any(|t| t.source == t.target) {
         bail!("the source and the target are the same table");
@@ -849,7 +864,7 @@ pub async fn run(source: &Session, target: &Session, plan: &Plan, progress: &(dy
         target.driver().execute(t).await.with_context(|| t.clone())?;
     }
     snapshot(source, true).await;
-    let result = run_tables(source, target, plan, progress, cancel).await;
+    let result = run_tables(source, target, plan, chosen, progress, cancel).await;
     snapshot(source, false).await;
     if target.kind() == DriverKind::Sqlite {
         let _ = target.driver().execute("PRAGMA foreign_keys = ON").await;
@@ -858,7 +873,14 @@ pub async fn run(source: &Session, target: &Session, plan: &Plan, progress: &(dy
     result
 }
 
-async fn run_tables(source: &Session, target: &Session, plan: &Plan, progress: &(dyn Fn(Progress) + Send + Sync), cancel: &AtomicBool) -> Result<Vec<TableResult>> {
+async fn run_tables(
+    source: &Session,
+    target: &Session,
+    plan: &Plan,
+    mut chosen: Option<Chosen>,
+    progress: &(dyn Fn(Progress) + Send + Sync),
+    cancel: &AtomicBool,
+) -> Result<Vec<TableResult>> {
     let mut results: Vec<TableResult> = plan
         .tables
         .iter()
@@ -876,7 +898,8 @@ async fn run_tables(source: &Session, target: &Session, plan: &Plan, progress: &
         }
         let at = |done| Progress { table: t.source.qualified(), done, total: t.rows, tables_done: finished, tables: live };
         progress(at(0));
-        if let Err(e) = copy_table(source, target, t, r, &|n| progress(at(n)), cancel).await {
+        let rows = chosen.as_mut().map(|c| c.remove(&t.source).unwrap_or_default());
+        if let Err(e) = copy_table(source, target, t, r, rows, &|n| progress(at(n)), cancel).await {
             r.error = Some(format!("{e:#}"));
             // A failed read ends PostgreSQL's transaction; look afresh.
             snapshot(source, false).await;
@@ -905,16 +928,30 @@ async fn run_tables(source: &Session, target: &Session, plan: &Plan, progress: &
     Ok(results)
 }
 
-async fn copy_table(source: &Session, target: &Session, t: &TableCopy, r: &mut TableResult, progress: &(dyn Fn(u64) + Send + Sync), cancel: &AtomicBool) -> Result<()> {
+async fn copy_table(
+    source: &Session,
+    target: &Session,
+    t: &TableCopy,
+    r: &mut TableResult,
+    chosen: Option<Vec<Vec<Value>>>,
+    progress: &(dyn Fn(u64) + Send + Sync),
+    cancel: &AtomicBool,
+) -> Result<()> {
     for sql in &t.create {
         target.driver().execute(sql).await.context("could not create the table")?;
     }
     let before = if t.exists { target.count(&t.target, &[]).await? } else { 0 };
-    if t.rows > 0 {
+    let picked = chosen.as_ref().map(|c| c.len() as u64);
+    if picked.unwrap_or(t.rows) > 0 {
+        let mut pages: Vec<Vec<Vec<Value>>> = chosen.unwrap_or_default().chunks(BATCH as usize).map(<[_]>::to_vec).rev().collect();
         let mut reader = Reader::new(source, &t.source, &t.columns, &t.key);
+        reader.done = picked.is_some();
         let mut writer = Writer::begin(target, t).await?;
         let copied: Result<()> = async {
-            while let Some(rows) = reader.next().await? {
+            while let Some(rows) = match pages.pop() {
+                Some(p) => Some(p),
+                None => reader.next().await?,
+            } {
                 if cancel.load(Ordering::Relaxed) {
                     bail!("stopped; its rows were taken out again");
                 }
@@ -931,7 +968,12 @@ async fn copy_table(source: &Session, target: &Session, t: &TableCopy, r: &mut T
         r.copied = writer.written;
         r.warnings.extend(writer.commit().await?);
     }
-    r.source_rows = source.count(&t.source, &[]).await?.min(if t.rows == 0 { 0 } else { u64::MAX });
+    r.source_rows = match picked {
+        Some(n) => n,
+        // Structure only.
+        None if t.rows == 0 => 0,
+        None => source.count(&t.source, &[]).await?,
+    };
     r.target_rows = target.count(&t.target, &[]).await?.saturating_sub(before);
     for sql in &t.after_rows {
         if let Err(e) = target.driver().execute(sql).await {

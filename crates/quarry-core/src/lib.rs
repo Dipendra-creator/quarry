@@ -20,6 +20,7 @@ pub mod shell_env;
 pub mod sql;
 pub mod ssh;
 pub mod store;
+pub mod testcopy;
 pub mod transfer;
 pub mod types;
 pub mod undo;
