@@ -11,6 +11,7 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use quarry_core::chart::count;
 use quarry_core::copy::{self, IfExists, Options, Plan, Progress, TableResult};
 use quarry_core::{ItemKind, Session, TableRef, compare, dump};
 use tokio::sync::mpsc;
@@ -171,7 +172,7 @@ impl Copy {
         let live: Vec<_> = plan.tables.iter().filter(|t| t.blocked.is_none()).collect();
         let new = live.iter().filter(|t| !t.exists).count();
         let added = live.len() - new;
-        let mut text = format!("This makes {new} table{} in {} and writes {} rows there.", if new == 1 { "" } else { "s" }, target.name(), plan.total_rows());
+        let mut text = format!("This makes {new} table{} in {} and writes {} there.", if new == 1 { "" } else { "s" }, target.name(), count(plan.total_rows(), "row"));
         if added > 0 {
             text.push_str(&format!(" {added} of the tables are already there; their rows are added to what is in them."));
         }
@@ -227,8 +228,8 @@ impl Copy {
                             }
                             let _ = tx.send(Step::Checking(format!("Checking every row of {}...", t.source.name)));
                             let same = match compare::rows(&source, &t.source, &target, &t.target, 0).await {
-                                Ok(d) if d.is_equal() => Ok(format!("{} rows checked, all the same", d.same)),
-                                Ok(d) => Err(format!("{} rows the same, {} differ, {} missing, {} extra", d.same, d.changed, d.only_source, d.only_target)),
+                                Ok(d) if d.is_equal() => Ok(format!("{} checked, all the same", count(d.same, "row"))),
+                                Ok(d) => Err(format!("{} the same, {} differ, {} missing, {} extra", count(d.same, "row"), d.changed, d.only_source, d.only_target)),
                                 Err(e) => Err(format!("could not be checked: {e:#}")),
                             };
                             c.rows.push((r.table.clone(), same));
@@ -300,8 +301,8 @@ impl Copy {
             .child(v_flex().id("plan").max_h(px(260.)).overflow_y_scroll().border_1().border_color(p.border).rounded(px(4.)).children(plan.tables.iter().enumerate().map(|(i, t)| {
                 let (what, color) = match (&t.blocked, t.exists) {
                     (Some(why), _) => (format!("Left out: {why}"), p.danger),
-                    (None, true) => (format!("{} rows added to the table that is there", t.rows), p.primary_key),
-                    (None, false) => (format!("New table, {} rows", t.rows), p.secondary_text),
+                    (None, true) => (format!("{} added to the table that is there", count(t.rows, "row")), p.primary_key),
+                    (None, false) => (format!("New table, {}", count(t.rows, "row")), p.secondary_text),
                 };
                 v_flex()
                     .id(("plan", i))
@@ -349,13 +350,13 @@ pub fn render_results(done: &[TableResult], cx: &App) -> Div {
     let rows: u64 = done.iter().map(|r| r.copied).sum();
     v_flex()
         .gap(px(8.))
-        .child(outcome(&if ok == done.len() { Ok(format!("Done: {ok} tables, {rows} rows.")) } else { Err(format!("{ok} of {} tables were copied whole, {rows} rows. The others are listed below.", done.len())) }, cx))
+        .child(outcome(&if ok == done.len() { Ok(format!("Done: {}, {}.", count(ok as u64, "table"), count(rows, "row"))) } else { Err(format!("{ok} of {} tables were copied whole, {}. The others are listed below.", done.len(), count(rows, "row"))) }, cx))
         .child(v_flex().id("results").max_h(px(300.)).overflow_y_scroll().border_1().border_color(p.border).rounded(px(4.)).children(done.iter().enumerate().map(|(i, r)| {
             let (text, color) = match (&r.error, &r.skipped) {
                 (Some(e), _) => (e.clone(), p.danger),
                 (_, Some(s)) => (format!("Left out: {s}"), p.primary_key),
-                _ if r.complete() => (format!("{} rows, as many as were read", r.copied), p.success),
-                _ => (format!("{} rows were read and {} are there", r.source_rows, r.target_rows), p.danger),
+                _ if r.complete() => (format!("{}, as many as were read", count(r.copied, "row")), p.success),
+                _ => (format!("read {}, and {} there", count(r.source_rows, "row"), count(r.target_rows, "row")), p.danger),
             };
             v_flex()
                 .id(("result", i))
@@ -422,7 +423,7 @@ impl Render for Copy {
                 .when(!c.rows.is_empty(), |d| {
                     let bad = c.rows.iter().filter(|(_, r)| r.is_err()).count();
                     d.child(section("EVERY ROW COMPARED WITH THE SOURCE", cx))
-                        .when(bad == 0, |d| d.child(outcome(&Ok(format!("All rows of {} tables are the same on both sides.", c.rows.len())), cx)))
+                        .when(bad == 0, |d| d.child(outcome(&Ok(format!("All rows of {} are the same on both sides.", count(c.rows.len() as u64, "table"))), cx)))
                         .children(c.rows.iter().filter(|(_, r)| r.is_err()).map(|(t, r)| outcome(&Err(format!("{t}: {}", r.as_ref().unwrap_err())), cx)))
                 })
                 .when(!c.modules_made.is_empty(), |d| d.child(hint(format!("Views and functions made too: {}.", c.modules_made.join(", ")), cx)))

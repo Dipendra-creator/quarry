@@ -80,29 +80,13 @@ fn show(found: Vec<Finding>, go: Option<Go>, window: &mut Window, cx: &mut App) 
     let found = Rc::new(found);
     window.open_dialog(cx, move |dialog, _, cx| {
         let p = cx.palette().clone();
-        let several = found.windows(2).any(|w| w[0].statement != w[1].statement);
         let go = go.clone();
         let title = if go.is_some() { "This can do harm" } else { "What this would do" };
         dialog.title(title).w(px(640.)).child(
             v_flex()
                 .gap(px(12.))
                 .text_size(UI_TEXT)
-                .child(v_flex().id("findings").max_h(px(420.)).overflow_y_scroll().gap(px(12.)).children(found.iter().enumerate().map(|(i, f)| {
-                    let first = i == 0 || found[i - 1].statement != f.statement;
-                    v_flex()
-                        .gap(px(4.))
-                        .when(several && first, |d| {
-                            let line: String = f.statement.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(120).collect();
-                            d.child(div().font_family(MONO).text_size(px(11.)).text_color(p.secondary_text).child(line))
-                        })
-                        .child(
-                            h_flex()
-                                .items_start()
-                                .gap(px(10.))
-                                .child(div().w(px(70.)).flex_shrink_0().font_weight(FontWeight::MEDIUM).text_color(level_color(f.level, &p)).child(f.level.label()))
-                                .child(v_flex().flex_1().min_w(px(0.)).gap(px(6.)).child(f.what.clone()).children(f.safer.clone().map(|s| safer(i, s, &p)))),
-                        )
-                })))
+                .child(list(&found, &p).max_h(px(420.)))
                 .child(
                     h_flex()
                         .justify_end()
@@ -118,6 +102,27 @@ fn show(found: Vec<Finding>, go: Option<Go>, window: &mut Window, cx: &mut App) 
                 ),
         )
     });
+}
+
+/// Each finding with its level, and its statement when there are several.
+pub fn list(found: &[Finding], p: &Palette) -> Stateful<Div> {
+    let several = found.windows(2).any(|w| w[0].statement != w[1].statement);
+    v_flex().id("findings").overflow_y_scroll().gap(px(12.)).children(found.iter().enumerate().map(|(i, f)| {
+        let first = i == 0 || found[i - 1].statement != f.statement;
+        v_flex()
+            .gap(px(4.))
+            .when(several && first, |d| {
+                let line: String = f.statement.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(120).collect();
+                d.child(div().font_family(MONO).text_size(px(11.)).text_color(p.secondary_text).child(line))
+            })
+            .child(
+                h_flex()
+                    .items_start()
+                    .gap(px(10.))
+                    .child(div().w(px(70.)).flex_shrink_0().font_weight(FontWeight::MEDIUM).text_color(level_color(f.level, p)).child(f.level.label()))
+                    .child(v_flex().flex_1().min_w(px(0.)).gap(px(6.)).child(f.what.clone()).children(f.safer.clone().map(|s| safer(i, s, p)))),
+            )
+    }))
 }
 
 /// The other way: SQL in a box with Copy, or words.

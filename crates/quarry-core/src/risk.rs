@@ -73,7 +73,7 @@ impl Facts {
     fn text(&self) -> String {
         let rows = match self.rows {
             Some(1) => "1 row".to_string(),
-            Some(r) => format!("about {} rows", crate::chart::full(r as f64)),
+            Some(r) => format!("about {}", crate::chart::count(r as u64, "row")),
             None => return "of unknown size".into(),
         };
         match self.bytes {
@@ -669,6 +669,8 @@ fn replace_word(statement: &str, word: &str, with: &str) -> Option<String> {
         let edge = |c: Option<char>| c.is_none_or(|c| c.is_whitespace());
         edge(upper[..*i].chars().last()) && edge(upper[i + word.len()..].chars().next())
     })?;
+    // In the same case as the word it replaces.
+    let with = if statement[at..at + word.len()] == word.to_ascii_lowercase() { with.to_ascii_lowercase() } else { with.into() };
     Some(format!("{}{with}{}", &statement[..at], &statement[at + word.len()..]))
 }
 
@@ -726,7 +728,7 @@ mod tests {
         assert_eq!(version("8.0.36-28"), (8, 0, 36));
         assert_eq!(version("PostgreSQL 17.12"), (17, 12, 0));
         assert_eq!(version("10.11.6-MariaDB"), (10, 11, 6));
-        assert_eq!(replace_word("create index my_index on t (a)", "INDEX", "INDEX CONCURRENTLY").as_deref(), Some("create INDEX CONCURRENTLY my_index on t (a)"));
+        assert_eq!(replace_word("create index my_index on t (a)", "INDEX", "INDEX CONCURRENTLY").as_deref(), Some("create index concurrently my_index on t (a)"));
         assert_eq!(duration(61), "61 seconds");
         assert_eq!(duration(600), "10 minutes");
     }

@@ -864,7 +864,7 @@ impl DataView {
             })
             .await;
             let _ = cx.update(|window, cx| match r {
-                Ok(n) => prompt::info("Export finished", &format!("Exported {n} rows."), window, cx),
+                Ok(n) => prompt::info("Export finished", &format!("Exported {}.", quarry_core::chart::count(n as u64, "row")), window, cx),
                 Err(e) => prompt::error("Export failed", &format!("{e:#}"), window, cx),
             });
         })
@@ -1018,8 +1018,8 @@ impl DataView {
             let shown = self.table.read(cx).delegate().rows.len() as u64;
             match self.total {
                 Some(t) if self.offset > 0 || t > shown => format!("{}-{} of {} rows", self.offset + 1, self.offset + shown, t),
-                Some(t) => format!("{t} {}", if t == 1 { "row" } else { "rows" }),
-                None => format!("{shown} rows"),
+                Some(t) => quarry_core::chart::count(t, "row"),
+                None => quarry_core::chart::count(shown, "row"),
             }
         };
         let editable = self.editable();

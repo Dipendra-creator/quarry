@@ -389,6 +389,11 @@ pub fn compact(n: f64) -> String {
     format!("{}{unit}", s.strip_suffix(".0").unwrap_or(&s))
 }
 
+/// "1 row", "1,200 rows".
+pub fn count(n: u64, one: &str) -> String {
+    format!("{} {one}{}", full(n as f64), if n == 1 { "" } else { "s" })
+}
+
 /// Every digit that means something: 1,234,567.89
 pub fn full(n: f64) -> String {
     let a = n.abs();

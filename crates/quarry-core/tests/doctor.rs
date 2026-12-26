@@ -75,7 +75,7 @@ async fn sqlite_ailments() {
     let s = fresh(DriverKind::Sqlite, "doctorlite").await.unwrap();
     run(&s, "PRAGMA foreign_keys = OFF; CREATE TABLE a (id integer primary key); CREATE TABLE b (id integer primary key, a_id int references a (id)); INSERT INTO b VALUES (1, 99);").await;
     let r = examine(&s, None).await.unwrap();
-    assert!(found(&r, "Rows that point to nothing").is_some_and(|p| p.about[0].contains("1 rows")), "{r:#?}");
+    assert!(found(&r, "Rows that point to nothing").is_some_and(|p| p.about[0].ends_with(": 1 row")), "{r:#?}");
     assert!(r.fine.iter().any(|f| f.contains("not damaged")), "{r:#?}");
 }
 
@@ -89,6 +89,7 @@ async fn slow_queries_where_the_server_counts_them() {
             s.execute("SELECT id FROM t WHERE id > 0").await.unwrap();
         }
         let r = examine(&s, s.schema().as_deref()).await.unwrap();
+        assert!(!r.slow.iter().any(|q| q.sql.to_lowercase().contains("information_schema.")), "{kind:?}: {:#?}", r.slow);
         assert!(r.slow.iter().any(|q| q.calls >= 3 && q.total_ms >= q.mean_ms && q.mean_ms > 0.), "{kind:?}: {:#?} {:#?}", r.slow, r.skipped);
         drop_db(kind, s).await;
     }

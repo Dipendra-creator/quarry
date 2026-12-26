@@ -83,6 +83,19 @@ through `quarry-ai`.
 - `ssh` opens a `russh` session and forwards a local port. It accepts host keys found in
   `~/.ssh/known_hosts`, remembers new keys in Quarry's own `known_hosts`, and refuses a
   key that changed.
+- `undo` keeps the rows of each save as they were, in memory, and puts them back in one
+  transaction after checking that nobody changed them since.
+- `types` translates column types between engines through a common form. `copy` plans and
+  runs a copy of tables, `compare` finds differences in structure and rows, and `dump`
+  writes a database as an SQL script. `testcopy` builds on `copy`: it picks some rows and
+  every row they point to, and replaces values with stand-ins from a keyed hash.
+- `backup` runs the vendor's tools, through a tunnel when the connection has one, or
+  `dump`. `Schedule` decides when an automatic backup is due; the app's timer asks it.
+- `risk` parses a statement (`sqlparser`) and reads table sizes and open transactions.
+  Its tests compare what it says with what real servers do. `doctor` examines a database.
+- `chart` turns a result into labels and series, and keeps `dashboards.json`. It draws
+  nothing.
+- `transfer` writes and reads the locked file of connections (`age`, scrypt passphrase).
 - `runtime()` is a shared Tokio runtime for hosts that are not built on Tokio, such as
   GPUI.
 
@@ -107,7 +120,11 @@ segmented footers, pill tabs and driver badges.
 | `guard.rs` | Safe-mode confirmation |
 | `preferences.rs`, `shortcuts.rs` | Preferences and keyboard shortcuts |
 | `backup.rs` | Backup and restore |
-| `theme.rs` | Light and dark colors (`Palette`) |
+| `saved_changes.rs` | What was saved, with undo |
+| `risk.rs` | The question before a risky change |
+| `charts.rs`, `dashboards.rs` | The chart view and its menus, and the Dashboards window |
+| `tools/` | The Tools window: a file per page, and `endpoint.rs`, the "which database?" picker |
+| `theme.rs` | The looks, light and dark (`Palette`), with a test of their contrast |
 | `actions.rs` | Keyboard actions and their default shortcuts |
 | `assistant.rs` | AI assistant pane and change approvals |
 | `update.rs` | Self-update from GitHub releases |

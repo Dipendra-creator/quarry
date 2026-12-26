@@ -247,10 +247,10 @@ async fn run_script(c: ConnectionConfig, script: &str) -> Result<String> {
     if let Some(o) = out.last() {
         if let Outcome::Error(e) = &o.outcome {
             let statement: String = o.statement.chars().take(200).collect();
-            bail!("stopped after {} statements, at:\n{statement}\n{e}", out.len() - 1);
+            bail!("stopped after {}, at:\n{statement}\n{e}", crate::chart::count(out.len() as u64 - 1, "statement"));
         }
     }
-    Ok(format!("Ran {} statements", out.len()))
+    Ok(format!("Ran {}", crate::chart::count(out.len() as u64, "statement")))
 }
 
 async fn restore_here(c: ConnectionConfig, path: PathBuf) -> Result<String> {

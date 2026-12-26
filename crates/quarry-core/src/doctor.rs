@@ -4,7 +4,7 @@
 use anyhow::Result;
 use serde::Serialize;
 
-use crate::chart::full;
+use crate::chart::{count, full};
 use crate::model::DriverKind;
 use crate::risk::{Level, duration};
 use crate::schema::{ItemKind, TableRef, TableStructure};
@@ -164,6 +164,12 @@ impl Exam<'_> {
         for r in rows.unwrap_or_default() {
             let n = |i: usize| r.get(i).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.);
             let sql = r.first().map(|s| s.split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default();
+            if about_the_server(&sql) {
+                continue;
+            }
+            if self.r.slow.len() == 15 {
+                break;
+            }
             self.r.slow.push(SlowQuery { sql, calls: n(1) as u64, total_ms: n(2), mean_ms: n(3) });
         }
     }
@@ -204,7 +210,7 @@ impl Exam<'_> {
 
         let sql = format!(
             "SELECT relname, seq_scan, seq_tup_read / seq_scan, n_live_tup FROM pg_stat_user_tables WHERE schemaname = {in_schema} AND seq_scan > 50 AND n_live_tup > 10000 \
-             AND seq_scan > coalesce(idx_scan, 0) ORDER BY seq_tup_read DESC LIMIT 15"
+             AND seq_scan > coalesce(idx_scan, 0) ORDER BY seq_tup_read DESC LIMIT 60"
         );
         if let Some(rows) = self.rows("Whole-table reads", &sql).await {
             let about = rows.iter().map(|r| format!("{}: read whole {} times, {} rows each", r[0], num(&r[1]), num(&r[2]))).collect();
@@ -213,7 +219,7 @@ impl Exam<'_> {
 
         let sql = format!(
             "SELECT relname, n_dead_tup, n_live_tup, coalesce(greatest(last_vacuum, last_autovacuum)::date::text, 'never') FROM pg_stat_user_tables \
-             WHERE schemaname = {in_schema} AND n_dead_tup > 10000 AND n_dead_tup > n_live_tup * 0.2 ORDER BY n_dead_tup DESC LIMIT 15"
+             WHERE schemaname = {in_schema} AND n_dead_tup > 10000 AND n_dead_tup > n_live_tup * 0.2 ORDER BY n_dead_tup DESC LIMIT 60"
         );
         if let Some(rows) = self.rows("Dead rows", &sql).await {
             let about = rows.iter().map(|r| format!("{}: {} dead beside {} live rows, last cleaned: {}", r[0], num(&r[1]), num(&r[2]), r[3])).collect();
@@ -255,13 +261,15 @@ impl Exam<'_> {
             self.check(Level::Danger, "Transaction numbers are running out", "PostgreSQL stops taking writes when they do. Autovacuum is not keeping up.", about, vec!["VACUUM (FREEZE);".into()], "Transaction numbers are far from running out.");
         }
 
-        let installed = self.rows("Slow queries", "SELECT count(*) FROM pg_extension WHERE extname = 'pg_stat_statements'").await.is_some_and(|r| r[0][0] != "0");
-        if installed {
+        let sql = "SELECT n.nspname FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'pg_stat_statements'";
+        let home = self.rows("Slow queries", sql).await.and_then(|r| r.into_iter().next()?.into_iter().next());
+        if let Some(home) = home {
+            let counts = self.table(&home, "pg_stat_statements");
             let time = if self.s.server_version.trim_start_matches(|c: char| !c.is_ascii_digit()).split('.').next().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) >= 13 { "exec_time" } else { "time" };
             let rows = self
                 .rows(
                     "Slow queries",
-                    &format!("SELECT query, calls, total_{time}, mean_{time} FROM pg_stat_statements WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) ORDER BY total_{time} DESC LIMIT 15"),
+                    &format!("SELECT query, calls, total_{time}, mean_{time} FROM {counts} WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) ORDER BY total_{time} DESC LIMIT 60"),
                 )
                 .await;
             self.slow(rows);
@@ -302,7 +310,7 @@ impl Exam<'_> {
         }
         // A digest table that is switched off is empty, or missing.
         let sql = "SELECT digest_text, count_star, sum_timer_wait / 1e9, avg_timer_wait / 1e9 FROM performance_schema.events_statements_summary_by_digest \
-                   WHERE schema_name = DATABASE() AND digest_text IS NOT NULL ORDER BY sum_timer_wait DESC LIMIT 15";
+                   WHERE schema_name = DATABASE() AND digest_text IS NOT NULL ORDER BY sum_timer_wait DESC LIMIT 60";
         let rows = self.rows("Slow queries", sql).await;
         if rows.as_ref().is_some_and(|r| r.is_empty()) {
             self.r.skipped.push(if maria { "Slow queries: the server does not keep count of them. Set performance_schema=ON in its configuration and restart it." } else { "Slow queries: the server has counted none in this database." }.into());
@@ -364,7 +372,7 @@ impl Exam<'_> {
             let about = rows.iter().map(|r| format!("session {}, {}, for {}", r[0], r[1], duration(r[2].parse().unwrap_or(0)))).collect();
             self.check(Level::Danger, "Transactions left open", "They keep locks, and the log cannot be cleared. Usually an app forgot to commit.", about, vec![], "No transaction has been open for long.");
         }
-        let sql = "SELECT TOP 15 SUBSTRING(t.text, s.statement_start_offset / 2 + 1, (CASE s.statement_end_offset WHEN -1 THEN DATALENGTH(t.text) ELSE s.statement_end_offset END - s.statement_start_offset) / 2 + 1), \
+        let sql = "SELECT TOP 60 SUBSTRING(t.text, s.statement_start_offset / 2 + 1, (CASE s.statement_end_offset WHEN -1 THEN DATALENGTH(t.text) ELSE s.statement_end_offset END - s.statement_start_offset) / 2 + 1), \
                    s.execution_count, s.total_elapsed_time / 1000.0, s.total_elapsed_time / 1000.0 / s.execution_count FROM sys.dm_exec_query_stats s CROSS APPLY sys.dm_exec_sql_text(s.sql_handle) t \
                    WHERE t.dbid = DB_ID() OR t.dbid IS NULL ORDER BY s.total_elapsed_time DESC";
         let rows = self.rows("Slow queries", sql).await;
@@ -377,7 +385,7 @@ impl Exam<'_> {
             self.check(Level::Danger, "The file is damaged", "Take a copy of it now, then restore a backup or rescue what can be read.", bad, vec![], "The file is not damaged.");
         }
         if let Some(rows) = self.rows("Broken links", "SELECT \"table\", parent, COUNT(*) FROM pragma_foreign_key_check GROUP BY 1, 2").await {
-            self.check(Level::Danger, "Rows that point to nothing", "SQLite enforces links between tables only when an app asks it to, with PRAGMA foreign_keys = ON.", rows.iter().map(|r| format!("{} to {}: {} rows", r[0], r[1], num(&r[2]))).collect(), vec![], "Every link points to a row.");
+            self.check(Level::Danger, "Rows that point to nothing", "SQLite enforces links between tables only when an app asks it to, with PRAGMA foreign_keys = ON.", rows.iter().map(|r| format!("{} to {}: {}", r[0], r[1], count(r[2].parse().unwrap_or(0), "row"))).collect(), vec![], "Every link points to a row.");
         }
         if let Some(rows) = self.rows("Free room", "SELECT (SELECT freelist_count FROM pragma_freelist_count), (SELECT page_count FROM pragma_page_count), (SELECT page_size FROM pragma_page_size)").await {
             let n = |i: usize| rows[0][i].parse::<f64>().unwrap_or(0.);
@@ -416,7 +424,7 @@ pub fn milliseconds(ms: f64) -> String {
 impl Report {
     /// The report as Markdown, to keep or to send on.
     pub fn markdown(&self, name: &str, when: &str) -> String {
-        let mut out = format!("# Report on {name}\n\n{when}. {} tables examined by Quarry, which only read.\n", self.tables);
+        let mut out = format!("# Report on {name}\n\n{when}. {} examined by Quarry, which only read.\n", count(self.tables as u64, "table"));
         if self.problems.is_empty() {
             out.push_str("\nNo problems found.\n");
         }
@@ -441,5 +449,33 @@ impl Report {
             }
         }
         out
+    }
+}
+
+/// Quarry's own look at the catalog, or another client's: not a query to
+/// make faster, so not in the list of slow ones.
+fn about_the_server(sql: &str) -> bool {
+    let sql = sql.to_ascii_lowercase().replace(['`', '"', '[', ']'], "").replace(" . ", ".");
+    let catalog = |t: &str| ["pg_", "information_schema.", "performance_schema.", "sys."].iter().any(|s| t.trim_start_matches(['(', ' ']).starts_with(s));
+    sql.starts_with("show ") || ["from ", "join "].iter().any(|word| sql.split(word).skip(1).any(catalog))
+}
+
+/// "once", "3 times".
+pub fn times(n: u64) -> String {
+    if n == 1 { "once".into() } else { format!("{} times", full(n as f64)) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn catalog_queries_are_not_slow_queries() {
+        assert!(about_the_server("SELECT a FROM pg_catalog.pg_class c JOIN t ON x"));
+        assert!(about_the_server("SELECT `a` FROM `information_schema` . `tables` WHERE ?"));
+        assert!(about_the_server("select 1 from x join sys.indexes i on 1 = 1"));
+        assert!(!about_the_server("SELECT * FROM orders WHERE note = 'pg_class'"));
+        assert!(!about_the_server("SELECT * FROM system_events JOIN pages p ON p.id = 1"));
+        assert_eq!((times(1), times(1200)), ("once".into(), "1,200 times".into()));
     }
 }

@@ -334,7 +334,7 @@ impl Sidebar {
                             })
                             .await;
                             let _ = this.update_in(cx, |_, window, cx| match r {
-                                Ok(n) => prompt::info("Import finished", &format!("Imported {n} rows into {}.", item.name()), window, cx),
+                                Ok(n) => prompt::info("Import finished", &format!("Imported {} into {}.", quarry_core::chart::count(n as u64, "row"), item.name()), window, cx),
                                 Err(e) => prompt::error("Import failed", &format!("{e:#}"), window, cx),
                             });
                         })

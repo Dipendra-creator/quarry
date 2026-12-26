@@ -2,20 +2,20 @@
   <title>Quarry: the open-source, AI-native database client</title>
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#0A0F1F"/>
-      <stop offset="1" stop-color="#101A33"/>
+      <stop offset="0" stop-color="#0C1614"/>
+      <stop offset="1" stop-color="#13231F"/>
     </linearGradient>
     <radialGradient id="glowBlue" cx="0.16" cy="0.18" r="0.55">
-      <stop offset="0" stop-color="#2465DA" stop-opacity="0.45"/>
-      <stop offset="1" stop-color="#2465DA" stop-opacity="0"/>
+      <stop offset="0" stop-color="#0B7A6E" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#0B7A6E" stop-opacity="0"/>
     </radialGradient>
     <radialGradient id="glowViolet" cx="0.92" cy="1" r="0.5">
-      <stop offset="0" stop-color="#7C3AED" stop-opacity="0.32"/>
-      <stop offset="1" stop-color="#7C3AED" stop-opacity="0"/>
+      <stop offset="0" stop-color="#B4530A" stop-opacity="0.32"/>
+      <stop offset="1" stop-color="#B4530A" stop-opacity="0"/>
     </radialGradient>
     <linearGradient id="ai" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#60A5FA"/>
-      <stop offset="1" stop-color="#C084FC"/>
+      <stop offset="0" stop-color="#5EEAD4"/>
+      <stop offset="1" stop-color="#FBBF24"/>
     </linearGradient>
     <linearGradient id="disc" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#4F8DFB"/>
@@ -103,17 +103,17 @@
     <rect x="487" y="380" width="98" height="28" rx="14" fill="#FFFFFF" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.12"/>
     <circle cx="502" cy="394" r="4.5" fill="#00ED64"/>
     <text x="513" y="399">MongoDB</text>
-    <rect x="593" y="380" width="52" height="28" rx="14" fill="url(#ai)" fill-opacity="0.22" stroke="#A78BFA" stroke-opacity="0.5"/>
-    <text x="605" y="399" fill="#E9DDFF">MCP</text>
+    <rect x="593" y="380" width="52" height="28" rx="14" fill="url(#ai)" fill-opacity="0.22" stroke="#5EEAD4" stroke-opacity="0.5"/>
+    <text x="605" y="399" fill="#D9FBF4">MCP</text>
   </g>
 
   <!-- The app, in miniature -->
   <g transform="translate(684 52)" class="ui">
-    <rect width="548" height="336" rx="12" fill="#1B1B1D" filter="url(#shadow)"/>
+    <rect width="548" height="336" rx="12" fill="#1D1C1A" filter="url(#shadow)"/>
     <g clip-path="url(#win)">
-      <rect width="548" height="336" fill="#1B1B1D"/>
+      <rect width="548" height="336" fill="#1D1C1A"/>
       <!-- title bar -->
-      <rect width="548" height="38" fill="#232326"/>
+      <rect width="548" height="38" fill="#262421"/>
       <rect y="37.5" width="548" height="1" fill="#111113"/>
       <g fill="none" stroke="#3A3A40">
         <rect x="10" y="8" width="58" height="22" rx="11"/>
@@ -125,45 +125,45 @@
         <rect x="86" y="15" width="8" height="8" rx="2"/><rect x="101" y="15" width="8" height="8" rx="2"/><rect x="116" y="15" width="8" height="8" rx="2"/>
         <rect x="453" y="15" width="8" height="8" rx="2"/><rect x="468" y="15" width="8" height="8" rx="2"/>
       </g>
-      <rect x="489" y="11" width="16" height="16" rx="8" fill="#3B82F7" fill-opacity="0.25"/>
-      <path class="spark" d="M497 13.5l1.6 4 4 1.5-4 1.5-1.6 4-1.6-4-4-1.5 4-1.5z" fill="#93C5FD"/>
-      <rect x="182" y="8" width="184" height="22" rx="6" fill="#0F5132"/>
+      <rect x="489" y="11" width="16" height="16" rx="8" fill="#1FA594" fill-opacity="0.25"/>
+      <path class="spark" d="M497 13.5l1.6 4 4 1.5-4 1.5-1.6 4-1.6-4-4-1.5 4-1.5z" fill="#99F6E4"/>
+      <rect x="182" y="8" width="184" height="22" rx="6" fill="#26302C"/>
       <text class="mono" x="274" y="23" font-size="10.5" fill="#DAEBC2" text-anchor="middle">MySQL 8.4 : shop</text>
 
       <!-- sidebar -->
-      <rect y="38" width="118" height="298" fill="#222225"/>
+      <rect y="38" width="118" height="298" fill="#242320"/>
       <rect x="117.5" y="38" width="1" height="298" fill="#2E2E33"/>
       <rect x="8" y="47" width="102" height="16" rx="4" fill="#2C2C30"/>
       <text x="16" y="58.5" font-size="8.5" fill="#7B7F88">Search for item…</text>
       <text x="10" y="80" font-size="8" font-weight="700" fill="#8A8F99" letter-spacing="0.6">TABLES (7)</text>
-      <rect x="4" y="154" width="110" height="16" rx="3" fill="#0B4A78"/>
+      <rect x="4" y="154" width="110" height="16" rx="3" fill="#17685E"/>
       <g font-size="10" fill="#D5D5D5">
-        <rect x="12" y="89" width="9" height="7" rx="1.5" fill="#3B82F7"/><text x="26" y="96">categories</text>
-        <rect x="12" y="106" width="9" height="7" rx="1.5" fill="#3B82F7"/><text x="26" y="113">customers</text>
-        <rect x="12" y="123" width="9" height="7" rx="1.5" fill="#3B82F7"/><text x="26" y="130">employees</text>
-        <rect x="12" y="140" width="9" height="7" rx="1.5" fill="#3B82F7"/><text x="26" y="147">order_items</text>
-        <rect x="12" y="157" width="9" height="7" rx="1.5" fill="#93C5FD"/><text x="26" y="164" fill="#FFFFFF">orders</text>
-        <rect x="12" y="174" width="9" height="7" rx="1.5" fill="#3B82F7"/><text x="26" y="181">products</text>
-        <rect x="12" y="191" width="9" height="7" rx="1.5" fill="#3B82F7"/><text x="26" y="198">reviews</text>
+        <rect x="12" y="89" width="9" height="7" rx="1.5" fill="#1FA594"/><text x="26" y="96">categories</text>
+        <rect x="12" y="106" width="9" height="7" rx="1.5" fill="#1FA594"/><text x="26" y="113">customers</text>
+        <rect x="12" y="123" width="9" height="7" rx="1.5" fill="#1FA594"/><text x="26" y="130">employees</text>
+        <rect x="12" y="140" width="9" height="7" rx="1.5" fill="#1FA594"/><text x="26" y="147">order_items</text>
+        <rect x="12" y="157" width="9" height="7" rx="1.5" fill="#99F6E4"/><text x="26" y="164" fill="#FFFFFF">orders</text>
+        <rect x="12" y="174" width="9" height="7" rx="1.5" fill="#1FA594"/><text x="26" y="181">products</text>
+        <rect x="12" y="191" width="9" height="7" rx="1.5" fill="#1FA594"/><text x="26" y="198">reviews</text>
       </g>
       <text x="10" y="222" font-size="8" font-weight="700" fill="#8A8F99" letter-spacing="0.6">VIEWS (2)</text>
       <g font-size="10" fill="#D5D5D5">
-        <circle cx="16.5" cy="234" r="3.5" fill="none" stroke="#3B82F7" stroke-width="1.6"/><text x="26" y="237.5">customer_order_s…</text>
-        <circle cx="16.5" cy="251" r="3.5" fill="none" stroke="#3B82F7" stroke-width="1.6"/><text x="26" y="254.5">product_ratings</text>
+        <circle cx="16.5" cy="234" r="3.5" fill="none" stroke="#1FA594" stroke-width="1.6"/><text x="26" y="237.5">customer_order_s…</text>
+        <circle cx="16.5" cy="251" r="3.5" fill="none" stroke="#1FA594" stroke-width="1.6"/><text x="26" y="254.5">product_ratings</text>
       </g>
       <text x="10" y="278" font-size="8" font-weight="700" fill="#8A8F99" letter-spacing="0.6">FUNCTIONS (1)</text>
       <text x="26" y="295" font-size="10" fill="#D5D5D5">order_count</text>
-      <text x="12" y="295" font-size="9" font-weight="700" fill="#3B82F7" font-style="italic">f</text>
+      <text x="12" y="295" font-size="9" font-weight="700" fill="#1FA594" font-style="italic">f</text>
 
       <!-- data grid -->
       <rect x="118" y="38" width="220" height="22" fill="#2A2A2D"/>
-      <rect x="124" y="42" width="66" height="15" rx="7.5" fill="#1B1B1D"/>
+      <rect x="124" y="42" width="66" height="15" rx="7.5" fill="#1D1C1A"/>
       <text x="157" y="53" font-size="9" fill="#E6E6E6" text-anchor="middle">orders</text>
       <rect x="118" y="60" width="220" height="18" fill="#262629"/>
       <g font-size="9" font-weight="700" fill="#E6E6E6">
         <text x="126" y="72.5">id</text><text x="156" y="72.5">customer</text><text x="226" y="72.5">status</text><text x="332" y="72.5" text-anchor="end">total</text>
       </g>
-      <g fill="#222225">
+      <g fill="#242320">
         <rect x="118" y="95" width="220" height="17"/><rect x="118" y="129" width="220" height="17"/><rect x="118" y="163" width="220" height="17"/>
         <rect x="118" y="197" width="220" height="17"/><rect x="118" y="231" width="220" height="17"/><rect x="118" y="265" width="220" height="17"/>
         <rect x="118" y="299" width="220" height="17"/>
@@ -189,13 +189,13 @@
       <!-- AI assistant pane -->
       <rect x="338" y="38" width="210" height="298" fill="#1E1E21"/>
       <rect x="338" y="38" width="1" height="298" fill="#2E2E33"/>
-      <path d="M350 45.5l1.5 3.8 3.8 1.5-3.8 1.5-1.5 3.8-1.5-3.8-3.8-1.5 3.8-1.5z" fill="#60A5FA"/>
+      <path d="M350 45.5l1.5 3.8 3.8 1.5-3.8 1.5-1.5 3.8-1.5-3.8-3.8-1.5 3.8-1.5z" fill="#5EEAD4"/>
       <text x="361" y="54" font-size="10.5" font-weight="600" fill="#F2F2F2">AI Assistant</text>
       <text x="538" y="54" font-size="9" fill="#7B7F88" text-anchor="end">Claude Code</text>
       <rect x="338" y="62" width="210" height="1" fill="#2E2E33"/>
 
       <g class="s1">
-        <rect x="398" y="70" width="142" height="22" rx="8" fill="#243140"/>
+        <rect x="398" y="70" width="142" height="22" rx="8" fill="#1F3632"/>
         <text x="469" y="84.5" font-size="9" fill="#E8EDF7" text-anchor="middle">Top 5 customers by revenue?</text>
       </g>
       <g class="s2">
@@ -236,10 +236,10 @@
         </g>
       </g>
 
-      <rect x="346" y="302" width="194" height="26" rx="6" fill="#18181B" stroke="#3B82F7" stroke-opacity="0.8"/>
-      <rect class="caret" x="353" y="309" width="1.2" height="12" fill="#93C5FD"/>
+      <rect x="346" y="302" width="194" height="26" rx="6" fill="#18181B" stroke="#1FA594" stroke-opacity="0.8"/>
+      <rect class="caret" x="353" y="309" width="1.2" height="12" fill="#99F6E4"/>
       <text x="358" y="318.5" font-size="8.5" fill="#6B7079">Ask about your data…</text>
-      <circle cx="528" cy="315" r="8" fill="#3B82F7"/>
+      <circle cx="528" cy="315" r="8" fill="#1FA594"/>
       <path d="M528 319v-7.5M524.8 314.6l3.2-3.2 3.2 3.2" fill="none" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
     </g>
     <rect x="0.5" y="0.5" width="547" height="335" rx="11.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.12"/>

@@ -1,5 +1,29 @@
 Native database client, SQL editor and AI assistant for PostgreSQL, MySQL, MariaDB, Microsoft SQL Server, SQLite, CockroachDB, YugabyteDB, TiDB, Redis and MongoDB. MIT licensed.
 
+## What's new in 0.4.0
+
+**Charts and dashboards.** Every result has a Chart tab with columns, bars, lines, areas, a pie or one big number. Add charts to a dashboard that reads its queries again when you ask, or every few minutes.
+
+**Undo for saved changes.** Ctrl+Alt+Z lists what this connection saved. Rows that you edited, added or deleted in the grid can be put back, unless someone changed them since. SQL statements, imports and structure changes cannot be undone, and the list says so.
+
+**A risk check before a change.** Quarry looks at how many rows a statement touches and whether it would keep others out of the table, and asks before something risky, often with a safer way. Turn it off in Preferences. When an AI asks to change something, the same warnings show beside its statement.
+
+**Tools for whole databases**, for PostgreSQL, MySQL, MariaDB, SQL Server and SQLite: compare two databases and get the SQL that brings one in line (Quarry never runs it), copy tables between engines, move a whole database and compare every row afterwards, make a safe test copy with made-up names, emails and phones, and examine a database with the doctor.
+
+**Automatic backups** every few hours, days or weeks while Quarry is open. Backups now also work over SSH, for SQL Server and CockroachDB, and without the database's own tools for PostgreSQL, MySQL and MariaDB: Quarry then writes an SQL script itself.
+
+**Move connections** to another computer in one file, locked with a passphrase. You choose whether passwords go in.
+
+**Limits for AI.** Hide a connection from AI tools, or name private columns whose values they never get. docs/AI.md lists what this cannot stop.
+
+**New look.** A new default theme, Quarry, and a second one, Classic, each light and dark, or following your system. Choose in Preferences.
+
+**Fixes**
+
+- A second connection opens beside the first in the same window, as it was meant to, instead of in a window of its own.
+- Windows have titles, so they can be told apart in the taskbar and window switcher.
+- Main buttons use the theme's color, and gray text is easier to read.
+
 ## What's new in 0.3.0
 
 **Redis.** Connect to Redis, Valkey, KeyDB or Dragonfly. The sidebar lists keys by type (strings, hashes, lists, sets, sorted sets, streams), and opening a key shows its value as key-value JSON (a hash as an object, a list as an array, a sorted set as member → score, a stream as its entries) with its type, size and time to live. Edit the value as JSON and Quarry rewrites the key in one `MULTI`/`EXEC`, keeping its time to live. A Table toggle shows each field or member as a row, editable like a table. The editor runs redis-cli style commands with autocomplete for commands and key names, and shows results as grids (`HGETALL` as fields and values, `INFO` by section). Back up with `redis-cli --rdb`.
@@ -74,4 +98,4 @@ SHA256SUMS.txt covers all 12 downloads.
 - macOS: macOS 12 or later. Open the DMG and drag Quarry to Applications. The app is **ad hoc signed, not Apple notarized**. If macOS blocks a trusted download, use System Settings → Privacy & Security → Open Anyway.
 - Linux: built on Ubuntu 22.04 (glibc 2.35 baseline). Install the matching DEB with apt, or extract the tarball on a compatible system with the required graphics libraries. See the README for dependencies.
 
-The MCP server is included in every package. On macOS it is inside Quarry.app/Contents/MacOS; the app's Preferences shows the exact registration command. AI backends use your CLI login or API credentials; provider charges may apply. Server backup and restore also need the corresponding database tools on PATH.
+The MCP server is included in every package. On macOS it is inside Quarry.app/Contents/MacOS; the app's Preferences shows the exact registration command. AI backends use your CLI login or API credentials; provider charges may apply. Restoring a server backup needs the database's own tools on PATH, and so do backups of Redis and MongoDB.

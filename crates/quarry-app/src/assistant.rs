@@ -16,8 +16,10 @@ use gpui_kit::*;
 use quarry_ai::{Approval, WritePolicy};
 use quarry_ai::assistant::{Chat, ChatEvent};
 use quarry_core::Session;
+use quarry_core::risk::{Finding, Level};
 use tokio::sync::mpsc;
 
+use crate::risk;
 use crate::state::AppState;
 use crate::theme::{MONO, PaletteExt as _, UI_TEXT};
 use crate::widgets::{icon, placeholder};
@@ -477,18 +479,28 @@ impl Render for AssistantPanel {
 /// answer. Closing the dialog refuses.
 pub fn ask_approval(request: Approval, cx: &mut App) {
     let Some(window) = cx.active_window().or_else(|| cx.windows().into_iter().next()) else { return };
-    let Approval { connection, sql, reply } = request;
+    let Approval { connection, sql, findings, reply } = request;
     let reply = Rc::new(RefCell::new(Some(reply)));
     let title = SharedString::from(format!("Allow the AI assistant to change \"{connection}\"?"));
     let sql = SharedString::from(sql);
+    let found: Rc<RefCell<Vec<Finding>>> = Rc::default();
     let _ = window.update(cx, |_, window, cx| {
         window.activate_window();
+        let late = found.clone();
+        window
+            .spawn(cx, async move |cx| {
+                let Ok(list) = findings.await else { return };
+                *late.borrow_mut() = list.into_iter().filter(|f| f.level > Level::Info).collect();
+                let _ = cx.update(|window, _| window.refresh());
+            })
+            .detach();
         window.open_alert_dialog(cx, move |alert, _, cx| {
-            let (reply, sql, p) = (reply.clone(), sql.clone(), cx.palette().clone());
+            let (reply, sql, found, p) = (reply.clone(), sql.clone(), found.clone(), cx.palette().clone());
             alert
                 .title(title.clone())
                 .width(px(560.))
                 .content(move |content, _, _| {
+                    let found = found.borrow();
                     content.child(
                         v_flex().gap(px(8.)).child("It wants to run:").child(
                             div()
@@ -503,7 +515,8 @@ pub fn ask_approval(request: Approval, cx: &mut App) {
                                 .font_family(MONO)
                                 .text_size(UI_TEXT)
                                 .child(sql.clone()),
-                        ),
+                        )
+                        .when(!found.is_empty(), |d| d.child(risk::list(&found, &p).max_h(px(220.)))),
                     )
                 })
                 .ok_text("Allow")

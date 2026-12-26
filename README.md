@@ -3,7 +3,7 @@
 <img src="docs/assets/banner.svg" alt="Quarry: the open-source, AI-native database client" width="100%">
 
 <p>
-  <a href="https://github.com/Dipendra-creator/quarry/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Dipendra-creator/quarry?style=flat-square&color=2465DA&label=release"></a>
+  <a href="https://github.com/Dipendra-creator/quarry/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Dipendra-creator/quarry?style=flat-square&color=0B7A6E&label=release"></a>
   <a href="https://github.com/Dipendra-creator/quarry/actions/workflows/release.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/Dipendra-creator/quarry/release.yml?branch=main&style=flat-square&label=build"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-22C55E?style=flat-square"></a>
   <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-6366F1?style=flat-square">
@@ -40,10 +40,10 @@ tools are available to any AI agent through an MCP server.
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/hero-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshots/hero-light.png">
-  <img alt="Quarry with the orders table open and the AI assistant beside it. Asked for the top 5 customers by total spent, the assistant called schema_overview, get_ddl and run_sql, then answered with a table of customers, order counts, totals and favourite categories." src="docs/assets/screenshots/hero-dark.png" width="100%">
+  <img alt="Quarry with a query that adds up revenue by month and category, and its result as a line chart with a line per category. Tables, views and functions are in the sidebar." src="docs/assets/screenshots/hero-dark.png" width="100%">
 </picture>
 
-<p align="center"><sub>A real session on sample data: the assistant read the schema and one of its views, ran two queries, and answered with a table.</sub></p>
+<p align="center"><sub>A query and its chart, on made-up data. The theme follows your system.</sub></p>
 
 ## Why Quarry exists
 
@@ -158,7 +158,8 @@ and a Vulkan-capable graphics driver are required.
 
 Settings live in `%APPDATA%\Quarry` on Windows, `~/Library/Application Support/Quarry` on
 macOS and `~/.config/Quarry` on Linux: `connections.json`, `queries.json`,
-`history.jsonl`, `settings.json`, `keymap.json` (your keyboard shortcuts) and `known_hosts`. Set `QUARRY_CONFIG_DIR` to use another
+`history.jsonl`, `settings.json`, `keymap.json` (your keyboard shortcuts), `backups.json`,
+`dashboards.json` and `known_hosts`. Set `QUARRY_CONFIG_DIR` to use another
 folder. Passwords and API keys never go into these files. They are stored in Windows
 Credential Manager, the macOS Keychain or the Linux kernel keyring, under the service name
 `quarry`.
@@ -226,7 +227,7 @@ the grid, with its filters and inline editing, when you want rows and columns.
 
 ### Write SQL
 
-<img src="docs/assets/screenshots/ask-ai.png" alt="The SQL editor with a highlighted query, its 60 result rows below, and the Ask AI menu open with Explain, Optimize and Fix." width="100%">
+<img src="docs/assets/screenshots/ask-ai.png" alt="The SQL editor with a highlighted query, its 64 result rows below, and the Ask AI menu open with Explain, Optimize and Fix." width="100%">
 
 - Syntax highlighting and autocomplete for keywords, tables, columns and `alias.column`.
 - Run the statement under the cursor or the selection (<kbd>Ctrl</kbd>+<kbd>Enter</kbd>), or
@@ -235,10 +236,54 @@ the grid, with its filters and inline editing, when you want rows and columns.
 - Beautify and uglify, save to the Queries list or to a `.sql` file, and open `.sql` files.
 - **Ask AI** explains, optimizes or fixes the current query in one click.
 
+### Charts and dashboards
+
+<img src="docs/assets/screenshots/dashboard.png" alt="A Quarry dashboard: revenue by month as a line per category, orders and revenue of the year as numbers, orders by city as bars, and orders by status as a pie." width="100%">
+
+- Every result has a **Chart** tab: columns, bars, lines, areas, a pie or one big number,
+  with a series per value of a column if you like. Quarry picks a first chart, and you
+  change it from menus.
+- A chart always says what it leaves out: rows beyond the limit, small slices put together,
+  values that are not numbers. A missing value is a gap in the line, not a zero.
+- **Add to dashboard** keeps the query, never its results. Dashboards refresh when you ask,
+  or every few minutes while their window is open. Only queries that just read can be on
+  one, on connections of their own that are read-only.
+
+### Undo, and a look before you leap
+
+<img src="docs/assets/screenshots/risk.png" alt="Quarry stops a CREATE INDEX: the table of 400,000 rows could not be written until it is done. It offers the same index built CONCURRENTLY." width="100%">
+
+- **Undo saved changes** (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Z</kbd>): rows you edited, added
+  or deleted in the grid can be put back after they were saved. If someone else changed
+  them since, Quarry refuses instead of overwriting. It covers the last 50 saves since you
+  connected, on SQL tables with a primary key. SQL statements, imports, structure changes,
+  truncates and drops cannot be undone, and the list says so.
+- **Risk check:** before an SQL statement or a structure change runs, Quarry looks at how
+  many rows it touches, whether it keeps others out of the table and for how long, and who
+  is using the table now. Only something risky stops to ask, and often it shows a safer
+  way. It knows the rules of PostgreSQL, MySQL, MariaDB, SQL Server and SQLite; for others
+  it says that it does not know. **Check what it would do**, in the Run menu, looks without
+  running. Turn the check off in Preferences.
+
+### Tools for whole databases
+
+Open **Tools…** from the connections window or the menu. These work with PostgreSQL, MySQL,
+MariaDB, SQL Server and SQLite.
+
+| Tool | What it does | What to know |
+| --- | --- | --- |
+| **Compare databases** | Finds what differs in structure and, if you want, in rows, and writes the SQL that brings the second in line | Quarry never runs that SQL. Statements that can lose data are comments until you turn them on. Triggers, permissions, comments and check constraints are not compared |
+| **Copy tables** | Copies tables between any two of the engines, such as MySQL to PostgreSQL, with types, keys, indexes and links | Shows a plan with everything it has to change first. A copy cannot be undone |
+| **Move a database** | Copies every table, then compares every row with the original. Views and functions move too between two servers of the same engine | The original stays as it is. Triggers, users and permissions are not moved, and what needs your hand is listed |
+| **Safe test copy** | A small copy with made-up names, emails, phone numbers and the like. The same real value gets the same stand-in everywhere, so rows still match | It lists which columns were masked and which were not. This is **not** full anonymity: what stays, and how rows relate, can still point to a person |
+| **Database doctor** | Finds missing and doubled indexes, tables full of dead rows, row numbers that run out, transactions left open and the slowest queries, with SQL that solves what can be solved | It only reads. Slow queries need `pg_stat_statements` on PostgreSQL and the performance schema on MariaDB |
+| **Automatic backups** | Backs up connections every few hours, days or weeks, and keeps the newest | Only while Quarry is open; a missed one runs when you open it again. The files are not encrypted. The connection's password must be stored |
+| **Move connections** | Your connections in one file for another computer, locked with a passphrase ([`age`](https://age-encryption.org)) | You choose whether passwords go in. Without the passphrase the file cannot be opened, by anyone |
+
 ### Connect anywhere, safely
 
 <p align="center">
-  <img src="docs/assets/screenshots/welcome.png" alt="Quarry's welcome window listing a MySQL connection tagged development and a PostgreSQL connection tagged production." width="560">
+  <img src="docs/assets/screenshots/welcome.png" alt="Quarry's welcome window with buttons for dashboards, tools, backup and restore, and three connections: SQLite tagged development, PostgreSQL tagged production, and MySQL." width="560">
 </p>
 
 - **Connections:** saved connections and groups, search, duplicate, delete, a status
@@ -257,16 +302,21 @@ the grid, with its filters and inline editing, when you want rows and columns.
   server's own read-only mode. TiDB, Redis and MongoDB have no such mode, so there
   Quarry's own check refuses every command that is not a read.
   Connections tagged production ask before switching to Full access.
+- **Limits for AI:** hide a connection from AI tools altogether, or name private columns
+  whose values they never get. [docs/AI.md](docs/AI.md#limits-what-ai-tools-can-see) says
+  what this cannot stop.
 - **Five safe-mode levels.** Silent sends queries directly. Alert asks
   before sending. Safe requires typing the connection name. The "except read" variants
   skip the prompt for `SELECT`/`SHOW`/`EXPLAIN`.
 - **Workspace:** several connections in one window, preview tabs, an Items / Queries /
   History sidebar, a console log, a database switcher (<kbd>Ctrl</kbd>+<kbd>K</kbd>),
   Open Anything (<kbd>Ctrl</kbd>+<kbd>P</kbd>) and a process list (<kbd>Ctrl</kbd>+<kbd>.</kbd>).
-- **Everything else:** light and dark themes, and backup and restore (`pg_dump`,
-  `ysql_dump`, `mysqldump`, `psql`, `mysql`, `sqlcmd`, `redis-cli --rdb`, `mongodump` and
-  `mongorestore` from your PATH; SQLite built in). SQL Server and CockroachDB backups are
-  written by the server itself (`BACKUP DATABASE`, `BACKUP … INTO`).
+- **Themes:** Quarry and Classic, each light and dark, or whatever your system uses.
+- **Backup and restore** with `pg_dump`, `ysql_dump`, `mysqldump`, `psql`, `mysql`, `sqlcmd`,
+  `redis-cli --rdb`, `mongodump` and `mongorestore` from your PATH, also over SSH. SQLite
+  is built in, and without the tools Quarry writes PostgreSQL, MySQL and MariaDB backups
+  as an SQL script itself, as it does for SQL Server and CockroachDB, whose own backups
+  land on the server's disk.
 
 ### Supported databases
 
@@ -306,6 +356,8 @@ connection gets its own chat, and the assistant works through Quarry's tools. It
 never to guess table or column names, and to look them up first.
 
 <img src="docs/assets/screenshots/optimize.png" alt="Ask AI → Optimize on a query. The assistant called explain_query, describe_table on both tables, explain_query again and run_sql, then explained the plan: a full scan of customers because city has no index." width="100%">
+
+<p align="center"><sub>A real session on sample data, in the colors of version 0.3.</sub></p>
 
 What you can ask it:
 
@@ -351,9 +403,9 @@ if no key is saved.
 
 Reading is free. Anything that would modify a database (SQL that writes, row edits,
 structure edits and imports) passes a gate first. With the default setting, **Ask first**,
-Quarry shows the exact statement and waits:
+Quarry shows the exact statement, what it would do to your data if that is risky, and waits:
 
-<img src="docs/assets/screenshots/approval.png" alt="The approval dialog: 'Allow the AI assistant to change Shop?' showing UPDATE customers SET tier = 'gold' WHERE id = 445, with Deny and Allow buttons, while the assistant's update_row call waits." width="100%">
+<img src="docs/assets/screenshots/approval.png" alt="The approval dialog: 'Allow the AI assistant to change Shop live?' showing an ALTER TABLE, and under it 'Risky: nobody can read or write the table until that is done, which takes a while: it has about 400,000 rows', with a safer way and Deny and Allow buttons." width="100%">
 
 Deny it, or close the dialog, and nothing runs; the model is told the change was refused.
 Preferences → AI → **AI changes** offers two other settings:
@@ -478,6 +530,7 @@ defaults. On macOS every Ctrl shortcut also works with Cmd, except Ctrl+Tab and 
 | <kbd>Ctrl</kbd>+<kbd>S</kbd> | Commit staged changes (in an SQL tab: save to Queries) |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> | Preview the SQL of staged changes |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Delete</kbd> | Discard staged changes |
+| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Z</kbd> | Saved changes, with undo |
 | <kbd>Ctrl</kbd>+<kbd>I</kbd> / <kbd>Ctrl</kbd>+<kbd>D</kbd> / <kbd>Delete</kbd> | Insert row / duplicate row / delete selected row |
 | <kbd>Ctrl</kbd>+<kbd>F</kbd> | Filter bar |
 | <kbd>Ctrl</kbd>+<kbd>R</kbd> / <kbd>F5</kbd> | Reload |
@@ -561,7 +614,7 @@ Features TablePlus has that Quarry does not have yet:
 - [ ] Drivers: ClickHouse, DuckDB, Oracle, Redshift, Greenplum, Vertica, Cassandra,
       Snowflake, BigQuery, libSQL/Turso, Cloudflare D1, DynamoDB, Elasticsearch
 - [ ] Redis Cluster and Sentinel, and searching keys on the server beyond the first 10,000
-- [ ] Metrics board, ER diagram, a chart tab for results, user and privilege management
+- [ ] ER diagram, user and privilege management
 - [ ] Query parameters and variables, JSON viewer and quick look, map view
 - [ ] Create Table and Clone Table dialogs (today: SQL templates from the sidebar "+" menu)
 - [ ] Import of SQL dumps and JSON through dialogs (today: open a `.sql` file and run it)

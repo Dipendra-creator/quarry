@@ -6,8 +6,8 @@ use chrono::Local;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::*;
-use quarry_core::chart::full;
-use quarry_core::doctor::{Report, examine, milliseconds};
+use quarry_core::chart::count;
+use quarry_core::doctor::{Report, examine, milliseconds, times};
 
 use super::endpoint::{Endpoint, EndpointEvent};
 use super::{hint, outcome, section};
@@ -83,7 +83,7 @@ impl Doctor {
         let mut out = v_flex().gap(px(12.)).child(
             h_flex()
                 .gap(px(10.))
-                .child(section(format!("{} PROBLEMS IN {} TABLES", r.problems.len(), r.tables), cx).flex_1())
+                .child(section(format!("{} IN {}", count(r.problems.len() as u64, "problem"), count(r.tables as u64, "table")).to_uppercase(), cx).flex_1())
                 .child(Button::new("save-report").label("Save the report...").small().outline().on_click(cx.listener(|v, _, window, cx| v.save(window, cx)))),
         );
         for (i, problem) in r.problems.iter().enumerate() {
@@ -131,7 +131,7 @@ impl Doctor {
                             .w(px(130.))
                             .flex_shrink_0()
                             .child(format!("{} in all", milliseconds(q.total_ms)))
-                            .child(div().text_size(px(11.)).text_color(p.secondary_text).child(format!("{} times, {} each", full(q.calls as f64), milliseconds(q.mean_ms)))),
+                            .child(div().text_size(px(11.)).text_color(p.secondary_text).child(if q.calls == 1 { times(1) } else { format!("{}, {} each", times(q.calls), milliseconds(q.mean_ms)) })),
                     )
                     .child(div().flex_1().min_w(px(0.)).font_family(MONO).text_size(px(11.)).child(sql))
                     .child(copy(("slow", i).into(), q.sql.clone()))

@@ -24,6 +24,7 @@ use std::sync::{Arc, Mutex};
 use anyhow::{Context as _, Result, anyhow, bail};
 use quarry_core::changes::{ColumnValues, KeyKind, RowChange};
 use quarry_core::query::{ANY_COLUMN, BrowseRequest, Filter, RAW_SQL, Sort};
+use quarry_core::risk::{Finding, assess};
 use quarry_core::session::{Outcome, Session, SessionManager};
 use quarry_core::store::ConnectionStore;
 use quarry_core::{AiAccess, ConnectionConfig, DriverKind, Item, ItemKind, SafeMode, TableRef, TableStructure, Value, sql};
@@ -103,6 +104,9 @@ pub enum WritePolicy {
 pub struct Approval {
     pub connection: String,
     pub sql: String,
+    /// What the change would do, once Quarry has looked. Dropped when there
+    /// is nothing to say.
+    pub findings: oneshot::Receiver<Vec<Finding>>,
     pub reply: oneshot::Sender<bool>,
 }
 
@@ -133,9 +137,17 @@ impl WriteGate for ApprovalGate {
             WritePolicy::Allow if s.safe_mode() == SafeMode::Silent => Ok(()),
             _ => {
                 let (reply, answer) = oneshot::channel();
-                let request = Approval { connection: s.config.display_name(), sql: sql.to_string(), reply };
+                let (tell, findings) = oneshot::channel();
+                let request = Approval { connection: s.config.display_name(), sql: sql.to_string(), findings, reply };
                 self.requests.send(request).map_err(|_| anyhow!("Quarry could not ask the user to approve the change"))?;
-                match answer.await {
+                // Quarry looks while the user reads. A quick answer waits for
+                // the look to end: its queries run on the same connection.
+                let look = async move {
+                    if s.kind().is_sql() {
+                        let _ = tell.send(assess(s, sql).await);
+                    }
+                };
+                match tokio::join!(answer, look).0 {
                     Ok(true) => Ok(()),
                     _ => bail!("The user declined this change. Do not retry it unless they ask."),
                 }
@@ -1053,6 +1065,7 @@ book,12
             for answer in [false, true] {
                 let a = asks.recv().await.unwrap();
                 asked.push(a.sql.clone());
+                assert!(a.findings.await.unwrap().iter().any(|f| f.what.contains("1 row")), "the user sees what it would do");
                 a.reply.send(answer).unwrap();
             }
             asked
