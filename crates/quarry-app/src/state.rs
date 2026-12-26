@@ -42,6 +42,8 @@ impl Appearance {
 pub struct Settings {
     pub look: Look,
     pub appearance: Appearance,
+    /// Size of the text in tables and in the SQL editor.
+    pub text_size: u8,
     /// Row limit appended to SELECTs in the SQL editor; `None` = no limit.
     pub query_limit: Option<u32>,
     pub show_row_detail: bool,
@@ -61,6 +63,7 @@ impl Default for Settings {
         Self {
             look: Look::default(),
             appearance: Appearance::default(),
+            text_size: 12,
             query_limit: Some(300),
             show_row_detail: true,
             restore_tabs: true,
@@ -71,6 +74,9 @@ impl Default for Settings {
         }
     }
 }
+
+/// Sizes to pick from for tables and SQL.
+pub const TEXT_SIZES: [u8; 7] = [11, 12, 13, 14, 16, 18, 20];
 
 impl Settings {
     fn path() -> std::path::PathBuf {

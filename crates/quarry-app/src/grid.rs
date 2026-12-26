@@ -333,10 +333,11 @@ impl TableDelegate for GridDelegate {
         self.rows.len()
     }
 
-    fn column(&self, col_ix: usize, _: &App) -> Column {
+    fn column(&self, col_ix: usize, cx: &App) -> Column {
         let c = &self.columns[col_ix];
+        let scale = (crate::theme::data_text(cx) / UI_TEXT).max(1.);
         Column::new(SharedString::from(format!("c{col_ix}")), c.name.clone())
-            .width(self.widths.get(col_ix).copied().unwrap_or(px(120.)))
+            .width(self.widths.get(col_ix).copied().unwrap_or(px(120.)) * scale)
             .sortable()
             .resizable(true)
     }
@@ -379,7 +380,7 @@ impl TableDelegate for GridDelegate {
             .flex()
             .items_center()
             .px(px(4.))
-            .text_size(UI_TEXT)
+            .text_size(crate::theme::data_text(cx))
             .relative()
             .when_some(bg, |d, bg| d.bg(bg))
             .when(self.block().is_some_and(|b| !b.one() && b.contains(row_ix, col_ix)), |d| d.child(div().absolute().inset_0().bg(p.selection.opacity(0.18))))
@@ -576,6 +577,7 @@ pub fn follow(table: &Entity<TableState<GridDelegate>>, ev: &TableEvent, window:
 
 /// The grid with its keys: copying, selecting with Shift, and everything.
 pub fn view(table: &Grid, cx: &App) -> Div {
+    let row_height = px(26.) + (crate::theme::data_text(cx) - UI_TEXT).max(px(0.)) * 1.5;
     let extend = |dr: isize, dc: isize| {
         let t = table.clone();
         move |cx: &mut App| {
@@ -614,7 +616,7 @@ pub fn view(table: &Grid, cx: &App) -> Div {
         .on_action(move |_: &ExtendDown, _, cx| down(cx))
         .on_action(move |_: &ExtendLeft, _, cx| left(cx))
         .on_action(move |_: &ExtendRight, _, cx| right(cx))
-        .child(DataTable::new(table).stripe(true).bordered(false).xsmall())
+        .child(DataTable::new(table).stripe(true).bordered(false).with_size(gpui_kit::component::Size::Size(row_height)))
         .children(table.read(cx).delegate().menu.as_ref().map(|m| {
             deferred(anchored().position(m.position).snap_to_window_with_margin(px(8.)).child(div().occlude().child(m.menu.clone()))).with_priority(1)
         }))
@@ -624,7 +626,10 @@ pub fn view(table: &Grid, cx: &App) -> Div {
 pub fn readonly_table(columns: Vec<ResultColumn>, rows: Vec<Vec<Value>>, window: &mut Window, cx: &mut App) -> Entity<TableState<GridDelegate>> {
     let mut d = GridDelegate::new();
     d.set_data(columns, rows);
-    cx.new(|cx| TableState::new(d, window, cx).cell_selectable(true).col_movable(false))
+    cx.new(|cx| {
+        crate::theme::follow_text_size(cx);
+        TableState::new(d, window, cx).cell_selectable(true).col_movable(false)
+    })
 }
 
 #[cfg(test)]

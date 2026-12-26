@@ -217,7 +217,10 @@ impl DataView {
         delegate.on_command = Some(std::rc::Rc::new(move |cmd, window, cx| {
             let _ = this.update(cx, |v, cx| v.command(grid, cmd, window, cx));
         }));
-        cx.new(|cx| TableState::new(delegate, window, cx).cell_selectable(true).col_movable(false))
+        cx.new(|cx| {
+            crate::theme::follow_text_size(cx);
+            TableState::new(delegate, window, cx).cell_selectable(true).col_movable(false)
+        })
     }
 
     fn grid(&self, g: Grid) -> Option<Entity<TableState<GridDelegate>>> {

@@ -1,6 +1,7 @@
 //! The looks of the app, each with a light and a dark side, plus the mapping
 //! onto the component library's theme.
 
+use gpui_kit::BorrowAppContext as _;
 use gpui_kit::component::highlighter::{HighlightTheme, ThemeStyle};
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::{App, Global, Hsla, Pixels, Window, px, rgb};
@@ -327,6 +328,39 @@ impl Palette {
 
 impl Global for Palette {}
 
+/// The size of text in tables, as set in Preferences.
+#[derive(Clone, Copy)]
+struct DataText(Pixels);
+impl Global for DataText {}
+
+/// Gives a table its column widths again when the size of its text changes.
+pub fn follow_text_size(cx: &mut gpui_kit::Context<gpui_kit::component::table::TableState<crate::grid::GridDelegate>>) {
+    let mut last = data_text(cx);
+    cx.observe_global::<DataText>(move |t, cx| {
+        let now = data_text(cx);
+        if std::mem::replace(&mut last, now) != now {
+            t.refresh(cx);
+        }
+    })
+    .detach();
+}
+
+pub fn data_text(cx: &App) -> Pixels {
+    cx.try_global::<DataText>().map_or(UI_TEXT, |t| t.0)
+}
+
+/// Makes it one step larger or smaller, and keeps it so.
+pub fn step_text(larger: bool, cx: &mut App) {
+    use crate::state::TEXT_SIZES;
+    cx.update_global::<AppState, _>(|st, _| {
+        let now = st.settings.text_size;
+        let next = if larger { TEXT_SIZES.iter().find(|s| **s > now) } else { TEXT_SIZES.iter().rev().find(|s| **s < now) };
+        st.settings.text_size = next.copied().unwrap_or(now);
+        st.settings.save();
+    });
+    apply(None, cx);
+}
+
 pub trait PaletteExt {
     fn palette(&self) -> &Palette;
 }
@@ -385,11 +419,12 @@ fn css(color: Hsla) -> String {
 
 /// Applies the look and side that the settings ask for.
 pub fn apply(window: Option<&mut Window>, cx: &mut App) {
-    let (look, dark) = {
+    let (look, dark, text) = {
         let s = &AppState::get(cx).settings;
-        (s.look, s.appearance.is_dark(cx))
+        (s.look, s.appearance.is_dark(cx), DataText(px(s.text_size.clamp(9, 32) as f32)))
     };
     let p = Palette::of(look, dark);
+    cx.set_global(text);
     Theme::change(if dark { ThemeMode::Dark } else { ThemeMode::Light }, window, cx);
     Theme::update(cx, |t| {
         t.background = p.window;
@@ -442,7 +477,7 @@ pub fn apply(window: Option<&mut Window>, cx: &mut App) {
         t.selection = p.accent.opacity(if dark { 0.45 } else { 0.25 });
         t.font_size = px(13.);
         t.mono_font_family = MONO.into();
-        t.mono_font_size = px(13.);
+        t.mono_font_size = text.0 + px(1.);
         t.radius = px(4.);
         t.radius_lg = px(8.);
         t.shadow = false;

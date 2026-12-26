@@ -12,7 +12,7 @@ use quarry_ai::WritePolicy;
 use quarry_ai::assistant::{AiSettings, Provider};
 use quarry_core::store::{delete_password, load_password, store_password};
 
-use crate::state::{AppState, Appearance, db, mcp_exe};
+use crate::state::{AppState, Appearance, TEXT_SIZES, db, mcp_exe};
 use crate::theme::{Look, MONO, PaletteExt as _, UI_TEXT};
 use crate::widgets::{hline, segmented};
 
@@ -192,6 +192,7 @@ impl Preferences {
 
     fn render_general(&self, cx: &mut Context<Self>) -> AnyElement {
         let s = AppState::get(cx).settings.clone();
+        let p = cx.palette().clone();
         let limit_ix = match s.query_limit {
             Some(100) => 0,
             Some(300) => 1,
@@ -220,6 +221,17 @@ impl Preferences {
                     });
                     crate::theme::apply(Some(window), cx);
                 }),
+            ))
+            .child(row(
+                "Text size",
+                h_flex().gap(px(10.)).child(segmented("text-size", &TEXT_SIZES.map(|s| s.to_string()).each_ref().map(String::as_str), TEXT_SIZES.iter().position(|t| *t == s.text_size).unwrap_or(1), 34., cx, |i, window, cx| {
+                    cx.update_global::<AppState, _>(|st, _| {
+                        st.settings.text_size = TEXT_SIZES[i];
+                        st.settings.save();
+                    });
+                    crate::theme::apply(Some(window), cx);
+                }))
+                .child(div().text_size(px(11.)).text_color(p.secondary_text).child("Of tables and SQL")),
             ))
             .child(row(
                 "SQL editor row limit",

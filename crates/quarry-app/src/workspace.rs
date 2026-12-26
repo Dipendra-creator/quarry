@@ -1477,6 +1477,8 @@ impl Render for ConnWorkspace {
             .on_action(cx.listener(|w, _: &ToggleConsole, _, cx| w.toggle_console(cx)))
             .on_action(cx.listener(|w, _: &ToggleAssistant, window, cx| w.toggle_assistant(window, cx)))
             .on_action(cx.listener(|w, _: &ToggleSidebar, _, cx| w.toggle_sidebar(cx)))
+            .on_action(cx.listener(|_, _: &LargerText, _, cx| cx.defer(|cx| crate::theme::step_text(true, cx))))
+            .on_action(cx.listener(|_, _: &SmallerText, _, cx| cx.defer(|cx| crate::theme::step_text(false, cx))))
             .on_action(cx.listener(|w, _: &Disconnect, window, cx| w.disconnect(window, cx)))
             .on_action(cx.listener(|w, _: &CloseTab, window, cx| {
                 if let Some(i) = w.active_tab {
