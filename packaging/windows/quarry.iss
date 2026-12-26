@@ -68,7 +68,7 @@ Filename: "{app}\quarry.exe"; Description: "{cm:LaunchProgram,Quarry}"; Flags: n
 Filename: "{app}\quarry.exe"; Flags: nowait runasoriginaluser; Check: RelaunchAfterUpdate
 
 ; Saved connections in %APPDATA%\Quarry and passwords in Credential Manager are
-; kept on uninstall, like the original app keeps its data.
+; kept on uninstall.
 
 [Code]
 function RelaunchAfterUpdate: Boolean;

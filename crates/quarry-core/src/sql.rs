@@ -620,7 +620,7 @@ pub fn apply_auto_limit_for(kind: DriverKind, stmt: &str, limit: Option<u32>) ->
 }
 
 /// Appends `LIMIT n` to a top-level SELECT that has no LIMIT/FETCH of its
-/// own, like the editor's row-limit setting in the original app.
+/// own: the editor's row-limit setting.
 pub fn apply_auto_limit(stmt: &str, limit: Option<u32>) -> String {
     let Some(limit) = limit else {
         return stmt.to_string();

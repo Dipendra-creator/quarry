@@ -1,5 +1,5 @@
 //! Table tab: data grid with filters, paging and staged edits, plus the
-//! editable structure view (TableDataController / TableStructureController).
+//! editable structure view.
 
 use std::sync::Arc;
 
@@ -54,7 +54,7 @@ fn column_label(column: &str, kind: quarry_core::DriverKind) -> String {
     if column == RAW_SQL && kind == quarry_core::DriverKind::MongoDb { "Raw query (JSON)".into() } else { column.to_string() }
 }
 
-/// Operators each engine offers in the filter bar, as in the original.
+/// Operators each engine offers in the filter bar.
 pub fn operators(driver: quarry_core::DriverKind) -> Vec<FilterOp> {
     if driver.is_postgres() {
         PG_OPS.to_vec()

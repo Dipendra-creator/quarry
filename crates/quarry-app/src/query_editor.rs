@@ -1,4 +1,4 @@
-//! SQL editor tab with per-statement result tabs (CustomQuery / ResultController).
+//! SQL editor tab with per-statement result tabs.
 
 use std::sync::Arc;
 

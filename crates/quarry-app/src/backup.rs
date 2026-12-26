@@ -1,6 +1,5 @@
-//! Backup and restore. Like the original (which ships dump/restore
-//! binaries), server engines use the vendor tools — found on PATH here — and
-//! SQLite is handled in-process.
+//! Backup and restore. Server engines use the vendor's own dump and restore
+//! tools, found on PATH; SQLite is handled in-process.
 
 use std::path::PathBuf;
 use std::process::Command;

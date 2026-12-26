@@ -1,5 +1,5 @@
-//! Colors of the original app's light and dark themes, plus the mapping onto
-//! the component library's theme.
+//! Colors of the light and dark themes, plus the mapping onto the component
+//! library's theme.
 
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::{App, Global, Hsla, Pixels, Window, px, rgb};

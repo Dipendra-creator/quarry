@@ -141,7 +141,7 @@ impl FilterOp {
         !matches!(self, FilterOp::IsNull | FilterOp::IsNotNull)
     }
 
-    /// Placeholder of the value field, as in the original.
+    /// Placeholder of the value field.
     pub fn placeholder(self) -> &'static str {
         match self {
             FilterOp::In | FilterOp::NotIn => "1, 2, 3",

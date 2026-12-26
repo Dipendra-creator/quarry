@@ -1,5 +1,5 @@
-//! Right pane: every field of the selected row, editable for tables
-//! (RowDetailController). Fields are multi-line and grow with their value,
+//! Right pane: every field of the selected row, editable for tables.
+//! Fields are multi-line and grow with their value,
 //! so long text, JSON and line breaks are shown whole.
 
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};

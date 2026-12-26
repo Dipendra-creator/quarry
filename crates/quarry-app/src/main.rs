@@ -1,4 +1,4 @@
-//! Quarry desktop app: an open-source database client in the style of TablePlus.
+//! Quarry desktop app: an open-source database client.
 
 // Release builds are GUI apps; debug builds keep a console for logs.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]

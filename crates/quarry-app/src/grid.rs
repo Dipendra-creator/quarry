@@ -1,5 +1,5 @@
 //! Data grid shared by table data, query results and structure views, with
-//! the staged-edit state the original colors yellow/green/red.
+//! the staged-edit state: edited rows are yellow, new ones green, deleted ones red.
 
 use std::collections::HashMap;
 use std::rc::Rc;

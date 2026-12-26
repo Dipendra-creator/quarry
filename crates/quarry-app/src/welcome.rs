@@ -1,5 +1,4 @@
-//! Welcome window: app identity on the left, saved connections on the right
-//! (MainWindow in the original).
+//! Welcome window: app identity on the left, saved connections on the right.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{Input, InputEvent, InputState};

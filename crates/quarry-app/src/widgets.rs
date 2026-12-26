@@ -1,5 +1,5 @@
-//! Small elements with the original app's look: title-bar capsules,
-//! segmented controls, footer buttons, pill tabs and driver badges.
+//! Small shared elements: title-bar capsules, segmented controls, footer
+//! buttons, pill tabs and driver badges.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex};

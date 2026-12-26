@@ -69,7 +69,7 @@ impl DriverKind {
         }
     }
 
-    /// Two-letter badge shown where TablePlus shows the vendor logo.
+    /// Two-letter badge shown for the engine.
     pub fn badge(self) -> &'static str {
         match self {
             DriverKind::Postgres => "Pg",
@@ -285,8 +285,8 @@ impl Preset {
     }
 }
 
-/// The safe-mode levels of the original app. Every level except `Silent`
-/// asks the user before sending queries; AI tools treat them as read-only.
+/// How much a connection asks before it sends queries. Every level except
+/// `Silent` asks the user before sending queries; AI tools treat them as read-only.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SafeMode {

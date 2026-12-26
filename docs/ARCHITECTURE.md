@@ -89,28 +89,28 @@ through `quarry-ai`.
 ## quarry-app
 
 GPUI with `gpui-kit` components: inputs, the SQL editor, the virtual data table, menus
-and dialogs. Chrome specific to TablePlus is drawn with plain GPUI elements: the capsule
-title bar, segmented footers, pill tabs and driver badges.
+and dialogs. The window chrome is drawn with plain GPUI elements: the capsule title bar,
+segmented footers, pill tabs and driver badges.
 
-| Original (reverse-engineered) | Quarry |
+| File | What it does |
 | --- | --- |
-| `MainWindow` (welcome + connection tree) | `welcome.rs` |
-| `ConnectionListWindow`, `Form*` | `connection_form.rs` |
-| `WorkspaceWindow` (title bar capsules, workspace strip) | `workspace.rs` (`WorkspaceWindow`) |
-| `WorkspaceController` (sidebar, content, detail, console) | `workspace.rs` (`ConnWorkspace`) |
-| `ItemController`, `FavoriteTreeView`, `HistoryTreeView` | `sidebar.rs` |
-| `TableDataController`, `TableStructureController` | `data_view.rs` + `grid.rs` |
-| `CustomQuery`, `ResultController` | `query_editor.rs`, `completion.rs` |
-| `RowDetailController` | `row_detail.rs` |
-| `OpenAnythingWindow`, database list | `picker.rs` |
-| `ProcessingListWindow` | `processes.rs` |
-| `SafeModeConfirmWindow` | `guard.rs` |
-| `PreferencesWindow` | `preferences.rs` |
-| `DatabaseBackupWindow`, `DatabaseRestoreWindow` | `backup.rs` |
-| `lightcolors.xaml` / `darkcolors.xaml` | `theme.rs` (`Palette`) |
-| Window input bindings | `actions.rs` |
-| (new) AI assistant pane and change approvals | `assistant.rs` |
-| (new) Self-update from GitHub releases | `update.rs` |
+| `welcome.rs` | Welcome window and the saved connections |
+| `connection_form.rs` | Driver picker and the connection form |
+| `workspace.rs` | Workspace window: title bar, workspace strip, tabs, row detail and console |
+| `sidebar.rs` | Items, saved queries and history |
+| `data_view.rs` + `grid.rs` | Table data with staged edits, and the structure view |
+| `document_view.rs` | JSON view of MongoDB collections and Redis keys |
+| `query_editor.rs`, `completion.rs` | SQL editor, result tabs and autocomplete |
+| `row_detail.rs` | Every field of the selected row |
+| `picker.rs` | Open Anything and the database switcher |
+| `processes.rs` | Running server sessions |
+| `guard.rs` | Safe-mode confirmation |
+| `preferences.rs`, `shortcuts.rs` | Preferences and keyboard shortcuts |
+| `backup.rs` | Backup and restore |
+| `theme.rs` | Light and dark colors (`Palette`) |
+| `actions.rs` | Keyboard actions and their default shortcuts |
+| `assistant.rs` | AI assistant pane and change approvals |
+| `update.rs` | Self-update from GitHub releases |
 
 Database calls run on the core runtime and come back into GPUI through `state::db`:
 

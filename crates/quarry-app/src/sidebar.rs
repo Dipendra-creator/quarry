@@ -1,5 +1,5 @@
 //! Left pane: database items (with expandable columns), saved queries and
-//! query history (ItemController / FavoriteTreeView / HistoryTreeView).
+//! query history.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;

@@ -1,4 +1,4 @@
-//! Running server sessions (Ctrl+.), with cancel and kill (ProcessingListWindow).
+//! Running server sessions (Ctrl+.), with cancel and kill.
 
 use std::sync::Arc;
 

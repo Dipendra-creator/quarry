@@ -1,6 +1,6 @@
 //! Workspace window: capsule title bar, one workspace per open connection
 //! (left vertical strip), and per workspace the sidebar, tabs, row detail
-//! pane and console (WorkspaceWindow / WorkspaceController).
+//! pane and console.
 
 use std::sync::Arc;
 

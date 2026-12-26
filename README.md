@@ -257,7 +257,7 @@ the grid, with its filters and inline editing, when you want rows and columns.
   server's own read-only mode. TiDB, Redis and MongoDB have no such mode, so there
   Quarry's own check refuses every command that is not a read.
   Connections tagged production ask before switching to Full access.
-- **Five safe-mode levels**, as in the original. Silent sends queries directly. Alert asks
+- **Five safe-mode levels.** Silent sends queries directly. Alert asks
   before sending. Safe requires typing the connection name. The "except read" variants
   skip the prompt for `SELECT`/`SHOW`/`EXPLAIN`.
 - **Workspace:** several connections in one window, preview tabs, an Items / Queries /
