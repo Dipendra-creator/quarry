@@ -17,6 +17,7 @@ pub mod import;
 pub mod model;
 pub mod mongo_shell;
 pub mod query;
+pub mod risk;
 pub mod schema;
 pub mod session;
 pub mod shell_env;
