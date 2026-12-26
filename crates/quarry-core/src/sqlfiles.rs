@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, bail};
 
 /// More files than anyone looks through in a list.
 pub const MOST: usize = 2000;
@@ -45,25 +45,38 @@ pub struct SqlFile {
     pub path: PathBuf,
     /// What it held when it was last read or written here.
     pub text: String,
-    /// Its lines end as on Windows.
-    crlf: bool,
+    form: Form,
 }
 
-fn read(path: &Path) -> Result<(String, bool)> {
-    let text = crate::newtable::decode(&std::fs::read(path)?);
-    let crlf = text.contains("\r\n");
-    Ok((if crlf { text.replace("\r\n", "\n") } else { text }, crlf))
+/// How the text stands in the file, to write it back the same way.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Form {
+    /// Its lines end as on Windows.
+    crlf: bool,
+    bom: bool,
+    /// Not UTF-8, such as what SQL Server Management Studio may save.
+    other: bool,
+}
+
+const BOM: &str = "\u{feff}";
+
+fn read(path: &Path) -> Result<(String, Form)> {
+    let bytes = std::fs::read(path)?;
+    let text = crate::newtable::decode(&bytes);
+    let form = Form { crlf: text.contains("\r\n"), bom: bytes.starts_with(BOM.as_bytes()), other: std::str::from_utf8(&bytes).is_err() || bytes.contains(&0) };
+    let text = text.trim_start_matches(BOM);
+    Ok((if form.crlf { text.replace("\r\n", "\n") } else { text.to_string() }, form))
 }
 
 impl SqlFile {
     pub fn open(path: &Path) -> Result<Self> {
-        let (text, crlf) = read(path).with_context(|| format!("{} cannot be read", path.display()))?;
-        Ok(Self { path: path.to_path_buf(), text, crlf })
+        let (text, form) = read(path).with_context(|| format!("{} cannot be read", path.display()))?;
+        Ok(Self { path: path.to_path_buf(), text, form })
     }
 
     /// A file to be written for the first time.
     pub fn new(path: &Path) -> Self {
-        Self { path: path.to_path_buf(), text: String::new(), crlf: false }
+        Self { path: path.to_path_buf(), text: String::new(), form: Form::default() }
     }
 
     /// For text whose file may have been changed by others since: saving it
@@ -84,7 +97,13 @@ impl SqlFile {
     }
 
     pub fn save(&mut self, text: &str) -> Result<()> {
-        let out = if self.crlf { text.replace('\n', "\r\n") } else { text.to_string() };
+        if self.form.other {
+            bail!("{} is not kept as UTF-8, and saving would change how other programs read it. Use \"Save as .sql file...\" to make a copy.", self.name());
+        }
+        let mut out = if self.form.crlf { text.replace('\n', "\r\n") } else { text.to_string() };
+        if self.form.bom {
+            out.insert_str(0, BOM);
+        }
         std::fs::write(&self.path, out).with_context(|| format!("{} cannot be written", self.path.display()))?;
         self.text = text.to_string();
         Ok(())
@@ -113,6 +132,17 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&f.path).unwrap(), "select 4;\r\nselect 5;", "its line ends stay");
         std::fs::write(&f.path, "from elsewhere").unwrap();
         assert_eq!(f.changed().unwrap().text, "from elsewhere");
+        // The mark at the start stays, and what is not UTF-8 is left alone.
+        std::fs::write(&f.path, "\u{feff}select 1").unwrap();
+        let mut f = SqlFile::open(&f.path).unwrap();
+        f.save("select 2").unwrap();
+        assert_eq!(std::fs::read_to_string(&f.path).unwrap(), "\u{feff}select 2");
+        let wide: Vec<u8> = [0xff, 0xfe].into_iter().chain("select 1".encode_utf16().flat_map(u16::to_le_bytes)).collect();
+        std::fs::write(&f.path, &wide).unwrap();
+        let mut f = SqlFile::open(&f.path).unwrap();
+        assert_eq!(f.text, "select 1");
+        assert!(f.save("select 2").is_err());
+        assert_eq!(std::fs::read(&f.path).unwrap(), wide);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

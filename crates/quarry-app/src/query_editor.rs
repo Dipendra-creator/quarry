@@ -842,9 +842,10 @@ Find the cause and give me a corrected query:
             }))
             .child(Button::new("q-save").label("Save").xsmall().outline().dropdown_caret(true).dropdown_menu({
                 let this = this.clone();
+                let label = self.file.as_ref().map_or("Save to Queries list".to_string(), |f| format!("Save {}", f.name()));
                 move |menu, _, cx| {
                     let (a, b) = (this.clone(), this.clone());
-                    menu.item(PopupMenuItem::new(with_key("Save to Queries list", "commit", cx)).on_click(move |_, window, cx| {
+                    menu.item(PopupMenuItem::new(with_key(&label, "commit", cx)).on_click(move |_, window, cx| {
                         let _ = a.update(cx, |e, cx| e.save_query(window, cx));
                     }))
                     .item(PopupMenuItem::new(with_key("Save as .sql file...", "save_file", cx)).on_click(move |_, window, cx| {
