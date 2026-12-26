@@ -84,7 +84,18 @@ def start():
     proc = subprocess.Popen([app], env=env, stdout=open(out / "app-out.txt", "a"), stderr=subprocess.STDOUT)
     time.sleep(8)
 
-def key(*k): pyautogui.hotkey(*k); time.sleep(1)
+MAC_KEYS = dict(a=0, s=1, d=2, f=3, w=13, e=14, r=15, p=35, l=37, k=40, enter=36, escape=53, f1=122, tab=48)
+MAC_KEYS[","] = 43
+def press(*k):
+    """A key with its modifiers and nothing else, as a keyboard sends it."""
+    if not MAC: return pyautogui.hotkey(*k)
+    import Quartz as Q
+    flags = sum({"command": Q.kCGEventFlagMaskCommand, "ctrl": Q.kCGEventFlagMaskControl, "shift": Q.kCGEventFlagMaskShift, "alt": Q.kCGEventFlagMaskAlternate}[m] for m in k[:-1])
+    if k[-1] == "f1": flags |= Q.kCGEventFlagMaskSecondaryFn
+    for down in (True, False):
+        e = Q.CGEventCreateKeyboardEvent(None, MAC_KEYS[k[-1]], down)
+        Q.CGEventSetFlags(e, flags); Q.CGEventPost(Q.kCGHIDEventTap, e); time.sleep(0.05)
+def key(*k): press(*k); time.sleep(1)
 def click(x, y, n=1, button="left"):
     if MAC and n == 2:
         # The Mac tells apps which click of a double click it is.
@@ -140,16 +151,16 @@ try:
     shot("02-workspace"); say(windows())
     if not alive("opening a connection"): raise SystemExit(1)
     click(x + 70, y + 150, 2); shot("03-table")
-    click(x + 420, y + 260, button="right"); shot("03b-cell-menu"); pyautogui.press("escape"); time.sleep(.5)
+    click(x + 70, y + 175, 2); click(x + 420, y + 260, button="right"); shot("03b-cell-menu"); press("escape"); time.sleep(.5)
     key(CMD, "e")
     pyautogui.write("select status, count(*) as orders, sum(total) as money from orders group by status", interval=0.02)
-    pyautogui.press("escape"); key(CMD, "enter"); time.sleep(1); shot("04-query")
+    press("escape"); key(CMD, "enter"); time.sleep(1); shot("04-query")
     click(x + 330, y + h - 20); shot("05-chart")
-    key(CMD, ","); shot("06-preferences"); pyautogui.press("escape"); time.sleep(.5)
+    key(CMD, ","); shot("06-preferences"); press("escape"); time.sleep(.5)
     key(CMD, "l"); shot("07-assistant"); key(CMD, "l")
-    key(CMD, "p"); shot("08-open-anything"); pyautogui.press("escape"); time.sleep(.5)
-    key("f1"); shot("09-shortcuts"); pyautogui.press("escape"); time.sleep(.7); shot("09b-one-escape"); pyautogui.press("escape"); time.sleep(.7); shot("09c-two-escapes")
-    key(CMD, "shift", "s"); time.sleep(2); shot("10-save-dialog"); pyautogui.press("escape"); time.sleep(1)
+    key(CMD, "p"); shot("08-open-anything"); press("escape"); time.sleep(.5)
+    key("f1"); shot("09-shortcuts"); press("escape"); time.sleep(.7); shot("09b-one-escape"); press("escape"); time.sleep(.7); shot("09c-two-escapes")
+    key(CMD, "shift", "s"); time.sleep(2); shot("10-save-dialog"); press("escape"); time.sleep(1)
     say("attached:", tool("run_sql", {"connection": "Shop", "sql": "select count(*) from orders"}, "--attach"))
     click(x + 70, y + 200, 2); key(CMD, "w"); say("after closing a tab:", windows()); shot("10b-closed-tab")
     for _ in range(6): key(CMD, "w")
