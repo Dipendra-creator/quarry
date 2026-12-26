@@ -6,6 +6,7 @@
 pub mod alter;
 pub mod changes;
 pub mod commands;
+pub mod compare;
 pub mod copy;
 pub mod driver;
 pub mod export;

@@ -212,7 +212,7 @@ fn is_auto(kind: DriverKind, c: &ColumnInfo, s: &TableStructure) -> bool {
 }
 
 /// Labels of the PostgreSQL enums of a database, by the type's name.
-async fn pg_enums(s: &Session) -> HashMap<String, Vec<String>> {
+pub(crate) async fn pg_enums(s: &Session) -> HashMap<String, Vec<String>> {
     let mut out: HashMap<String, Vec<String>> = HashMap::new();
     if !s.kind().is_postgres() {
         return out;
@@ -230,7 +230,7 @@ fn quoted_list(d: Dialect, names: &[String]) -> String {
     names.iter().map(|c| d.quote_ident(c)).collect::<Vec<_>>().join(", ")
 }
 
-fn fk_actions(fk: &ForeignKeyInfo, to: DriverKind) -> String {
+pub(crate) fn fk_actions(fk: &ForeignKeyInfo, to: DriverKind) -> String {
     let mut out = String::new();
     for (verb, action) in [("UPDATE", &fk.on_update), ("DELETE", &fk.on_delete)] {
         match action.to_ascii_uppercase().as_str() {
@@ -265,14 +265,32 @@ impl Dialect {
     }
 }
 
+/// A column in a SELECT list. Types the driver cannot read come as text.
+pub(crate) fn select_expr(d: Dialect, c: &CopyColumn) -> String {
+    let q = d.quote_ident(&c.name);
+    if d.0 == DriverKind::SqlServer && matches!(c.generic, Generic::Other(_)) { format!("CAST({q} AS nvarchar(max)) AS {q}") } else { q }
+}
+
+/// A column's default as its own engine's DEFAULT clause takes it. MySQL
+/// reports a literal without its quotes.
+pub(crate) fn same_engine_default(kind: DriverKind, c: &ColumnInfo) -> Option<String> {
+    let raw = c.default.clone()?;
+    let expression = c.extra.as_deref().is_some_and(|e| e.to_ascii_uppercase().contains("DEFAULT_GENERATED"));
+    if kind.base() == DriverKind::MySql && !expression && !raw.to_ascii_uppercase().starts_with("CURRENT_TIMESTAMP") && raw.parse::<f64>().is_err() {
+        return Some(Dialect(kind).string_literal(&raw));
+    }
+    Some(raw)
+}
+
 /// Reads a table in pages, in the order of its key.
 pub struct Reader<'a> {
     session: &'a Session,
     table: TableRef,
-    /// SELECT expressions, one per wanted column, then the key.
+    /// SELECT expressions: the wanted columns, then key columns not among them.
     select: String,
     columns: usize,
     key: Vec<String>,
+    key_at: Vec<usize>,
     last: Option<Vec<Value>>,
     done: bool,
 }
@@ -280,17 +298,16 @@ pub struct Reader<'a> {
 impl<'a> Reader<'a> {
     pub fn new(session: &'a Session, table: &TableRef, columns: &[CopyColumn], key: &[String]) -> Self {
         let d = session.dialect();
-        let mut select: Vec<String> = columns
-            .iter()
-            .map(|c| {
-                let q = d.quote_ident(&c.name);
-                // Types the driver cannot read come as text.
-                if d.0 == DriverKind::SqlServer && matches!(c.generic, Generic::Other(_)) { format!("CAST({q} AS nvarchar(max)) AS {q}") } else { q }
-            })
-            .collect();
-        let columns = select.len();
-        select.extend(key.iter().map(|k| d.quote_ident(k)));
-        Self { session, table: table.clone(), select: select.join(", "), columns, key: key.to_vec(), last: None, done: false }
+        let mut select: Vec<String> = columns.iter().map(|c| select_expr(d, c)).collect();
+        let wanted = select.len();
+        let mut key_at = Vec::new();
+        for k in key {
+            key_at.push(columns.iter().position(|c| &c.name == k).unwrap_or_else(|| {
+                select.push(d.quote_ident(k));
+                select.len() - 1
+            }));
+        }
+        Self { session, table: table.clone(), select: select.join(", "), columns: wanted, key: key.to_vec(), key_at, last: None, done: false }
     }
 
     /// `(a > x) OR (a = x AND b > y)`: rows after the last one read.
@@ -328,7 +345,7 @@ impl<'a> Reader<'a> {
         if !self.key.is_empty() {
             self.done = rows.len() < BATCH as usize;
             if let Some(row) = rows.last() {
-                self.last = Some(row[self.columns..].to_vec());
+                self.last = Some(self.key_at.iter().map(|&i| row[i].clone()).collect());
             }
             rows.iter_mut().for_each(|r| r.truncate(self.columns));
         }
@@ -354,6 +371,13 @@ fn partial(i: &crate::schema::IndexInfo) -> bool {
     i.definition.as_deref().is_some_and(|d| d.to_ascii_uppercase().contains(" WHERE "))
 }
 
+/// Numbered keys, and links to them, fit in the signed kind everywhere;
+/// PostgreSQL and SQL Server cannot number an unsigned one.
+pub(crate) fn key_type(g: Generic, s: &TableStructure, c: &ColumnInfo, to: DriverKind) -> Generic {
+    let key = c.primary_key || s.foreign_keys.iter().any(|f| f.columns.contains(&c.name));
+    if g == (Generic::Int { bits: 64, unsigned: true }) && !to.is_mysql() && key { Generic::Int { bits: 64, unsigned: false } } else { g }
+}
+
 /// Column types in a source table, checked against its rows where a name
 /// alone can mislead.
 async fn generics(source: &Session, s: &TableStructure, enums: &HashMap<String, Vec<String>>, to: DriverKind, notes: &mut Vec<String>) -> Result<Vec<Generic>> {
@@ -366,6 +390,7 @@ async fn generics(source: &Session, s: &TableStructure, enums: &HashMap<String, 
                 g = Generic::Enum(labels.clone());
             }
         }
+        g = key_type(g, s, c, to);
         let q = d.quote_ident(&c.name);
         let count = |condition: String| {
             let sql = format!("SELECT COUNT(*) FROM {} WHERE {condition}", d.table(&s.table));
@@ -629,13 +654,16 @@ async fn existing_columns(t: &mut TableCopy, s: &TableStructure, generics: &[Gen
 
 /// The DEFAULT clause's value in the target's SQL, or why there is none.
 fn default_sql(from: DriverKind, to: DriverKind, c: &ColumnInfo, g: &Generic, ty: &str) -> Result<Option<String>, String> {
+    if from.base() == to.base() {
+        return Ok(same_engine_default(from, c));
+    }
     let Some(value) = read_default(from, c) else { return Ok(None) };
     let d = Dialect(to);
     let lost = |what: &str| Err(format!("{}: its default ({what}) is left out, because {} has nothing like it", c.name, to.label()));
     let time = matches!(g, Generic::Date | Generic::DateTime(_) | Generic::DateTimeTz(_));
     Ok(Some(match value {
         DefaultValue::Null => return Ok(None),
-        DefaultValue::Now if !time && from.base() != to.base() => return lost("the current time"),
+        DefaultValue::Now if !time => return lost("the current time"),
         DefaultValue::Now => match to.base() {
             DriverKind::Postgres => "now()".into(),
             DriverKind::SqlServer => if matches!(g, Generic::DateTimeTz(_)) { "sysdatetimeoffset()" } else { "sysdatetime()" }.into(),
@@ -666,7 +694,6 @@ fn default_sql(from: DriverKind, to: DriverKind, c: &ColumnInfo, g: &Generic, ty
                 v => d.literal(v),
             }
         }
-        DefaultValue::Expression(e) if from.base() == to.base() => e,
         DefaultValue::Expression(e) => return lost(&e),
     }))
 }
@@ -851,6 +878,9 @@ async fn run_tables(source: &Session, target: &Session, plan: &Plan, progress: &
         progress(at(0));
         if let Err(e) = copy_table(source, target, t, r, &|n| progress(at(n)), cancel).await {
             r.error = Some(format!("{e:#}"));
+            // A failed read ends PostgreSQL's transaction; look afresh.
+            snapshot(source, false).await;
+            snapshot(source, true).await;
         }
         finished += 1;
     }

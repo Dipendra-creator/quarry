@@ -384,6 +384,10 @@ pub fn convert(v: Value, g: &Generic, to: DriverKind) -> Result<Value, &'static 
             return Err("only PostgreSQL stores NaN and infinity");
         }
         (Generic::Uuid, Value::Text(t)) if to != DriverKind::SqlServer => Value::Text(t.to_lowercase()),
+        // SQLite puts numbers in text columns too.
+        (Generic::Text | Generic::VarChar(_) | Generic::Char(_) | Generic::Other(_) | Generic::Enum(_), v @ (Value::Int(_) | Value::Float(_) | Value::Bool(_))) if !sqlite => {
+            Value::Text(v.display())
+        }
         (_, Value::Text(t)) if to == DriverKind::Postgres && t.contains('\0') => return Err("PostgreSQL text cannot hold the character NUL"),
         (_, v) => v,
     })
