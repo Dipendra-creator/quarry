@@ -25,43 +25,70 @@ use crate::theme::{MONO, PaletteExt as _, UI_TEXT};
 use crate::widgets::{capsule, capsule_button, capsule_separator, capsule_text_button, icon, placeholder};
 use crate::{prompt, welcome};
 
-struct WorkspaceHandle(Option<WindowHandle<WorkspaceWindow>>);
+/// The open workspace window and the view in it.
+#[derive(Clone, Default)]
+struct WorkspaceHandle(Option<(AnyWindowHandle, WeakEntity<WorkspaceWindow>)>);
 impl Global for WorkspaceHandle {}
+
+/// Runs `f` on the open workspace window. False when there is none.
+fn with_window(cx: &mut App, f: impl FnOnce(&mut WorkspaceWindow, &mut Window, &mut Context<WorkspaceWindow>)) -> bool {
+    let Some((window, view)) = cx.try_global::<WorkspaceHandle>().cloned().unwrap_or_default().0 else { return false };
+    window.update(cx, |_, window, cx| view.update(cx, |w, cx| f(w, window, cx)).is_ok()).unwrap_or(false)
+}
 
 /// Shows a connected session: adds it to the open workspace window, or opens one.
 pub fn open_session(session: Arc<Session>, cx: &mut App) {
-    if let Some(handle) = cx.try_global::<WorkspaceHandle>().and_then(|h| h.0) {
-        let added = handle.update(cx, |w, window, cx| {
-            w.add(session.clone(), window, cx);
-            window.activate_window();
-        });
-        if added.is_ok() {
-            return;
-        }
+    // Later, because the caller may be in the middle of updating that window.
+    cx.defer(move |cx| show_session(session, cx));
+}
+
+fn show_session(session: Arc<Session>, cx: &mut App) {
+    let s = session.clone();
+    let added = with_window(cx, move |w, window, cx| {
+        w.add(s, window, cx);
+        window.activate_window();
+    });
+    if added {
+        return;
     }
     let size = size(px(1280.), px(800.));
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size, cx))),
         window_min_size: Some(gpui_kit::size(px(900.), px(600.))),
         // macOS window buttons centered in the 54px title bar, left of the capsules.
-        titlebar: Some(TitlebarOptions { traffic_light_position: Some(point(px(14.), px(20.))), ..TitleBar::title_bar_options() }),
+        titlebar: Some(TitlebarOptions { title: Some("Quarry".into()), traffic_light_position: Some(point(px(14.), px(20.))), ..TitleBar::title_bar_options() }),
         ..TitleBar::window_options()
     };
     let opened = gpui_kit::open_window(options, cx, |window, cx| {
         cx.new(|cx| {
-            let mut w = WorkspaceWindow { workspaces: vec![], active: 0, _subs: vec![] };
+            let mut w = WorkspaceWindow { workspaces: vec![], active: 0, title: String::new(), _subs: vec![] };
             w.add(session, window, cx);
             w
         })
     });
-    if let Ok((any, _)) = opened {
-        cx.set_global(WorkspaceHandle(any.downcast::<WorkspaceWindow>()));
+    if let Ok((any, view)) = opened {
+        cx.set_global(WorkspaceHandle(Some((any, view.downgrade()))));
     }
+}
+
+/// Opens `sql` in an editor tab of the session's workspace, without running it.
+pub fn open_script(session: Arc<Session>, title: String, sql: String, cx: &mut App) {
+    let id = session.config.id.clone();
+    open_session(session, cx);
+    cx.defer(move |cx| {
+        with_window(cx, |w, window, cx| {
+            if let Some(ws) = w.workspaces.iter().find(|w| w.read(cx).session.config.id == id).cloned() {
+                ws.update(cx, |ws, cx| ws.open_sql(title, sql, None, window, cx));
+            }
+        });
+    });
 }
 
 pub struct WorkspaceWindow {
     workspaces: Vec<Entity<ConnWorkspace>>,
     active: usize,
+    /// What the window's title was last set to.
+    title: String,
     _subs: Vec<Subscription>,
 }
 
@@ -89,7 +116,7 @@ impl WorkspaceWindow {
         self.workspaces.retain(|w| *w != ws);
         self.active = self.active.min(self.workspaces.len().saturating_sub(1));
         if self.workspaces.is_empty() {
-            cx.set_global(WorkspaceHandle(None));
+            cx.set_global(WorkspaceHandle::default());
             welcome::open(cx);
             window.remove_window();
         }
@@ -249,7 +276,12 @@ impl WorkspaceWindow {
 }
 
 impl Render for WorkspaceWindow {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let title = self.current().map(|w| w.read(cx).session.config.display_name()).unwrap_or_default();
+        if title != self.title {
+            window.set_window_title(&title);
+            self.title = title;
+        }
         let p = cx.palette().clone();
         v_flex()
             .size_full()

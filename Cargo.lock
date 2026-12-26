@@ -6598,6 +6598,7 @@ name = "quarry-app"
 version = "0.3.0"
 dependencies = [
  "anyhow",
+ "chrono",
  "embed-resource",
  "gpui-kit",
  "lsp-types",

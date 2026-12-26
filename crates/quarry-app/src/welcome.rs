@@ -28,11 +28,7 @@ pub fn open(cx: &mut App) {
         }
     }
     let size = size(px(760.), px(536.));
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size, cx))),
-        window_min_size: Some(size),
-        ..TitleBar::window_options()
-    };
+    let options = crate::widgets::window_options("Quarry", size, size, cx);
     let handle = gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| Welcome::new(window, cx)))
         .ok()
         .map(|(w, _)| w);

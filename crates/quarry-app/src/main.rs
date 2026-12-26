@@ -75,6 +75,7 @@ fn main() {
         .detach();
         welcome::open(cx);
         update::init(cx);
+        tools::backups::init(cx);
         cx.activate(true);
     });
 }

@@ -9,42 +9,73 @@ use gpui_kit::*;
 use crate::theme::{PaletteExt as _, UI_TEXT};
 use crate::widgets::icon;
 
+pub mod backups;
+mod compare;
 mod connections;
+mod copy;
+mod endpoint;
+mod testcopy;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Page {
+    Compare,
+    CopyTables,
+    MoveDatabase,
+    TestCopy,
+    Backups,
     Connections,
 }
 
 impl Page {
-    pub const ALL: [Page; 1] = [Page::Connections];
+    pub const ALL: [Page; 6] = [Page::Compare, Page::CopyTables, Page::MoveDatabase, Page::TestCopy, Page::Backups, Page::Connections];
 
     pub fn label(self) -> &'static str {
         match self {
+            Page::Compare => "Compare databases",
+            Page::CopyTables => "Copy tables",
+            Page::MoveDatabase => "Move a database",
+            Page::TestCopy => "Safe test copy",
+            Page::Backups => "Automatic backups",
             Page::Connections => "Move connections",
         }
     }
 
     pub fn icon(self) -> IconName {
         match self {
+            Page::Compare => IconName::GitCompareArrows,
+            Page::CopyTables => IconName::CopyPlus,
+            Page::MoveDatabase => IconName::Truck,
+            Page::TestCopy => IconName::VenetianMask,
+            Page::Backups => IconName::CalendarClock,
             Page::Connections => IconName::FileLock,
         }
     }
 
     fn about(self) -> &'static str {
         match self {
+            Page::Compare => "Find what differs between two databases, and get the SQL that brings the second in line.",
+            Page::CopyTables => "Copy tables from one database to another, also between engines, such as MySQL to PostgreSQL.",
+            Page::MoveDatabase => "Copy a whole database to another place, then compare every row with the original. The original stays as it is.",
+            Page::TestCopy => "A small copy of a real database to test with, with made-up names, emails and phone numbers.",
+            Page::Backups => "Back up connections by themselves, every few hours, days or weeks.",
             Page::Connections => "Take your connections to another computer in one locked file.",
         }
     }
 
     fn build(self, window: &mut Window, cx: &mut App) -> AnyView {
         match self {
+            Page::Compare => cx.new(|cx| compare::Compare::new(window, cx)).into(),
+            Page::CopyTables => cx.new(|cx| copy::Copy::new(copy::Mode::Tables, window, cx)).into(),
+            Page::MoveDatabase => cx.new(|cx| copy::Copy::new(copy::Mode::Database, window, cx)).into(),
+            Page::TestCopy => cx.new(|cx| testcopy::TestCopy::new(window, cx)).into(),
+            Page::Backups => cx.new(|cx| backups::Backups::new(window, cx)).into(),
             Page::Connections => cx.new(|cx| connections::MoveConnections::new(window, cx)).into(),
         }
     }
 }
 
-struct ToolsHandle(Option<WindowHandle<ToolsWindow>>);
+#[derive(Clone, Default)]
+struct ToolsHandle(Option<(AnyWindowHandle, WeakEntity<ToolsWindow>)>);
 impl Global for ToolsHandle {}
 
 struct ToolsWindow {
@@ -55,27 +86,23 @@ struct ToolsWindow {
 
 /// Opens the Tools window where it was, or at its first page.
 pub fn open_last(cx: &mut App) {
-    let page = cx.try_global::<ToolsHandle>().and_then(|h| h.0).and_then(|h| h.read(cx).ok().map(|w| w.page));
+    let page = cx.try_global::<ToolsHandle>().and_then(|h| h.0.as_ref()).and_then(|(_, v)| v.upgrade()).map(|v| v.read(cx).page);
     open(page.unwrap_or(Page::ALL[0]), cx);
 }
 
 /// Opens the Tools window at `page`, or brings it forward.
 pub fn open(page: Page, cx: &mut App) {
-    if let Some(handle) = cx.try_global::<ToolsHandle>().and_then(|h| h.0) {
-        let shown = handle.update(cx, |w, window, cx| {
-            w.show(page, window, cx);
+    if let Some((handle, view)) = cx.try_global::<ToolsHandle>().cloned().unwrap_or_default().0 {
+        let shown = handle.update(cx, |_, window, cx| {
             window.activate_window();
+            view.update(cx, |w, cx| w.show(page, window, cx)).is_ok()
         });
-        if shown.is_ok() {
+        if shown.unwrap_or(false) {
             return;
         }
     }
     let size = size(px(980.), px(720.));
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size, cx))),
-        window_min_size: Some(gpui_kit::size(px(820.), px(560.))),
-        ..TitleBar::window_options()
-    };
+    let options = crate::widgets::window_options("Quarry Tools", size, gpui_kit::size(px(820.), px(560.)), cx);
     let opened = gpui_kit::open_window(options, cx, |window, cx| {
         cx.new(|cx| {
             let mut w = ToolsWindow { page, views: vec![] };
@@ -83,8 +110,8 @@ pub fn open(page: Page, cx: &mut App) {
             w
         })
     });
-    if let Ok((any, _)) = opened {
-        cx.set_global(ToolsHandle(any.downcast::<ToolsWindow>()));
+    if let Ok((any, view)) = opened {
+        cx.set_global(ToolsHandle(Some((any, view.downgrade()))));
     }
 }
 

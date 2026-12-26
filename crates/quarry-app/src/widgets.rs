@@ -295,3 +295,14 @@ pub fn placeholder(text: impl Into<SharedString>, cx: &App) -> Div {
         // Bounded, so long hints wrap in narrow panes.
         .child(div().max_w_full().child(text.into()))
 }
+
+/// Options of a window with Quarry's own title bar. `title` is what the system shows.
+pub fn window_options(title: impl Into<SharedString>, size: Size<Pixels>, min: Size<Pixels>, cx: &App) -> WindowOptions {
+    use gpui_kit::component::TitleBar;
+    WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size, cx))),
+        window_min_size: Some(min),
+        titlebar: Some(TitlebarOptions { title: Some(title.into()), ..TitleBar::title_bar_options() }),
+        ..TitleBar::window_options()
+    }
+}

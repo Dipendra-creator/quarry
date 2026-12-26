@@ -15,18 +15,13 @@ use crate::theme::{PaletteExt as _, UI_TEXT};
 use crate::widgets::{badge, driver_badge, footer_button, icon};
 use crate::{prompt, welcome, workspace};
 
-fn window_options(w: f32, h: f32, cx: &App) -> WindowOptions {
+fn window_options(title: &'static str, w: f32, h: f32, cx: &App) -> WindowOptions {
     let size = size(px(w), px(h));
-    WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size, cx))),
-        window_min_size: Some(size),
-        is_resizable: false,
-        ..TitleBar::window_options()
-    }
+    WindowOptions { is_resizable: false, ..crate::widgets::window_options(title, size, size, cx) }
 }
 
 pub fn open_driver_picker(cx: &mut App) {
-    let _ = gpui_kit::open_window(window_options(764., 580., cx), cx, |window, cx| cx.new(|cx| DriverPicker::new(window, cx)));
+    let _ = gpui_kit::open_window(window_options("New connection", 764., 580., cx), cx, |window, cx| cx.new(|cx| DriverPicker::new(window, cx)));
 }
 
 pub fn open_new(driver: DriverKind, cx: &mut App) {
@@ -36,7 +31,7 @@ pub fn open_new(driver: DriverKind, cx: &mut App) {
 /// A new connection with a cloud service's defaults (Supabase, Neon, …).
 fn open_preset(preset: &'static Preset, cx: &mut App) {
     let config = ConnectionConfig { name: preset.label.into(), ..preset.config() };
-    let _ = gpui_kit::open_window(window_options(560., 800., cx), cx, move |window, cx| {
+    let _ = gpui_kit::open_window(window_options("New connection", 560., 800., cx), cx, move |window, cx| {
         cx.new(|cx| {
             let form = ConnectionForm::new(config, true, window, cx);
             form.host.update(cx, |h, cx| h.set_placeholder(preset.host_hint, window, cx));
@@ -93,7 +88,7 @@ pub fn open_editor(id: &str, cx: &mut App) {
 
 fn open_form(config: ConnectionConfig, is_new: bool, cx: &mut App) {
     let h = if config.driver.is_file_based() { 460. } else { 800. };
-    let _ = gpui_kit::open_window(window_options(560., h, cx), cx, move |window, cx| {
+    let _ = gpui_kit::open_window(window_options("Connection", 560., h, cx), cx, move |window, cx| {
         cx.new(|cx| ConnectionForm::new(config, is_new, window, cx))
     });
 }
