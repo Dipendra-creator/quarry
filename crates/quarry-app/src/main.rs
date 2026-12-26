@@ -59,6 +59,12 @@ fn main() {
         // After gpui_kit::init: the library's own keys are kept as the base.
         actions::init(cx);
         cx.on_action(|_: &actions::Quit, cx| cx.quit());
+        std::thread::spawn(quarry_core::ssh::remove_left_copies);
+        cx.on_app_quit(|_| {
+            quarry_core::ssh::remove_copies();
+            async {}
+        })
+        .detach();
         cx.on_action(|_: &actions::OpenConnections, cx| welcome::open(cx));
         cx.on_action(|_: &actions::CloseWindow, cx| {
             cx.defer(|cx| {

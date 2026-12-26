@@ -86,7 +86,7 @@ impl Endpoint {
     pub fn same_place(&self, other: &Endpoint) -> bool {
         let (Some(a), Some(b)) = (&self.connection, &other.connection) else { return false };
         let (Some(x), Some(y)) = (self.session(), other.session()) else { return false };
-        let server = if a.driver.is_file_based() { a.file_path == b.file_path } else { (&a.host, a.port_or_default()) == (&b.host, b.port_or_default()) };
+        let server = if a.driver.is_file_based() { a.detail() == b.detail() } else { (&a.host, a.port_or_default()) == (&b.host, b.port_or_default()) };
         a.driver == b.driver && server && x.database() == y.database() && self.schema == other.schema
     }
 

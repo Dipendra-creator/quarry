@@ -84,7 +84,8 @@ through `quarry-ai`.
   keychain (`keyring`): the database password, the SSH password and the SSH key
   passphrase.
 - `ssh` opens a `russh` session and forwards a local port, through jump servers or a proxy
-  command if there are any, and opens it again when it was lost. `ssh_config` reads
+  command if there are any, and opens it again when it was lost. `RemoteFile` copies a SQLite
+  file from the server instead. `ssh_config` reads
   `~/.ssh/config`. It accepts host keys found in
   `~/.ssh/known_hosts`, remembers new keys in Quarry's own `known_hosts`, and refuses a
   key that changed.

@@ -392,3 +392,131 @@ async fn ask(link: &Link, host: &str, port: u16, peer: SocketAddr) -> Result<Res
     let open = link.handle.channel_open_direct_tcpip(host, port as u32, peer.ip().to_string(), peer.port() as u32);
     tokio::time::timeout(Duration::from_secs(10), open).await
 }
+
+/// `'it'\''s'`, with a `~/` in front left for the shell to fill in.
+fn shell_path(path: &str) -> String {
+    let quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
+    match path.strip_prefix("~/") {
+        Some(rest) => format!("\"$HOME\"/{}", quote(rest)),
+        None => quote(path),
+    }
+}
+
+/// Runs a command on the server and writes what it prints to `out`.
+async fn run(link: &Link, command: &str, mut out: impl std::io::Write) -> Result<()> {
+    let mut channel = link.handle.channel_open_session().await.context("the SSH server allows no commands")?;
+    channel.exec(true, command).await?;
+    let (mut said, mut status) = (vec![], None);
+    while let Some(m) = tokio::time::timeout(Duration::from_secs(60), channel.wait()).await.context("the SSH server stopped answering")? {
+        match m {
+            russh::ChannelMsg::Data { data } => out.write_all(&data)?,
+            russh::ChannelMsg::ExtendedData { data, .. } if said.len() < 2000 => said.extend_from_slice(&data),
+            russh::ChannelMsg::ExitStatus { exit_status } => status = Some(exit_status),
+            _ => {}
+        }
+    }
+    if status != Some(0) {
+        let said = String::from_utf8_lossy(&said).trim().to_string();
+        bail!("{}", if said.is_empty() { "the copy broke off".into() } else { said });
+    }
+    out.flush()?;
+    Ok(())
+}
+
+/// A copy of a SQLite file that is on the server, taken by reading it alone.
+/// Changes that wait in the file beside it (`-wal`) come along. A program that
+/// writes meanwhile could leave the two halves of different times, so the
+/// copy is taken again until the files stayed the same all the while.
+pub async fn fetch_sqlite(ssh: &SshConfig, path: &str, to: &std::path::Path) -> Result<()> {
+    let link = log_in(ssh).await?;
+    let (file, wal) = (shell_path(path), shell_path(&format!("{path}-wal")));
+    // Size and time, as Linux or as macOS and BSD say it.
+    let state = format!("for f in {file} {wal}; do stat -c '%s %y' \"$f\" 2>/dev/null || stat -f '%z %Fm' \"$f\" 2>/dev/null || echo none; done");
+    let look = async || {
+        let mut s = vec![];
+        run(&link, &state, &mut s).await?;
+        anyhow::Ok(String::from_utf8_lossy(&s).into_owned())
+    };
+    let beside = to.with_file_name(format!("{}-wal", to.file_name().unwrap_or_default().to_string_lossy()));
+    for _ in 0..5 {
+        let before = look().await?;
+        run(&link, &format!("cat < {file}"), std::io::BufWriter::new(std::fs::File::create(to)?)).await?;
+        let _ = std::fs::remove_file(&beside);
+        if before.lines().nth(1).is_some_and(|l| l != "none" && !l.starts_with("0 ")) {
+            run(&link, &format!("cat < {wal}"), std::io::BufWriter::new(std::fs::File::create(&beside)?)).await?;
+        }
+        if look().await? == before {
+            return Ok(());
+        }
+    }
+    bail!("{path} is being written to all the time, so no copy of one moment could be made")
+}
+
+/// A SQLite file on another computer, copied to a folder that goes away with this.
+pub struct RemoteFile {
+    ssh: SshConfig,
+    path: String,
+    dir: PathBuf,
+    /// Held as long as this runs, so that no other Quarry takes the folder for a left one.
+    _lock: std::fs::File,
+    copies: std::sync::atomic::AtomicUsize,
+}
+
+const COPIES: &str = "quarry-copy-";
+static OPEN: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(vec![]);
+
+/// Removes the copies that are open here, before the app ends.
+pub fn remove_copies() {
+    for dir in OPEN.lock().unwrap().drain(..) {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+/// Removes copies that were left by a Quarry that did not end as it should.
+pub fn remove_left_copies() {
+    for e in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten() {
+        if e.file_name().to_string_lossy().starts_with(COPIES) {
+            let left = std::fs::File::open(e.path().join("lock")).is_ok_and(|f| f.try_lock().is_ok());
+            if left {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
+        }
+    }
+}
+
+impl RemoteFile {
+    pub fn new(ssh: &SshConfig, path: &str) -> Result<Self> {
+        remove_left_copies();
+        let dir = std::env::temp_dir().join(format!("{COPIES}{}", uuid::Uuid::new_v4()));
+        let mut make = std::fs::DirBuilder::new();
+        // It is someone's database: for its owner only.
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
+        make.create(&dir)?;
+        let lock = std::fs::File::create(dir.join("lock"))?;
+        lock.lock()?;
+        OPEN.lock().unwrap().push(dir.clone());
+        Ok(Self { ssh: ssh.clone(), path: path.trim().into(), dir, _lock: lock, copies: Default::default() })
+    }
+
+    /// Takes a new copy, and says where it is. An older one may still be open.
+    pub async fn fetch(&self) -> Result<PathBuf> {
+        let n = self.copies.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let to = self.dir.join(format!("{n}.db"));
+        let r = fetch_sqlite(&self.ssh, &self.path, &to).await;
+        r.with_context(|| format!("could not copy {} from {}", self.path, self.ssh.host))?;
+        for old in 0..n {
+            for end in ["db", "db-wal", "db-shm"] {
+                let _ = std::fs::remove_file(self.dir.join(format!("{old}.{end}")));
+            }
+        }
+        Ok(to)
+    }
+}
+
+impl Drop for RemoteFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+        OPEN.lock().unwrap().retain(|d| *d != self.dir);
+    }
+}

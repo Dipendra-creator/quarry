@@ -43,6 +43,8 @@ pub struct Session {
     /// What drivers actually connect to: `config`, or the local end of the SSH tunnel.
     connect_config: ConnectionConfig,
     _tunnel: Option<crate::ssh::Tunnel>,
+    /// A SQLite file on another computer. What is open here is a copy.
+    remote: Option<crate::ssh::RemoteFile>,
     pub server_version: String,
     driver: RwLock<Arc<dyn Driver>>,
     state: Mutex<State>,
@@ -95,8 +97,19 @@ impl Session {
             }
             _ => (config.clone(), None),
         };
-        let driver = driver::connect(&connect_config, None).await?;
-        let server_version = driver.server_version().await.unwrap_or_default();
+        let remote = match &config.ssh {
+            Some(ssh) if config.driver.is_file_based() => Some(crate::ssh::RemoteFile::new(ssh, &config.file_path)?),
+            _ => None,
+        };
+        let mut first = connect_config.clone();
+        if let Some(r) = &remote {
+            first.file_path = r.fetch().await?.to_string_lossy().into_owned();
+        }
+        let driver = driver::connect(&first, None).await?;
+        let mut server_version = driver.server_version().await.unwrap_or_default();
+        if remote.is_some() {
+            server_version.push_str(" (a copy)");
+        }
         let database = driver.current_database().await.unwrap_or_default();
         let config_manual = config.manual_commit && config.driver.is_relational();
         let session = Arc::new(Session {
@@ -111,6 +124,7 @@ impl Session {
             config,
             connect_config,
             _tunnel: tunnel,
+            remote,
             server_version,
             driver: RwLock::new(driver),
             history: History::open(),
@@ -171,7 +185,11 @@ impl Session {
     /// chose applied, so reconnecting changes nothing the user can see. A
     /// schema the user never picked is left to the bootstrap commands.
     async fn fresh_driver(&self, database: Option<&str>) -> Result<Arc<dyn Driver>> {
-        let fresh = driver::connect(&self.connect_config, database).await?;
+        let mut config = self.connect_config.clone();
+        if let Some(r) = &self.remote {
+            config.file_path = r.fetch().await?.to_string_lossy().into_owned();
+        }
+        let fresh = driver::connect(&config, database).await?;
         self.run_startup_commands(&*fresh).await?;
         let chosen = {
             let state = self.state.lock().unwrap();
@@ -223,6 +241,9 @@ impl Session {
 
     /// Switches between read-only mode and full access.
     pub async fn set_read_only(&self, on: bool) -> Result<()> {
+        if !on && self.remote.is_some() {
+            anyhow::bail!("This is a copy of a file on another computer, so changes would go nowhere. Reconnect takes a new copy.");
+        }
         self.ensure_no_transaction()?;
         self.driver().set_read_only(on).await?;
         self.state.lock().unwrap().read_only = on;

@@ -22,7 +22,7 @@ Native database client, SQL editor and AI assistant for PostgreSQL, MySQL, Maria
 
 **Users and permissions**, in Tools: see who can sign in to PostgreSQL, MySQL, MariaDB and SQL Server and what they may do in a database, add someone who can only read, change it, or delete them. The SQL is shown first.
 
-**SSH as in your terminal.** Names from ~/.ssh/config, jump servers, proxy commands, your SSH agent and codes that the server asks for. A tunnel comes back after your computer slept.
+**SSH as in your terminal.** Names from ~/.ssh/config, jump servers, proxy commands, your SSH agent and codes that the server asks for. A tunnel comes back after your computer slept. SQLite files on a server open as a copy to read.
 
 **Paste a connection URL** and the form fills itself. JDBC addresses and lines from .env files work too.
 

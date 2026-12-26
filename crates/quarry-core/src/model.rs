@@ -584,7 +584,10 @@ impl ConnectionConfig {
     /// Second line under the connection name in the connection list.
     pub fn detail(&self) -> String {
         if self.driver.is_file_based() {
-            return self.file_path.clone();
+            return match &self.ssh {
+                Some(ssh) => format!("{}: {}", ssh.host, self.file_path),
+                None => self.file_path.clone(),
+            };
         }
         let mut s = format!("{}:{}", self.host, self.port_or_default());
         if !self.database.is_empty() {

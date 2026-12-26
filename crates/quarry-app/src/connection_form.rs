@@ -87,7 +87,7 @@ pub fn open_editor(id: &str, cx: &mut App) {
 }
 
 fn open_form(config: ConnectionConfig, is_new: bool, cx: &mut App) {
-    let h = if config.driver.is_file_based() { 460. } else { 800. };
+    let h = if config.driver.is_file_based() { 640. } else { 800. };
     let _ = gpui_kit::open_window(window_options("Connection", 560., h, cx), cx, move |window, cx| {
         cx.new(|cx| ConnectionForm::new(config, is_new, window, cx))
     });
@@ -363,7 +363,7 @@ impl ConnectionForm {
         if c.driver.is_file_based() && c.file_path.is_empty() {
             return Err("Select a database file.".into());
         }
-        c.ssh = if self.over_ssh && !c.driver.is_file_based() {
+        c.ssh = if self.over_ssh {
             let port = v(&self.ssh_port);
             let secret = |e: &Entity<InputState>| Some(e.read(cx).value().to_string()).filter(|s| !s.is_empty());
             Some(quarry_core::ssh::SshConfig {
@@ -597,7 +597,8 @@ impl Render for ConnectionForm {
                 h_flex()
                     .gap(px(8.))
                     .child(div().flex_1().child(Input::new(&self.file_path)))
-                    .child(footer_button("pick", cx).child("Select file...").on_click(cx.listener(|this, _, window, cx| this.pick_file(window, cx)))),
+                    // The file is on the server, which this window cannot look into.
+                    .when(!self.over_ssh, |r| r.child(footer_button("pick", cx).child("Select file...").on_click(cx.listener(|this, _, window, cx| this.pick_file(window, cx))))),
                 cx,
             ))
         } else {
@@ -639,47 +640,49 @@ impl Render for ConnectionForm {
                         cx,
                     ))
                 })
-                .child(Self::row(
-                    "Over SSH",
-                    h_flex().child(
-                        gpui_kit::component::switch::Switch::new("over-ssh")
-                            .checked(self.over_ssh)
-                            .on_click(cx.listener(|f, on: &bool, _, cx| {
-                                f.over_ssh = *on;
-                                cx.notify();
-                            })),
-                    ),
+        };
+        let fields = fields
+            .child(Self::row(
+                "Over SSH",
+                h_flex()
+                    .gap(px(8.))
+                    .child(gpui_kit::component::switch::Switch::new("over-ssh").checked(self.over_ssh).on_click(cx.listener(|f, on: &bool, _, cx| {
+                        f.over_ssh = *on;
+                        cx.notify();
+                    })))
+                    .when(d.is_file_based() && self.over_ssh, |r| {
+                        r.child(div().text_size(UI_TEXT).text_color(p.secondary_text).child("Opens a copy to read. Reconnect takes a new one."))
+                    }),
+                cx,
+            ))
+            .when(self.over_ssh, |d| {
+                d.child(Self::row(
+                    "SSH server",
+                    h_flex()
+                        .gap(px(8.))
+                        .child(div().flex_1().child(Input::new(&self.ssh_host)))
+                        .when(self.ssh_names, |d| {
+                            d.child(footer_button("pick-ssh", cx).child("Select...").on_click(cx.listener(|f, _, window, cx| f.pick_ssh_host(window, cx))))
+                        })
+                        .child(div().text_size(UI_TEXT).child("Port"))
+                        .child(div().w(px(80.)).child(Input::new(&self.ssh_port))),
                     cx,
                 ))
-                .when(self.over_ssh, |d| {
-                    d.child(Self::row(
-                        "SSH server",
-                        h_flex()
-                            .gap(px(8.))
-                            .child(div().flex_1().child(Input::new(&self.ssh_host)))
-                            .when(self.ssh_names, |d| {
-                                d.child(footer_button("pick-ssh", cx).child("Select...").on_click(cx.listener(|f, _, window, cx| f.pick_ssh_host(window, cx))))
-                            })
-                            .child(div().text_size(UI_TEXT).child("Port"))
-                            .child(div().w(px(80.)).child(Input::new(&self.ssh_port))),
-                        cx,
-                    ))
-                    .child(Self::row("SSH user", Input::new(&self.ssh_user), cx))
-                    .child(Self::row("SSH password", Input::new(&self.ssh_password).mask_toggle(), cx))
-                    .child(Self::row(
-                        "Private key",
-                        h_flex()
-                            .gap(px(8.))
-                            .child(div().flex_1().child(Input::new(&self.ssh_key)))
-                            .child(footer_button("pick-key", cx).child("Select...").on_click(cx.listener(|f, _, window, cx| {
-                                let input = f.ssh_key.clone();
-                                Self::pick_into(input, window, cx);
-                            }))),
-                        cx,
-                    ))
-                    .child(Self::row("Passphrase", Input::new(&self.ssh_passphrase).mask_toggle(), cx))
-                })
-        };
+                .child(Self::row("SSH user", Input::new(&self.ssh_user), cx))
+                .child(Self::row("SSH password", Input::new(&self.ssh_password).mask_toggle(), cx))
+                .child(Self::row(
+                    "Private key",
+                    h_flex()
+                        .gap(px(8.))
+                        .child(div().flex_1().child(Input::new(&self.ssh_key)))
+                        .child(footer_button("pick-key", cx).child("Select...").on_click(cx.listener(|f, _, window, cx| {
+                            let input = f.ssh_key.clone();
+                            Self::pick_into(input, window, cx);
+                        }))),
+                    cx,
+                ))
+                .child(Self::row("Passphrase", Input::new(&self.ssh_passphrase).mask_toggle(), cx))
+            });
 
         let test_line = match &self.test {
             TestState::Idle => None,

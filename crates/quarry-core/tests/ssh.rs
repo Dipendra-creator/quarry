@@ -6,6 +6,7 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 
 use quarry_core::ssh::{self, SshConfig};
+use quarry_core::{ConnectionConfig, DriverKind, Session};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
 struct Kill(Child);
@@ -133,6 +134,39 @@ async fn signs_in_as_ssh_does() {
     run(Command::new("ssh-add").arg(dir.join("stranger")));
     run(Command::new("ssh-add").arg(dir.join("held")));
     assert!(echoes(&open(by("agent")).await.unwrap()).await, "a key the agent holds");
+
+    // A SQLite file on the server, while a program there has it open.
+    let file = dir.join("it's there.db");
+    let mut c = ConnectionConfig::new(DriverKind::Sqlite);
+    c.file_path = file.to_string_lossy().into();
+    let theirs = Session::connect(c.clone()).await.unwrap();
+    theirs.set_read_only(false).await.unwrap();
+    theirs.execute("PRAGMA journal_mode = WAL").await.unwrap();
+    theirs.execute("CREATE TABLE t (a, b)").await.unwrap();
+    theirs.execute("INSERT INTO t VALUES (1, randomblob(3000000))").await.unwrap();
+    c.ssh = Some(by("far"));
+    let copy = Session::connect(c.clone()).await.unwrap();
+    let count = async || copy.execute("SELECT count(*), sum(length(b)) FROM t").await.unwrap().rows[0].iter().map(|v| v.display().to_string()).collect::<Vec<_>>().join(" ");
+    assert_eq!(count().await, "1 3000000", "with what waits beside the file");
+    assert!(copy.server_version.ends_with("(a copy)") && copy.set_read_only(false).await.unwrap_err().to_string().contains("copy of a file"));
+    assert!(copy.execute("DELETE FROM t").await.is_err());
+    theirs.execute("INSERT INTO t VALUES (2, 'x')").await.unwrap();
+    assert_eq!(count().await, "1 3000000", "the copy stays as it is");
+    copy.reconnect().await.unwrap();
+    assert_eq!(count().await, "2 3000001", "until a new one is taken");
+    let folders = || std::fs::read_dir(std::env::temp_dir()).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("quarry-copy-")).count();
+    // One that a crash left goes, one that is in use stays.
+    let left = std::env::temp_dir().join("quarry-copy-left");
+    std::fs::create_dir_all(&left).unwrap();
+    std::fs::write(left.join("lock"), "").unwrap();
+    ssh::remove_left_copies();
+    assert!(!left.exists() && copy.execute("SELECT 1").await.is_ok());
+    let before = folders();
+    drop(copy);
+    assert_eq!(folders(), before - 1, "nothing is left behind");
+    c.file_path = dir.join("nothing.db").to_string_lossy().into();
+    let e = format!("{:#}", Session::connect(c).await.err().unwrap());
+    assert!(e.contains("could not copy") && e.to_lowercase().contains("no such file"), "{e}");
 
     // A tunnel outlives its connection.
     let t = open(by("near")).await.unwrap();

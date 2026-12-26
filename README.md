@@ -331,7 +331,8 @@ MariaDB, SQL Server and SQLite.
   which schema unqualified names use and autocomplete inserts schema-qualified names.
 - **Over SSH**, with a password, a key, your SSH agent or a code that the server asks for.
   Names from `~/.ssh/config` work, with their jump servers and proxy commands. Host keys are
-  checked, and a tunnel that was cut, by sleep for example, comes back by itself.
+  checked, and a tunnel that was cut, by sleep for example, comes back by itself. A SQLite
+  file on a server opens as a copy to read, and Reconnect takes a new one.
 - **Read only / Full access:** a toggle in the title bar of every connection, which
   starts in **Read only**. Then nothing can change the database: no cell edits, no
   structure edits, no INSERT/UPDATE/DELETE/DDL in the SQL editor, no imports, truncates,
