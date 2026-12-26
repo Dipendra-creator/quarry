@@ -40,14 +40,20 @@ The Windows installer retains its AppId so upgrades find earlier installations.
 
 1. Update the workspace version in Cargo.toml and refresh Cargo.lock with
    `cargo update --workspace --offline`.
-2. Commit and push to main. Check that all six native build jobs pass.
-3. Create and push the corresponding annotated tag, for example `v0.1.3`.
-4. The tag run rebuilds using main's dependency caches, downloads all six artifacts,
-   requires all 12 expected packages, generates SHA256SUMS.txt, and publishes.
+   Write what is new at the top of `packaging/release-notes.md`.
+2. Merge or push to main. That run builds all six platforms and, when every one of
+   them passes and this version has no release yet, publishes it: it requires all 12
+   expected packages, generates SHA256SUMS.txt, and makes the tag `v<version>` at that
+   commit. **So a new version number on main goes out to everyone.** Try a version on a
+   branch first, with "Run workflow", which builds the same packages and publishes nothing.
+3. A push to main whose version is released already builds and tests, and publishes nothing.
 
-Publication starts from a draft. A failed upload leaves a draft that the same tag
-run can complete on retry. The workflow refuses to replace a release that is already
-public. Correct a public build with a new version instead of moving its tag.
+Pushing the tag by hand still works: the run of the tag publishes then, and the one of
+main leaves it to it.
+
+Publication starts from a draft. A failed upload leaves a draft that the next run of the
+same version completes. The workflow refuses to replace a release that is already public.
+Correct a public build with a new version instead of moving its tag.
 
 ## Signing and compatibility
 
