@@ -115,6 +115,8 @@ impl Render for Picker {
                         h_flex()
                             .id(("pick", n))
                             .h(px(28.))
+                            // A long list scrolls; its rows keep their height.
+                            .flex_shrink_0()
                             .px(px(8.))
                             .gap(px(8.))
                             .rounded(px(4.))
