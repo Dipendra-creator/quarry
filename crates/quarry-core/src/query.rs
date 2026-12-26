@@ -353,7 +353,7 @@ fn value_matches(v: &Value, op: FilterOp, want: &str) -> bool {
 }
 
 /// Numbers compare as numbers, everything else as text.
-fn compare_values(a: &Value, b: &Value) -> std::cmp::Ordering {
+pub fn compare_values(a: &Value, b: &Value) -> std::cmp::Ordering {
     let num = |v: &Value| match v {
         Value::Int(i) => Some(*i as f64),
         Value::Float(f) => Some(*f),
