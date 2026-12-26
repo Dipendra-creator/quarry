@@ -11,6 +11,7 @@ pub mod chart;
 pub mod compare;
 pub mod copy;
 pub mod driver;
+pub mod doctor;
 pub mod dump;
 pub mod export;
 pub mod import;
