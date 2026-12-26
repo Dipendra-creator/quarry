@@ -376,6 +376,7 @@ impl Render for Welcome {
         for c in conns.iter().filter(|c| c.group_id.as_ref().is_none_or(|gid| !groups.iter().any(|g| &g.id == gid))) {
             rows.push(self.render_row(c, cx).into_any_element());
         }
+        let newer = AppState::get(cx).store.list.for_newer();
         let empty = rows.is_empty();
 
         h_flex()
@@ -441,6 +442,10 @@ impl Render for Welcome {
                             .mt(px(8.))
                             .overflow_y_scroll()
                             .child(v_flex().gap(px(2.)).children(rows))
+                            .when(newer > 0, |d| {
+                                let says = format!("{} saved by a newer version of Quarry, which can open {}.", quarry_core::chart::count(newer as u64, "connection"), if newer == 1 { "it" } else { "them" });
+                                d.child(div().px(px(16.)).py(px(8.)).text_size(px(11.)).text_color(p.secondary_text).child(says))
+                            })
                             .when(empty, |d| {
                                 d.child(crate::widgets::placeholder(
                                     "No connections yet. Click + or \"Create connection...\" to add one.",
