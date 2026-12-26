@@ -167,6 +167,21 @@ fn trace(kind: DriverKind, select: &Select, tables: &[(TableRef, String)], known
     Some(out)
 }
 
+impl Session {
+    /// Where statements look for their tables right now, as the server says.
+    /// A change must not go to a table of the same name somewhere else.
+    pub async fn standing(&self) -> Result<String, String> {
+        let sql = match self.kind().base() {
+            DriverKind::Postgres => "SELECT current_database()::text || ' ' || current_schemas(false)::text",
+            DriverKind::MySql | DriverKind::MariaDb => "SELECT DATABASE()",
+            DriverKind::SqlServer => "SELECT CONCAT(DB_NAME(), ' ', SCHEMA_NAME())",
+            _ => return Ok(self.database()),
+        };
+        let r = self.driver().execute(sql).await.map_err(|e| format!("{e:#}"))?;
+        r.rows.first().and_then(|r| r.first()).map(Value::display).ok_or_else(|| "The server does not say which database is open.".into())
+    }
+}
+
 /// Where the cells of `statement`'s result come from, or why they cannot be
 /// edited. Asks the server for the tables' keys.
 pub async fn origins(session: &Session, statement: &str, columns: &[ResultColumn]) -> Result<Origins, String> {
@@ -177,7 +192,9 @@ pub async fn origins(session: &Session, statement: &str, columns: &[ResultColumn
     let (select, mut tables) = plain(kind, statement).ok_or("Only the rows of a plain SELECT can be edited: no groups, DISTINCT, UNION, WITH or subqueries in FROM.")?;
     let mut known = vec![];
     for (t, _) in &mut tables {
-        let full = session.table_ref(t.schema.as_deref(), &t.name);
+        // Where the server looks for a name without a schema. On SQL Server that
+        // is not the schema chosen in the sidebar.
+        let full = session.table_ref(t.schema.clone().or_else(|| session.unqualified_schema()).as_deref(), &t.name);
         if kind.is_postgres() && t.schema.is_none() {
             // A temporary table, or one of another schema, can have this name.
             let d = session.dialect();

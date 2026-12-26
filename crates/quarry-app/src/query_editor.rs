@@ -50,6 +50,8 @@ pub(crate) struct ResultTab {
     plan: Option<PlanTab>,
     /// The next run leaves it here, to compare with.
     pub(crate) kept: bool,
+    /// The database and schema it was read in; `None` cannot be edited.
+    pub(crate) at: Option<String>,
     /// What to say in place of the statement and its result.
     says: Option<String>,
 }
@@ -256,7 +258,7 @@ impl QueryEditor {
                     Err(e) => (Outcome::Error(format!("{e:#}")), None),
                 };
                 this.results.retain(|r| r.kept);
-                this.results.push(ResultTab { outcome: StatementOutcome { statement: of.clone(), source: of, outcome, notices: vec![] }, table: None, editing: Editing::Unknown, chart: None, plan, kept: false, says: None });
+                this.results.push(ResultTab { outcome: StatementOutcome { statement: of.clone(), source: of, outcome, notices: vec![] }, table: None, editing: Editing::Unknown, chart: None, plan, kept: false, at: None, says: None });
                 this.active = this.results.len() - 1;
                 if this.show != Show::Chart {
                     this.show = Show::Message;
@@ -399,7 +401,7 @@ Find the cause and give me a corrected query:
                     Err(e) => (Outcome::Error(format!("{e:#}")), vec![]),
                 };
                 let notices: Vec<String> = failed.iter().map(|(p, e)| format!("{p}: {e}")).collect();
-                this.set_results(vec![StatementOutcome { statement, source: String::new(), outcome, notices: notices.clone() }], took, window, cx);
+                this.set_results(vec![StatementOutcome { statement, source: String::new(), outcome, notices: notices.clone() }], None, took, window, cx);
                 if let Some(tab) = this.results.last_mut() {
                     tab.editing = Editing::No("these rows come from several databases".into());
                     if let Some(t) = &tab.table {
@@ -447,10 +449,17 @@ Find the cause and give me a corrected query:
                 crate::widgets::tick(cx, |this: &Self| this.running());
                 cx.notify();
                 cx.spawn_in(window, async move |this, cx| {
-                    let outcomes = db(async move { Ok(session.run_script(&script, limit).await) }).await.unwrap_or_default();
+                    let (outcomes, at) = db(async move {
+                        let outcomes = session.run_script(&script, limit).await;
+                        let rows = session.kind().is_relational() && outcomes.iter().any(|o| matches!(&o.outcome, Outcome::Result(r) if r.has_rows()));
+                        let at = if rows { session.standing().await.ok() } else { None };
+                        Ok((outcomes, at))
+                    })
+                    .await
+                    .unwrap_or_default();
                     let _ = this.update_in(cx, |this, window, cx| {
                         let took = this.running.take().map(|t| t.elapsed()).unwrap_or_default();
-                        this.set_results(outcomes, took, window, cx);
+                        this.set_results(outcomes, at, took, window, cx);
                     });
                 })
                 .detach();
@@ -458,7 +467,7 @@ Find the cause and give me a corrected query:
         });
     }
 
-    fn set_results(&mut self, outcomes: Vec<StatementOutcome>, took: std::time::Duration, window: &mut Window, cx: &mut Context<Self>) {
+    fn set_results(&mut self, outcomes: Vec<StatementOutcome>, at: Option<String>, took: std::time::Duration, window: &mut Window, cx: &mut Context<Self>) {
         let kind = self.session.kind();
         for o in &outcomes {
             cx.emit(QueryEvent::Log(o.statement.clone()));
@@ -503,14 +512,14 @@ Find the cause and give me a corrected query:
                     }
                     _ => None,
                 };
-                ResultTab { outcome: o, table, editing: Editing::Unknown, chart: None, plan: None, kept: false, says: None }
+                ResultTab { outcome: o, table, editing: Editing::Unknown, chart: None, plan: None, kept: false, at: at.clone(), says: None }
             })
             .collect();
         self.results.extend(new);
         if let Some(says) = summary {
             let outcome = Outcome::Result(QueryResult::default());
             let about = StatementOutcome { statement: "All statements".into(), source: String::new(), outcome, notices: vec![] };
-            self.results.insert(kept, ResultTab { outcome: about, table: None, editing: Editing::Unknown, chart: None, plan: None, kept: false, says: Some(says) });
+            self.results.insert(kept, ResultTab { outcome: about, table: None, editing: Editing::Unknown, chart: None, plan: None, kept: false, at: at.clone(), says: Some(says) });
         }
         // Show the last statement's result, or the error that stopped the run.
         self.active = self.results.len().saturating_sub(1);

@@ -54,6 +54,32 @@ async fn on(kind: DriverKind) {
         assert!(of(&s, "SELECT * FROM orders").await.unwrap_err().contains("not a table of the current schema"));
         assert!(of(&s, "SELECT * FROM public.orders").await.is_ok());
     }
+    if kind == DriverKind::SqlServer {
+        // A schema chosen in the sidebar is not where SQL Server looks.
+        run(&s, "CREATE SCHEMA other;\nGO\nCREATE TABLE other.orders (id int PRIMARY KEY, total int); INSERT INTO other.orders VALUES (10, 1);").await;
+        s.use_schema("other").await.unwrap();
+        assert_eq!(of(&s, "SELECT * FROM orders").await.unwrap().0.sources[0].table.schema.as_deref(), Some("dbo"));
+        assert_eq!(of(&s, "SELECT * FROM other.orders").await.unwrap().0.sources[0].table.schema.as_deref(), Some("other"));
+    }
+    if matches!(kind, DriverKind::MySql | DriverKind::MariaDb) {
+        // A table of another database with the name of one here.
+        let other = fresh(kind, "origin2").await.unwrap();
+        run(&other, "CREATE TABLE orders (id int PRIMARY KEY, total int); INSERT INTO orders VALUES (10, 1);").await;
+        let before = s.standing().await.unwrap();
+        assert_ne!(before, other.standing().await.unwrap());
+        if let Ok((o, rows)) = of(&s, &format!("SELECT * FROM {}.orders", other.database())).await {
+            let (table, change) = o.changes(&rows[0], &[(1, "99".into())]).unwrap().remove(0);
+            s.apply_changes(&table, &[change], KeyKind::PrimaryKey).await.unwrap();
+            assert_eq!(other.execute("SELECT total FROM orders").await.unwrap().rows[0][0].display(), "99", "{label}");
+            assert_ne!(s.execute("SELECT total FROM orders WHERE id = 10").await.unwrap().rows[0][0].display(), "99", "{label}");
+        } else {
+            panic!("{label}: a table of another database");
+        }
+        run(&s, &format!("USE {}", other.database())).await;
+        assert_ne!(s.standing().await.unwrap(), before, "{label}");
+        run(&s, &format!("USE {before}")).await;
+        drop_db(kind, other).await;
+    }
     drop_db(kind, s).await;
 }
 

@@ -63,7 +63,9 @@ pub fn open(window: &mut Window, cx: &mut App) {
 
 /// Asks what the table is to be called, reads the rows and puts them in.
 pub fn add(session: Arc<Session>, name: &str, what: String, rows: impl Future<Output = Result<QueryResult>> + Send + 'static, window: &mut Window, cx: &mut App) {
-    let from = format!("{}: {what}", session.config.display_name());
+    // Tables of one name can be in several databases of a server.
+    let at = if session.kind().is_file_based() { String::new() } else { format!(" ({})", session.database()) };
+    let from = format!("{}{at}: {what}", session.config.display_name());
     let limited = AppState::get(cx).store.find(&session.config.id).unwrap_or(&session.config).ai.is_limited();
     let rows = std::cell::RefCell::new(Some(rows));
     let label = "The rows are copied into the workbench, a database on this computer where tables from anywhere can be joined. Name of the table there:";

@@ -9,7 +9,7 @@ use gpui_kit::component::{Sizable as _, WindowExt as _, h_flex};
 use gpui_kit::*;
 use quarry_core::chart::count;
 use quarry_core::origin::{Origins, origins};
-use quarry_core::{KeyKind, Outcome, RowChange, TableRef, Value};
+use quarry_core::{KeyKind, Outcome, RowChange, Session, TableRef, Value};
 
 use crate::grid::{CellEditor, GridCommand, RowState};
 use crate::query_editor::{QueryEditor, QueryEvent};
@@ -28,6 +28,13 @@ pub enum Editing {
     Yes(Rc<Origins>),
 }
 
+/// An error when the connection has moved to another database or schema since
+/// the result was read: a table of the same name there is not the same table.
+async fn same_place(session: &Session, at: &str) -> Result<(), String> {
+    let now = session.standing().await?;
+    if now == at { Ok(()) } else { Err(format!("This result was read in {at}, and {now} is open now. Run the query again to change its rows.")) }
+}
+
 impl QueryEditor {
     /// Finds out whether the result in view can be edited, once.
     pub(crate) fn look_for_origins(&mut self, cx: &mut Context<Self>) {
@@ -36,10 +43,17 @@ impl QueryEditor {
         }
         let Some(tab) = self.results.get(self.active) else { return };
         let (Some(table), Editing::Unknown, Outcome::Result(r)) = (&tab.table, &tab.editing, &tab.outcome.outcome) else { return };
+        let Some(at) = tab.at.clone() else { return };
         let (session, sql, columns) = (self.session.clone(), tab.outcome.source.clone(), r.columns.clone());
         let table = table.clone();
         cx.spawn(async move |this, cx| {
-            let found = db(async move { Ok(origins(&session, &sql, &columns).await) }).await.unwrap_or_else(|e| Err(format!("{e:#}")));
+            let found = db(async move {
+                if let Err(e) = same_place(&session, &at).await {
+                    return Ok(Err(e));
+                }
+                Ok(origins(&session, &sql, &columns).await)
+            })
+            .await.unwrap_or_else(|e| Err(format!("{e:#}")));
             let _ = this.update(cx, |this, cx| {
                 // The result may be gone by now, or the access.
                 let read_only = this.session.read_only();
@@ -251,6 +265,7 @@ impl QueryEditor {
             Ok((s, sql)) => (s, sql.join("\n")),
             Err(e) => return prompt::error("Could not save", &e, window, cx),
         };
+        let Some(at) = self.results.get(self.active).and_then(|t| t.at.clone()) else { return };
         let this = cx.entity().downgrade();
         let session = self.session.clone();
         guard::guarded(&self.session, &sql, window, cx, move |window, cx| {
@@ -259,6 +274,9 @@ impl QueryEditor {
                     let total = staged.len();
                     let r = db(async move {
                         let (mut done, mut run) = (vec![], vec![]);
+                        if let Err(e) = same_place(&session, &at).await {
+                            return Ok((run, done, Some(e)));
+                        }
                         for (table, changes) in staged {
                             match session.apply_changes(&table, &changes, KeyKind::PrimaryKey).await {
                                 Ok(sql) => run.extend(sql),
