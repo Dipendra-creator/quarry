@@ -187,3 +187,4 @@ except BaseException:
     say(traceback.format_exc()); shot("99-failure")
 log.close()
 sys.exit(failed)
+# 0.5.0 on the Mac
