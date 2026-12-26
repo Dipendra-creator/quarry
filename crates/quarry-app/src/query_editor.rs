@@ -7,7 +7,7 @@ use std::time::Instant;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Editor, EditorState, Input, InputEvent, InputState};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::table::{TableEvent, TableState};
 use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, resizable_panel, v_flex, v_resizable};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -48,6 +48,8 @@ pub(crate) struct ResultTab {
     pub(crate) chart: Option<(ChartSpec, Entity<ChartView>)>,
     /// How the statement is run, in place of its rows.
     plan: Option<PlanTab>,
+    /// The next run leaves it here, to compare with.
+    pub(crate) kept: bool,
     /// What to say in place of the statement and its result.
     says: Option<String>,
 }
@@ -248,8 +250,9 @@ impl QueryEditor {
                     Ok(plan) => (Outcome::Result(QueryResult { duration_ms: started.elapsed().as_millis() as u64, ..Default::default() }), Some(PlanTab { plan, of: of.clone(), open: Default::default() })),
                     Err(e) => (Outcome::Error(format!("{e:#}")), None),
                 };
-                this.results = vec![ResultTab { outcome: StatementOutcome { statement: of.clone(), source: of, outcome, notices: vec![] }, table: None, editing: Editing::Unknown, chart: None, plan, says: None }];
-                this.active = 0;
+                this.results.retain(|r| r.kept);
+                this.results.push(ResultTab { outcome: StatementOutcome { statement: of.clone(), source: of, outcome, notices: vec![] }, table: None, editing: Editing::Unknown, chart: None, plan, kept: false, says: None });
+                this.active = this.results.len() - 1;
                 if this.show != Show::Chart {
                     this.show = Show::Message;
                 }
@@ -388,7 +391,9 @@ Find the cause and give me a corrected query:
             cx.emit(QueryEvent::Log(o.statement.clone()));
         }
         let (outcomes, summary) = the_ones_to_show(outcomes, took);
-        self.results = outcomes
+        self.results.retain(|r| r.kept);
+        let kept = self.results.len();
+        let new: Vec<ResultTab> = outcomes
             .into_iter()
             .map(|o| {
                 let table = match &o.outcome {
@@ -425,13 +430,14 @@ Find the cause and give me a corrected query:
                     }
                     _ => None,
                 };
-                ResultTab { outcome: o, table, editing: Editing::Unknown, chart: None, plan: None, says: None }
+                ResultTab { outcome: o, table, editing: Editing::Unknown, chart: None, plan: None, kept: false, says: None }
             })
             .collect();
+        self.results.extend(new);
         if let Some(says) = summary {
             let outcome = Outcome::Result(QueryResult::default());
             let about = StatementOutcome { statement: "All statements".into(), source: String::new(), outcome, notices: vec![] };
-            self.results.insert(0, ResultTab { outcome: about, table: None, editing: Editing::Unknown, chart: None, plan: None, says: Some(says) });
+            self.results.insert(kept, ResultTab { outcome: about, table: None, editing: Editing::Unknown, chart: None, plan: None, kept: false, says: Some(says) });
         }
         // Show the last statement's result, or the error that stopped the run.
         self.active = self.results.len().saturating_sub(1);
@@ -930,6 +936,30 @@ Find the cause and give me a corrected query:
             )
     }
 
+    /// Whether the next run leaves this result where it is.
+    fn keep(&mut self, i: usize, cx: &mut Context<Self>) {
+        if let Some(r) = self.results.get_mut(i) {
+            r.kept = !r.kept;
+            cx.notify();
+        }
+    }
+
+    fn close_result(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let changed = |r: &ResultTab| r.table.as_ref().is_some_and(|t| t.read(cx).delegate().has_changes());
+        if self.results.get(i).is_none_or(changed) {
+            return prompt::error("Changes not saved", "Save or discard the changes in this result first.", window, cx);
+        }
+        self.results.remove(i);
+        if self.active > i || self.active == self.results.len() {
+            self.active = self.active.saturating_sub(1);
+        }
+        if self.results.get(self.active).is_some_and(|r| r.table.is_none()) {
+            self.show = Show::Message;
+        }
+        cx.emit(QueryEvent::RowSelected(None));
+        cx.notify();
+    }
+
     fn render_results(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = cx.palette().clone();
         if self.results.is_empty() {
@@ -965,6 +995,8 @@ Find the cause and give me a corrected query:
                     .text_color(if failed { p.danger } else { p.text })
                     .when(i == self.active, |d| d.bg(p.tab_selected))
                     .hover(|s| s.bg(p.tab_selected))
+                    .gap(px(5.))
+                    .when(r.kept, |d| d.child(crate::widgets::icon(IconName::Pin, 11., p.secondary_text)))
                     .child(div().truncate().child(label))
                     .on_click(cx.listener(move |e, _, _, cx| {
                         e.active = i;
@@ -977,6 +1009,16 @@ Find the cause and give me a corrected query:
                         e.look_for_origins(cx);
                         cx.notify();
                     }))
+                    .context_menu({
+                        let (this, kept, more) = (cx.entity().downgrade(), r.kept, self.results.len() > 1);
+                        move |menu, _, _| {
+                            let (a, b) = (this.clone(), this.clone());
+                            menu.item(PopupMenuItem::new(if kept { "Do not keep" } else { "Keep this result" }).on_click(move |_, _, cx| {
+                                let _ = a.update(cx, |e, cx| e.keep(i, cx));
+                            }))
+                            .when(more, |m| m.item(PopupMenuItem::new("Close").on_click(move |_, window, cx| _ = b.update(cx, |e, cx| e.close_result(i, window, cx)))))
+                        }
+                    })
             }));
         let current = &self.results[self.active.min(self.results.len() - 1)];
         if let Some(plan) = &current.plan {

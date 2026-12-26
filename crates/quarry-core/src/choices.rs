@@ -87,6 +87,11 @@ impl Session {
         ))
     }
 
+    /// The labels of a column's PostgreSQL enum; none for another type.
+    pub(crate) async fn enum_labels(&self, table: &TableRef, column: &str) -> Result<Vec<String>> {
+        Ok(self.pg_enum(table, column).await?.iter().map(Value::display).collect())
+    }
+
     async fn pg_enum(&self, table: &TableRef, column: &str) -> Result<Vec<Value>> {
         let d = self.dialect();
         let sql = format!(

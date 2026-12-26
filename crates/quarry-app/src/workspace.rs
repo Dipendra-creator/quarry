@@ -579,6 +579,10 @@ impl ConnWorkspace {
         match ev {
             SidebarEvent::Open(item) => self.open_item(item.clone(), vec![], false, window, cx),
             SidebarEvent::OpenPath(path) => self.open_path(path.clone(), window, cx),
+            SidebarEvent::Filled(item) => {
+                self.open_item(item.clone(), vec![], false, window, cx);
+                self.reload(window, cx);
+            }
             SidebarEvent::OpenNewTab(item) => self.open_item(item.clone(), vec![], true, window, cx),
             SidebarEvent::OpenStructure(item) => {
                 self.open_item(item.clone(), vec![], true, window, cx);
@@ -792,6 +796,12 @@ impl ConnWorkspace {
         }
         self.active_tab = Some(i);
         self.tab_scroll.scroll_to_item(i);
+        // Tabs that come back have no place before they are drawn once.
+        let scroll = self.tab_scroll.clone();
+        cx.on_next_frame(window, move |_, _, cx| {
+            scroll.scroll_to_item(i);
+            cx.notify();
+        });
         self.row_detail.update(cx, |r, cx| r.set_row(None, None, window, cx));
         match self.tabs.get(i).map(|t| &t.content) {
             Some(TabContent::Data(d)) => d.read(cx).focus_handle(cx).focus(window, cx),

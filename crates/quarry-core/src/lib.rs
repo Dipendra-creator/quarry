@@ -23,6 +23,7 @@ pub mod hint;
 pub mod import;
 pub mod links;
 pub mod looks;
+pub mod madeup;
 pub mod model;
 pub mod mongo_shell;
 pub mod newtable;

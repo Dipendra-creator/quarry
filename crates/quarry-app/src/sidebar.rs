@@ -25,6 +25,8 @@ pub enum SidebarEvent {
     /// Open in the current preview tab.
     Open(Item),
     OpenNewTab(Item),
+    /// It has more rows now.
+    Filled(Item),
     OpenStructure(Item),
     OpenSql { title: String, sql: String, saved_id: Option<String> },
     /// A file of the folder of SQL files.
@@ -521,6 +523,7 @@ impl Sidebar {
                 let this = cx.entity().downgrade();
                 let read_only = self.session.read_only();
                 let can_clone = self.session.kind().is_relational();
+                let can_fill = can_clone;
                 let can_rename = can_clone && self.session.rename_sql(&item, "another name").is_ok();
                 h_flex()
                     .id(SharedString::from(format!("item-{key}-{:?}", item.kind)))
@@ -605,6 +608,17 @@ impl Sidebar {
                             if can_clone {
                                 m = m.item(PopupMenuItem::new("Clone...").on_click(move |_, window, cx| {
                                     let _ = this2.update(cx, |s, cx| s.clone_table(ix, window, cx));
+                                }));
+                            }
+                            if can_fill {
+                                let this = this.clone();
+                                m = m.item(PopupMenuItem::new("Add made-up rows...").on_click(move |_, window, cx| {
+                                    let _ = this.update(cx, |s, cx| {
+                                        let (side, item) = (cx.entity().downgrade(), s.items[ix].clone());
+                                        crate::fill::open(s.session.clone(), item.table.clone(), window, cx, move |_, cx| {
+                                            let _ = side.update(cx, |_, cx| cx.emit(SidebarEvent::Filled(item.clone())));
+                                        });
+                                    });
                                 }));
                             }
                             m = m

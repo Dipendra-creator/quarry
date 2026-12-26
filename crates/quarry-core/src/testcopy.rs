@@ -99,7 +99,7 @@ const LAST: [&str; 48] = [
 ];
 const STREETS: [&str; 12] = ["Alder", "Birch", "Cedar", "Copper", "Harbor", "Juniper", "Lantern", "Maple", "Orchard", "Pebble", "Quarry", "Willow"];
 const CITIES: [&str; 12] = ["Alderton", "Birchwood", "Cedarfield", "Dunmore", "Eastvale", "Fernley", "Greyford", "Hollowell", "Larkspur", "Millbrook", "Northam", "Stonebridge"];
-const WORDS: [&str; 24] = [
+pub(crate) const WORDS: [&str; 24] = [
     "amber", "basin", "candle", "delta", "ember", "field", "garden", "harbor", "island", "jacket", "kettle", "ladder", "meadow", "needle", "orbit", "pebble", "quiet",
     "river", "saddle", "timber", "umbrella", "velvet", "window", "yellow",
 ];
@@ -256,7 +256,7 @@ pub struct ColumnChoice {
 }
 
 /// `billingEmail_2` → ["billing", "email"].
-fn words(name: &str) -> Vec<String> {
+pub(crate) fn words(name: &str) -> Vec<String> {
     let mut out: Vec<String> = vec![String::new()];
     let mut before = ' ';
     for c in name.chars() {
@@ -279,7 +279,7 @@ const PEOPLE: [&str; 26] = [
     "member", "members", "staff", "student", "students", "teacher", "teachers", "lead", "leads", "guest", "guests",
 ];
 
-fn by_name(table: &str, column: &str) -> Option<Mask> {
+pub(crate) fn by_name(table: &str, column: &str) -> Option<Mask> {
     let w = words(column);
     let has = |list: &[&str]| w.iter().any(|x| list.contains(&x.as_str()));
     let all: String = w.concat();
