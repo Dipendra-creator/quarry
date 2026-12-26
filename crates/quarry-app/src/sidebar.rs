@@ -355,21 +355,37 @@ impl Sidebar {
     }
 
     fn new_table(&mut self, from_file: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.session.read_only() {
-            return prompt::error("Read-only mode", "Switch to Full access in the title bar to make a table.", window, cx);
-        }
-        let this = cx.entity().downgrade();
-        let done = move |table: quarry_core::TableRef, window: &mut Window, cx: &mut App| {
-            let _ = this.update(cx, |s, cx| {
-                s.reload(window, cx);
-                cx.emit(SidebarEvent::OpenNewTab(Item { table, kind: ItemKind::Table, comment: None }));
-            });
-        };
+        let Some(done) = self.table_made(window, cx) else { return };
         if from_file {
             crate::new_table::open_file(self.session.clone(), window, cx, done);
         } else {
             crate::new_table::open(self.session.clone(), window, cx, done);
         }
+    }
+
+    pub fn new_table_from(&mut self, path: std::path::PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(done) = self.table_made(window, cx) {
+            crate::new_table::open_path(self.session.clone(), path, window, cx, done);
+        }
+    }
+
+    /// What to do with a new table; `None`, with a word on why, where none can be made.
+    fn table_made(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<crate::new_table::Done> {
+        if !self.session.kind().is_sql() {
+            prompt::error("Not here", "Tables can be made on SQL databases.", window, cx);
+            return None;
+        }
+        if self.session.read_only() {
+            prompt::error("Read-only mode", "Switch to Full access in the title bar to make a table.", window, cx);
+            return None;
+        }
+        let this = cx.entity().downgrade();
+        Some(std::rc::Rc::new(move |table, window: &mut Window, cx: &mut App| {
+            let _ = this.update(cx, |s, cx| {
+                s.reload(window, cx);
+                cx.emit(SidebarEvent::OpenNewTab(Item { table, kind: ItemKind::Table, comment: None }));
+            });
+        }))
     }
 
     fn import_file(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {

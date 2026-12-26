@@ -1133,6 +1133,16 @@ impl ConnWorkspace {
         .detach();
     }
 
+    fn find_value(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.session.kind() == quarry_core::DriverKind::Redis {
+            return prompt::error("Not on Redis", "Redis keys are found by name: use the search field above the list.", window, cx);
+        }
+        let this = cx.entity().downgrade();
+        crate::find_value::open(self.session.clone(), window, cx, move |item, filters, window, cx| {
+            let _ = this.update(cx, |w, cx| w.open_item(item, filters, true, window, cx));
+        });
+    }
+
     fn open_anything(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let items: Vec<Item> = self.sidebar.read(cx).items().to_vec();
         let saved: Vec<quarry_core::store::SavedQuery> = AppState::get(cx).saved.for_connection(&self.session.config.id).into_iter().cloned().collect();
@@ -1153,17 +1163,34 @@ impl ConnWorkspace {
         });
     }
 
+    /// Files let go over the window: SQL opens, a table of data becomes one.
+    fn dropped(&mut self, paths: Vec<std::path::PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        for path in paths {
+            let kind = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+            match kind.as_str() {
+                "sql" | "txt" => self.open_path(path, window, cx),
+                "csv" | "tsv" | "json" | "jsonl" | "ndjson" | "xlsx" | "xlsm" | "xlsb" | "xls" | "ods" => {
+                    return self.sidebar.update(cx, |s, cx| s.new_table_from(path, window, cx));
+                }
+                _ => return prompt::error("Not a file for here", "Drop a .sql file to open it, or a CSV, Excel or JSON file to make a table of it.", window, cx),
+            }
+        }
+    }
+
+    fn open_path(&mut self, path: std::path::PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let title = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        match std::fs::read(&path) {
+            Ok(bytes) => self.open_sql(title, quarry_core::newtable::decode(&bytes), None, window, cx),
+            Err(e) => prompt::error("Could not open file", &e.to_string(), window, cx),
+        }
+    }
+
     fn open_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let rx = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: None });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = rx.await else { return };
             for path in paths {
-                let title = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                let read = std::fs::read_to_string(&path);
-                let _ = this.update_in(cx, |w, window, cx| match read {
-                    Ok(sql) => w.open_sql(title, sql, None, window, cx),
-                    Err(e) => prompt::error("Could not open file", &e.to_string(), window, cx),
-                });
+                let _ = this.update_in(cx, |w, window, cx| w.open_path(path, window, cx));
             }
         })
         .detach();
@@ -1177,6 +1204,7 @@ impl ConnWorkspace {
         let entries: Vec<(PickerItem, Run)> = vec![
             entry("New SQL query", "new_query", IconName::FileCode, |w, window, cx| w.new_query(window, cx), cx),
             entry("Open anything", "open_anything", IconName::Search, |w, window, cx| w.open_anything(window, cx), cx),
+            entry("Find a value in all tables", "find_value", IconName::Search, |w, window, cx| w.find_value(window, cx), cx),
             entry("Open database", "database_list", IconName::Database, |w, window, cx| w.database_list(window, cx), cx),
             entry("Open SQL file...", "open_file", IconName::FolderOpen, |w, window, cx| w.open_file(window, cx), cx),
             entry("Saved changes and undo", "saved_changes", IconName::RotateCcwClock, |w, window, cx| w.saved_changes(window, cx), cx),
@@ -1388,8 +1416,10 @@ impl Render for ConnWorkspace {
         };
         h_flex()
             .key_context("Workspace")
+            .on_drop(cx.listener(|w, paths: &ExternalPaths, window, cx| w.dropped(paths.paths().to_vec(), window, cx)))
             .track_focus(&self.focus_handle)
             .size_full()
+            .on_action(cx.listener(|w, _: &FindValue, window, cx| w.find_value(window, cx)))
             .on_action(cx.listener(|w, _: &OpenAnything, window, cx| w.open_anything(window, cx)))
             .on_action(cx.listener(|w, _: &NewQueryTab, window, cx| w.new_query(window, cx)))
             .on_action(cx.listener(|w, _: &InsertRow, window, cx| {

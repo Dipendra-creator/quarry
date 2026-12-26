@@ -12,6 +12,7 @@ mod connection_form;
 mod dashboards;
 mod data_view;
 mod document_view;
+mod find_value;
 mod grid;
 mod guard;
 mod new_table;

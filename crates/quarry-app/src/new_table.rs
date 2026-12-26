@@ -32,7 +32,7 @@ struct Line {
     sample: String,
 }
 
-type Done = Rc<dyn Fn(TableRef, &mut Window, &mut App)>;
+pub type Done = Rc<dyn Fn(TableRef, &mut Window, &mut App)>;
 
 struct NewTable {
     session: Arc<Session>,
@@ -81,14 +81,13 @@ fn counted_id(kind: DriverKind) -> &'static str {
     }
 }
 
-pub fn open(session: Arc<Session>, window: &mut Window, cx: &mut App, done: impl Fn(TableRef, &mut Window, &mut App) + 'static) {
-    show(session, vec![], window, cx, Rc::new(done));
+pub fn open(session: Arc<Session>, window: &mut Window, cx: &mut App, done: Done) {
+    show(session, vec![], window, cx, done);
 }
 
 /// Asks for a file first.
-pub fn open_file(session: Arc<Session>, window: &mut Window, cx: &mut App, done: impl Fn(TableRef, &mut Window, &mut App) + 'static) {
+pub fn open_file(session: Arc<Session>, window: &mut Window, cx: &mut App, done: Done) {
     let rx = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
-    let done: Done = Rc::new(done);
     window
         .spawn(cx, async move |cx| {
             let picked = rx.await.ok().and_then(|r| r.ok()).flatten().and_then(|p| p.into_iter().next());
@@ -96,6 +95,15 @@ pub fn open_file(session: Arc<Session>, window: &mut Window, cx: &mut App, done:
             #[cfg(debug_assertions)]
             let picked = picked.or_else(|| std::env::var_os("QUARRY_TRY_FILE").map(PathBuf::from));
             let Some(path) = picked else { return };
+            let _ = cx.update(|window, cx| open_path(session, path, window, cx, done));
+        })
+        .detach();
+}
+
+/// The same for a file that is known already.
+pub fn open_path(session: Arc<Session>, path: PathBuf, window: &mut Window, cx: &mut App, done: Done) {
+    window
+        .spawn(cx, async move |cx| {
             let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             let r = read_off_thread(path).await;
             let _ = cx.update(|window, cx| match r {

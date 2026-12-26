@@ -730,26 +730,27 @@ impl Session {
         Ok(out)
     }
 
+    /// Finds `term` in any column of one table.
+    pub async fn search_in(&self, table: &TableRef, term: &str, rows: u32) -> Result<Option<SearchHit>> {
+        let req = BrowseRequest {
+            table: table.clone(),
+            filters: vec![Filter { column: ANY_COLUMN.into(), op: FilterOp::ContainsCi, value: term.into(), enabled: true }],
+            sort: vec![],
+            limit: rows,
+            offset: 0,
+            columns: vec![],
+        };
+        let r = self.browse(&req).await?;
+        Ok((!r.rows.is_empty()).then(|| SearchHit { table: table.clone(), columns: r.columns.into_iter().map(|c| c.name).collect(), rows: r.rows }))
+    }
+
     /// Finds `term` in any column of any table of a schema.
     pub async fn search(&self, term: &str, schema: Option<&str>, max_tables: usize, rows_per_table: u32) -> Result<Vec<SearchHit>> {
         let mut hits = Vec::new();
         let items = self.list_items(schema).await?;
         for item in items.iter().filter(|i| matches!(i.kind, ItemKind::Table | ItemKind::Collection)).take(max_tables) {
-            let req = BrowseRequest {
-                table: item.table.clone(),
-                filters: vec![Filter { column: ANY_COLUMN.into(), op: FilterOp::ContainsCi, value: term.into(), enabled: true }],
-                sort: vec![],
-                limit: rows_per_table,
-                offset: 0,
-                columns: vec![],
-            };
-            match self.browse(&req).await {
-                Ok(r) if !r.rows.is_empty() => hits.push(SearchHit {
-                    table: item.table.clone(),
-                    columns: r.columns.into_iter().map(|c| c.name).collect(),
-                    rows: r.rows,
-                }),
-                _ => {}
+            if let Ok(Some(hit)) = self.search_in(&item.table, term, rows_per_table).await {
+                hits.push(hit);
             }
         }
         Ok(hits)

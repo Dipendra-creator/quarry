@@ -15,6 +15,7 @@ gpui_kit::actions!(
     quarry,
     [
         OpenAnything,
+        FindValue,
         NewQueryTab,
         InsertRow,
         DuplicateRow,
@@ -95,6 +96,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     shortcut!("close_window", "Close window", "Close the connections, preferences or form window", "General", APP, ["ctrl-w"]),
     shortcut!("quit", "Quit", "Quit Quarry", "General", APP, ["ctrl-q"]),
     shortcut!("open_anything", "Open anything", "Find a table, view, function or saved query", "Workspace", WS, ["ctrl-p"]),
+    shortcut!("find_value", "Find a value", "Look for a text or number in every table", "Workspace", WS, ["ctrl-shift-f"]),
     shortcut!("database_list", "Switch database", "Show the databases on the server", "Workspace", WS, ["ctrl-k"]),
     shortcut!("new_query", "New SQL editor", "Open an SQL editor tab", "Workspace", WS, ["ctrl-e", "ctrl-t"]),
     shortcut!("open_file", "Open SQL file", "Open a .sql file in an editor tab", "Workspace", WS, ["ctrl-o"]),
@@ -152,6 +154,7 @@ fn action(id: &str) -> Option<Box<dyn Action>> {
         "close_window" => Box::new(CloseWindow),
         "quit" => Box::new(Quit),
         "open_anything" => Box::new(OpenAnything),
+        "find_value" => Box::new(FindValue),
         "database_list" => Box::new(DatabaseList),
         "new_query" => Box::new(NewQueryTab),
         "open_file" => Box::new(OpenFile),
