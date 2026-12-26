@@ -14,6 +14,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use quarry_core::changes::{KeyKind, RowChange, row_key};
 use quarry_core::clip::{self, Cells, CopyFormat};
+use quarry_core::query::compare_values;
 use quarry_core::schema::TableRef;
 use quarry_core::sql::Dialect;
 use quarry_core::{DriverKind, ResultColumn, Value};
@@ -33,11 +34,13 @@ pub struct GridRow {
     pub original: Vec<Value>,
     pub edits: HashMap<usize, Value>,
     pub state: RowState,
+    /// Where the row was before it was sorted here.
+    place: usize,
 }
 
 impl GridRow {
     pub fn new(values: Vec<Value>) -> Self {
-        Self { original: values, edits: HashMap::new(), state: RowState::Normal }
+        Self { original: values, edits: HashMap::new(), state: RowState::Normal, place: 0 }
     }
 
     pub fn value(&self, col: usize) -> &Value {
@@ -51,7 +54,8 @@ impl GridRow {
 
 /// Grid actions the owning view performs (context menu, header sort).
 pub enum GridCommand {
-    Sort(usize, ColumnSort),
+    /// The arrows of a column were clicked.
+    Sort(usize),
     /// Of every selected cell.
     SetValue(Value),
     Paste,
@@ -132,6 +136,12 @@ pub struct GridDelegate {
     /// Columns that cannot be edited even when the grid is editable.
     pub readonly_cols: Vec<usize>,
     pub widths: Vec<Pixels>,
+    /// Widths that were set by hand, by the column's name. They outlast a reload.
+    pub kept_widths: HashMap<String, Pixels>,
+    /// The column that the rows are sorted by, and whether from the last to the first.
+    pub sorted: Option<(String, bool)>,
+    /// Shows arrows to sort by. Without `on_command` the grid sorts its own rows.
+    pub sortable: bool,
     pub on_command: Option<CommandHandler>,
 }
 
@@ -152,20 +162,59 @@ impl GridDelegate {
             lists: vec![],
             readonly_cols: vec![],
             widths: vec![],
+            kept_widths: HashMap::new(),
+            sorted: None,
+            sortable: true,
             on_command: None,
         }
     }
 
     pub fn set_data(&mut self, columns: Vec<ResultColumn>, rows: Vec<Vec<Value>>) {
-        self.widths = columns.iter().enumerate().map(|(i, c)| guess_width(c, &rows, i)).collect();
+        self.widths = columns.iter().enumerate().map(|(i, c)| self.kept_widths.get(&c.name).copied().unwrap_or_else(|| guess_width(c, &rows, i))).collect();
         self.references = vec![false; columns.len()];
         self.lists = vec![false; columns.len()];
         self.numeric = columns.iter().map(|c| is_numeric_type(&c.type_name)).collect();
         self.block = None;
         self.drag = None;
         self.columns = columns;
-        self.rows = rows.into_iter().map(GridRow::new).collect();
+        self.rows = rows.into_iter().enumerate().map(|(place, r)| GridRow { place, ..GridRow::new(r) }).collect();
         self.editing = None;
+        if self.on_command.is_none() && self.sorted.is_some() {
+            self.sort_rows();
+        }
+    }
+
+    /// What a click on a column's arrows does next: up, down, and as it was.
+    pub fn next_sort(&self, col: usize) -> Option<(String, bool)> {
+        let name = self.columns.get(col)?.name.clone();
+        match &self.sorted {
+            Some((n, false)) if *n == name => Some((name, true)),
+            Some((n, true)) if *n == name => None,
+            _ => Some((name, false)),
+        }
+    }
+
+    /// Sorts the rows that are here, as in a query's result.
+    fn sort_rows(&mut self) {
+        self.block = None;
+        let by = self.sorted.as_ref().and_then(|(n, down)| Some((self.columns.iter().position(|c| c.name == *n)?, *down)));
+        self.rows.sort_by(|a, b| {
+            let order = by.map_or(std::cmp::Ordering::Equal, |(col, down)| {
+                let o = compare_values(a.value(col), b.value(col));
+                if down { o.reverse() } else { o }
+            });
+            order.then(a.place.cmp(&b.place))
+        });
+    }
+
+    /// Takes over the widths as they were dragged.
+    pub fn keep_widths(&mut self, widths: &[Pixels]) {
+        for (i, w) in widths.iter().enumerate().take(self.widths.len()) {
+            if (self.widths[i] - *w).abs() > px(0.5) {
+                self.widths[i] = *w;
+                self.kept_widths.insert(self.columns[i].name.clone(), *w);
+            }
+        }
     }
 
     /// The selected cells that there are.
@@ -335,11 +384,16 @@ impl TableDelegate for GridDelegate {
 
     fn column(&self, col_ix: usize, cx: &App) -> Column {
         let c = &self.columns[col_ix];
-        let scale = (crate::theme::data_text(cx) / UI_TEXT).max(1.);
-        Column::new(SharedString::from(format!("c{col_ix}")), c.name.clone())
-            .width(self.widths.get(col_ix).copied().unwrap_or(px(120.)) * scale)
-            .sortable()
-            .resizable(true)
+        let column = Column::new(SharedString::from(format!("c{col_ix}")), c.name.clone())
+            .width(self.widths.get(col_ix).copied().unwrap_or(px(120.)) * crate::theme::text_scale(cx))
+            .resizable(true);
+        if !self.sortable {
+            return column;
+        }
+        column.sort(match &self.sorted {
+            Some((n, down)) if *n == c.name => if *down { ColumnSort::Descending } else { ColumnSort::Ascending },
+            _ => ColumnSort::Default,
+        })
     }
 
     fn render_th(&mut self, col_ix: usize, _: &mut Window, cx: &mut Context<TableState<Self>>) -> impl IntoElement {
@@ -355,8 +409,16 @@ impl TableDelegate for GridDelegate {
             })
     }
 
-    fn perform_sort(&mut self, col_ix: usize, sort: ColumnSort, window: &mut Window, cx: &mut Context<TableState<Self>>) {
-        self.send(GridCommand::Sort(col_ix, sort), window, cx);
+    fn perform_sort(&mut self, col_ix: usize, _: ColumnSort, window: &mut Window, cx: &mut Context<TableState<Self>>) {
+        if self.on_command.is_some() {
+            self.send(GridCommand::Sort(col_ix), window, cx);
+        } else {
+            self.sorted = self.next_sort(col_ix);
+            self.sort_rows();
+        }
+        // The library has drawn an arrow of its own choice; ours count.
+        let table = cx.entity();
+        cx.defer(move |cx| table.update(cx, |t, cx| t.refresh(cx)));
     }
 
     fn render_td(&mut self, row_ix: usize, col_ix: usize, _: &mut Window, cx: &mut Context<TableState<Self>>) -> impl IntoElement {
@@ -635,6 +697,29 @@ pub fn readonly_table(columns: Vec<ResultColumn>, rows: Vec<Vec<Value>>, window:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[::core::prelude::v1::test]
+    fn sorts_its_own_rows() {
+        let mut g = GridDelegate::new();
+        let columns = ["n", "t"].map(|n| ResultColumn { name: n.into(), ..Default::default() }).to_vec();
+        let row = |n: Option<i64>, t: &str| vec![n.map_or(Value::Null, Value::Int), Value::Text(t.into())];
+        g.set_data(columns.clone(), vec![row(Some(10), "b"), row(None, "c"), row(Some(9), "a"), row(Some(10), "a")]);
+        let shown = |g: &GridDelegate| g.rows.iter().map(|r| format!("{}{}", r.value(0).display(), r.value(1).display())).collect::<Vec<_>>().join(" ");
+        let click = |g: &mut GridDelegate, col| {
+            g.sorted = g.next_sort(col);
+            g.sort_rows();
+        };
+        click(&mut g, 0);
+        assert_eq!(shown(&g), "NULLc 9a 10b 10a");
+        click(&mut g, 0);
+        assert_eq!(shown(&g), "10b 10a 9a NULLc");
+        // New rows keep the order, and widths set by hand stay.
+        g.keep_widths(&[px(300.), g.widths[1]]);
+        g.set_data(columns, vec![row(Some(1), "x"), row(Some(2), "y")]);
+        assert_eq!((shown(&g).as_str(), g.widths[0], g.kept_widths.len()), ("2y 1x", px(300.), 1));
+        click(&mut g, 0);
+        assert_eq!((shown(&g).as_str(), g.sorted.is_none()), ("1x 2y", true));
+    }
 
     fn grid() -> GridDelegate {
         let mut g = GridDelegate::new();

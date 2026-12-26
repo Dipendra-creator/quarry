@@ -10,7 +10,7 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::popover::Popover;
-use gpui_kit::component::table::{ColumnSort, TableEvent, TableState};
+use gpui_kit::component::table::{TableEvent, TableState};
 use gpui_kit::component::{Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -213,6 +213,7 @@ impl DataView {
         let mut delegate = GridDelegate::new();
         delegate.editable = editable;
         delegate.readonly_cols = readonly;
+        delegate.sortable = grid == Grid::Data;
         let this = cx.entity().downgrade();
         delegate.on_command = Some(std::rc::Rc::new(move |cmd, window, cx| {
             let _ = this.update(cx, |v, cx| v.command(grid, cmd, window, cx));
@@ -252,6 +253,13 @@ impl DataView {
             crate::grid::follow(&t, ev, window, cx);
         }
         match ev {
+            TableEvent::ColumnWidthsChanged(widths) => {
+                if let Some(t) = self.grid(grid) {
+                    let scale = crate::theme::text_scale(cx);
+                    let widths: Vec<Pixels> = widths.iter().map(|w| *w / scale).collect();
+                    t.update(cx, |t, _| t.delegate_mut().keep_widths(&widths));
+                }
+            }
             TableEvent::DoubleClickedCell(r, c) => self.edit_cell(grid, *r, *c, window, cx),
             TableEvent::SelectCell(r, _) | TableEvent::SelectRow(r) if grid == Grid::Data => {
                 let snap = self.snapshot(*r, cx);
@@ -289,7 +297,7 @@ impl DataView {
                 }
                 if then_reload {
                     // First page after the structure, so it can be ordered by primary key.
-                    this.reload(window, cx);
+                    this.read(window, cx);
                 }
             });
         })
@@ -357,6 +365,7 @@ impl DataView {
         });
         let fks = Self::make_grid(Grid::Data, false, vec![], window, cx);
         fks.update(cx, |t, cx| {
+            t.delegate_mut().sortable = false;
             t.delegate_mut().set_data(
                 headers(&["constraint_name", "columns", "referenced_table", "referenced_columns", "on_update", "on_delete"]),
                 s.foreign_keys
@@ -429,6 +438,28 @@ impl DataView {
     }
 
     pub fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.go(window, cx, |_, _, _| {});
+    }
+
+    /// Makes a change to what is shown and reads the rows again. Asks first
+    /// when edits that were not saved would be lost by it.
+    fn go(&mut self, window: &mut Window, cx: &mut Context<Self>, change: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static) {
+        let edits = self.table.read(cx).delegate().rows.iter().filter(|r| r.state != RowState::Normal || !r.edits.is_empty()).count();
+        if edits == 0 {
+            change(self, window, cx);
+            return self.read(window, cx);
+        }
+        let this = cx.entity().downgrade();
+        let what = if edits == 1 { "1 row has a change that is".to_string() } else { format!("{edits} rows have changes that are") };
+        crate::prompt::confirm("Changes not saved", &format!("{what} not saved yet. Going on reads the rows again and drops them."), "Drop the changes", window, cx, move |window, cx| {
+            let _ = this.update(cx, |v, cx| {
+                change(v, window, cx);
+                v.read(window, cx);
+            });
+        });
+    }
+
+    fn read(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.item.kind.has_rows() {
             return;
         }
@@ -494,9 +525,10 @@ impl DataView {
         if next < 0 || (delta > 0 && self.total.is_some_and(|t| next as u64 >= t)) {
             return;
         }
-        self.offset = next as u64;
-        self.sync_paging_inputs(window, cx);
-        self.reload(window, cx);
+        self.go(window, cx, move |v, window, cx| {
+            v.offset = next as u64;
+            v.sync_paging_inputs(window, cx);
+        });
     }
 
     fn sync_paging_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -506,9 +538,10 @@ impl DataView {
     }
 
     fn apply_paging(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.limit = self.limit_input.read(cx).value().trim().parse().unwrap_or(self.limit).max(1);
-        self.offset = self.offset_input.read(cx).value().trim().parse().unwrap_or(0);
-        self.reload(window, cx);
+        self.go(window, cx, |v, _, cx| {
+            v.limit = v.limit_input.read(cx).value().trim().parse().unwrap_or(v.limit).max(1);
+            v.offset = v.offset_input.read(cx).value().trim().parse().unwrap_or(0);
+        });
     }
 
     // ---- filters ---------------------------------------------------------
@@ -531,8 +564,7 @@ impl DataView {
         let value = cx.new(|cx| InputState::new(window, cx).placeholder(op.placeholder()).default_value(f.value.clone()));
         self._subs.push(cx.subscribe_in(&value, window, |this, _, ev: &InputEvent, window, cx| {
             if matches!(ev, InputEvent::PressEnter { .. }) {
-                this.offset = 0;
-                this.reload(window, cx);
+                this.go(window, cx, |v, _, _| v.offset = 0);
             }
         }));
         self.filters.push(FilterRow { enabled: f.enabled, column: f.column, op, value });
@@ -540,20 +572,22 @@ impl DataView {
     }
 
     fn clear_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.filters.clear();
-        self.add_filter(None, window, cx);
-        self.offset = 0;
-        self.reload(window, cx);
+        self.go(window, cx, |v, window, cx| {
+            v.filters.clear();
+            v.add_filter(None, window, cx);
+            v.offset = 0;
+        });
     }
 
-    fn sort_by(&mut self, col: usize, sort: ColumnSort, window: &mut Window, cx: &mut Context<Self>) {
-        let name = self.table.read(cx).delegate().columns.get(col).map(|c| c.name.clone());
-        self.sort = match (name, sort) {
-            (Some(column), ColumnSort::Ascending) => vec![Sort { column, descending: false }],
-            (Some(column), ColumnSort::Descending) => vec![Sort { column, descending: true }],
-            _ => vec![],
-        };
-        self.reload(window, cx);
+    fn sort_by(&mut self, col: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let next = self.table.read(cx).delegate().next_sort(col);
+        self.go(window, cx, move |v, _, cx| {
+            v.sort = next.iter().map(|(column, descending)| Sort { column: column.clone(), descending: *descending }).collect();
+            v.table.update(cx, |t, cx| {
+                t.delegate_mut().sorted = next.clone();
+                t.refresh(cx);
+            });
+        });
     }
 
     // ---- editing ---------------------------------------------------------
@@ -561,7 +595,7 @@ impl DataView {
     fn command(&mut self, grid: Grid, cmd: GridCommand, window: &mut Window, cx: &mut Context<Self>) {
         let Some(t) = self.grid(grid) else { return };
         match cmd {
-            GridCommand::Sort(col, sort) if grid == Grid::Data => self.sort_by(col, sort, window, cx),
+            GridCommand::Sort(col) if grid == Grid::Data => self.sort_by(col, window, cx),
             GridCommand::Sort(..) => {}
             GridCommand::SetValue(v) => {
                 let Some(b) = t.read(cx).delegate().block() else { return };
@@ -1109,20 +1143,22 @@ impl DataView {
                 .child(div().flex_1().child(Input::new(&f.value).xsmall()))
                 .child(footer_button(("f-apply", i), cx).min_w(px(55.)).child("Apply").on_click(move |_, window, cx| {
                     let _ = t4.update(cx, |v, cx| {
-                        for (j, f) in v.filters.iter_mut().enumerate() {
-                            f.enabled = j == i;
-                        }
-                        v.offset = 0;
-                        v.reload(window, cx);
+                        v.go(window, cx, move |v, _, _| {
+                            for (j, f) in v.filters.iter_mut().enumerate() {
+                                f.enabled = j == i;
+                            }
+                            v.offset = 0;
+                        });
                     });
                 }))
                 .child(footer_button(("f-del", i), cx).w(px(23.)).child(icon(IconName::Minus, 10., p.icon)).on_click(move |_, window, cx| {
                     let _ = t5.update(cx, |v, cx| {
-                        v.filters.remove(i);
-                        if v.filters.is_empty() {
-                            v.show_filters = false;
-                        }
-                        v.reload(window, cx);
+                        v.go(window, cx, move |v, _, _| {
+                            v.filters.remove(i);
+                            if v.filters.is_empty() {
+                                v.show_filters = false;
+                            }
+                        });
                     });
                 }))
                 .child(footer_button(("f-add", i), cx).w(px(23.)).child(icon(IconName::Plus, 10., p.icon)).on_click(cx.listener(
@@ -1163,8 +1199,7 @@ impl DataView {
                     )
                     .child(footer_button("f-clear", cx).child("Clear filter").on_click(cx.listener(|v, _, window, cx| v.clear_filters(window, cx))))
                     .child(footer_button("f-all", cx).child("Apply All").on_click(cx.listener(|v, _, window, cx| {
-                        v.offset = 0;
-                        v.reload(window, cx);
+                        v.go(window, cx, |v, _, _| v.offset = 0);
                     }))),
             )
     }

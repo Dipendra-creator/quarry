@@ -333,6 +333,11 @@ impl Global for Palette {}
 struct DataText(Pixels);
 impl Global for DataText {}
 
+/// How much wider columns are than at the usual size of text.
+pub fn text_scale(cx: &App) -> f32 {
+    (data_text(cx) / UI_TEXT).max(1.)
+}
+
 /// Gives a table its column widths again when the size of its text changes.
 pub fn follow_text_size(cx: &mut gpui_kit::Context<gpui_kit::component::table::TableState<crate::grid::GridDelegate>>) {
     let mut last = data_text(cx);
