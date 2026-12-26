@@ -104,6 +104,12 @@ pub async fn backup(c: &ConnectionConfig, path: &Path) -> Result<Vec<String>> {
         let _ = std::fs::remove_file(&part);
         bail!("the backup came out empty, so it was not kept");
     }
+    // The whole database in a file: for its owner only.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let _ = std::fs::set_permissions(&part, std::fs::Permissions::from_mode(0o600));
+    }
     std::fs::rename(&part, path)?;
     r
 }
@@ -529,6 +535,11 @@ mod tests {
         assert!(!plan.is_due(Local::now()));
         assert!(!made[0].exists() && made[1].exists() && made[2].exists());
         assert!(folder.join("My-Shop-2020-01-01-000000.db").exists(), "not its own file");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            assert_eq!(std::fs::metadata(&made[2]).unwrap().permissions().mode() & 0o777, 0o600, "nobody else can read it");
+        }
         let copy = Session::connect(ConnectionConfig { file_path: made[2].to_string_lossy().into(), id: "copy".into(), ..c.clone() }).await.unwrap();
         assert_eq!(copy.execute("SELECT COUNT(*) FROM t").await.unwrap().rows[0][0].display(), "2");
         // A failure is kept, tried again within the hour, and deletes nothing.
