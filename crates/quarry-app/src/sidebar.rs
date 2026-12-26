@@ -699,7 +699,11 @@ impl Sidebar {
                             .hover(|st| st.bg(p.hover))
                             .child(div().text_size(UI_TEXT).truncate().child(first))
                             .child(div().text_size(px(10.)).text_color(p.secondary_text).child(format!("{} · {}", h.database, ago(h.at))))
-                            .on_click(cx.listener(move |_, _, _, cx| {
+                            .on_click(cx.listener(move |_, ev, _, cx| {
+                                // The second click of a double click would open it twice.
+                                if crate::widgets::is_double(ev) {
+                                    return;
+                                }
                                 cx.emit(SidebarEvent::OpenSql { title: "History".into(), sql: h.sql.clone(), saved_id: None })
                             }))
                     })
