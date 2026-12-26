@@ -107,22 +107,9 @@ pub async fn write(s: &Session, path: &Path, progress: &(dyn Fn(String) + Send +
             line(&mut file, sql)?;
         }
     }
-    // A view may read another one, so those named by others go first.
-    let mut left: Vec<(String, String)> = Vec::new();
-    for i in &modules {
-        match s.driver().ddl(i).await {
-            Ok(ddl) => left.push((i.name().to_lowercase(), ddl)),
-            Err(e) => notes.push(format!("{} is not in the file: {e:#}", i.table.qualified())),
-        }
-    }
-    while !left.is_empty() {
-        let names: Vec<String> = left.iter().map(|(n, _)| n.clone()).collect();
-        let waits = |(name, ddl): &(String, String)| {
-            let text = ddl.to_lowercase();
-            names.iter().any(|n| n != name && text.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w == n))
-        };
-        let at = left.iter().position(|m| !waits(m)).unwrap_or(0);
-        let (_, ddl) = left.remove(at);
+    let (made, missing) = definitions(s, &modules).await;
+    notes.extend(missing.into_iter().map(|m| format!("{m} (not in the file)")));
+    for (_, ddl) in made {
         writeln!(file)?;
         line(&mut file, &ddl)?;
     }
@@ -134,4 +121,80 @@ pub async fn write(s: &Session, path: &Path, progress: &(dyn Fn(String) + Send +
     file.flush()?;
     file.get_ref().sync_all()?;
     Ok(notes)
+}
+
+/// The definitions of views, functions and procedures, those that others name
+/// first, and why some could not be read.
+pub(crate) async fn definitions(s: &Session, items: &[Item]) -> (Vec<(Item, String)>, Vec<String>) {
+    let (mut left, mut missing) = (Vec::new(), Vec::new());
+    for i in items {
+        match s.driver().ddl(i).await {
+            Ok(ddl) => left.push((i.clone(), ddl)),
+            Err(e) => missing.push(format!("{}: {e:#}", i.table.qualified())),
+        }
+    }
+    let mut out: Vec<(Item, String)> = Vec::new();
+    while !left.is_empty() {
+        let names: Vec<String> = left.iter().map(|(i, _)| i.name().to_lowercase()).collect();
+        let waits = |(i, ddl): &(Item, String)| {
+            let (me, text) = (i.name().to_lowercase(), ddl.to_lowercase());
+            names.iter().any(|n| *n != me && text.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w == n))
+        };
+        // Two that name each other cannot be ordered; take the first.
+        let at = left.iter().position(|m| !waits(m)).unwrap_or(0);
+        out.push(left.remove(at));
+    }
+    (out, missing)
+}
+
+/// Makes the source's views, functions and procedures in the target, for a
+/// whole database's move between databases of one engine. Returns those made,
+/// and those left to do by hand with the reason.
+pub async fn copy_modules(source: &Session, target: &Session, source_schema: Option<&str>, target_schema: Option<&str>) -> Result<(Vec<String>, Vec<String>)> {
+    let items: Vec<Item> = source
+        .list_items(source_schema)
+        .await?
+        .into_iter()
+        .filter(|i| matches!(i.kind, ItemKind::View | ItemKind::MaterializedView | ItemKind::Function | ItemKind::Procedure))
+        .collect();
+    if source.kind().base() != target.kind().base() {
+        let why = format!("{} and {} write them differently", source.kind().label(), target.kind().label());
+        return Ok((vec![], items.iter().map(|i| format!("{} {}: {why}", i.kind.section().trim_end_matches('s').to_lowercase(), i.name())).collect()));
+    }
+    target.ensure_writable()?;
+    let (from, to) = (source_schema.map(str::to_string).or(source.schema()), target_schema.map(str::to_string).or(target.schema()));
+    let there: Vec<String> = target.list_items(target_schema).await?.iter().map(|i| i.name().to_lowercase()).collect();
+    let (definitions, mut left) = definitions(source, &items).await;
+    let mut made = Vec::new();
+    for (i, ddl) in definitions {
+        let name = i.name().to_string();
+        if there.contains(&name.to_lowercase()) {
+            left.push(format!("{name}: something with this name is already there"));
+        } else if from != to {
+            left.push(format!("{name}: its definition names the schema {}", from.clone().unwrap_or_default()));
+        } else {
+            // MySQL's name the account that made them, which may not exist there.
+            let ddl = if source.kind().is_mysql() { without_definer(&ddl) } else { ddl };
+            match target.driver().execute(ddl.trim_end().trim_end_matches(';')).await {
+                Ok(_) => made.push(name),
+                Err(e) => left.push(format!("{name}: {e:#}")),
+            }
+        }
+    }
+    Ok((made, left))
+}
+
+/// "CREATE DEFINER=`root`@`%` VIEW" → "CREATE VIEW".
+fn without_definer(ddl: &str) -> String {
+    let Some(at) = ddl.find("DEFINER=") else { return ddl.to_string() };
+    let rest = &ddl[at..];
+    let mut quoted = false;
+    let end = rest.find(|c: char| {
+        quoted ^= c == '`';
+        c == ' ' && !quoted
+    });
+    match end {
+        Some(end) => format!("{}{}", &ddl[..at], &rest[end + 1..]),
+        None => ddl.to_string(),
+    }
 }

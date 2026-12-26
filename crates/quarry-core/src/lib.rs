@@ -4,6 +4,7 @@
 //! [`session::Session`], so every feature is reachable programmatically.
 
 pub mod alter;
+pub mod backup;
 pub mod changes;
 pub mod commands;
 pub mod compare;

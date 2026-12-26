@@ -56,6 +56,34 @@ async fn suite(kind: DriverKind) {
     if kind == DriverKind::Postgres {
         assert_eq!(b.execute("SELECT tags::text, add_one(1) FROM other.thing").await.unwrap().rows[0][0].display(), "{a,b}");
     }
+    // A move of the whole database makes the views too.
+    let c = fresh(kind, "dump_c").await.unwrap();
+    let tables = [a.table_ref(None, "child"), a.table_ref(None, "parent")];
+    let options = quarry_core::copy::Options { target_schema: None, if_exists: Default::default(), rows: true };
+    let plan = quarry_core::copy::plan(&a, &c, &tables, &options).await.unwrap();
+    let r = quarry_core::copy::run(&a, &c, &plan, &|_| {}, &Default::default()).await.unwrap();
+    assert!(r.iter().all(|t| t.complete()), "{label}: {r:#?}");
+    let (made, left) = dump::copy_modules(&a, &c, None, None).await.unwrap();
+    assert!(left.is_empty() && made.iter().position(|m| m == "view_b") < made.iter().position(|m| m == "view_a"), "{label}: {made:?} {left:?}");
+    assert_eq!(c.execute("SELECT COUNT(*) FROM view_a").await.unwrap().rows[0][0].display(), "700", "{label}");
+    let diff = compare::structure(&a, &c, None, None).await.unwrap();
+    assert!(diff.differences.is_empty(), "{label}: {:#?}", diff.differences);
+    drop_db(kind, c).await;
+
+    // Backup and restore by a connection's config, with whatever tools there are.
+    let mut to = b.config.clone();
+    let file = std::env::temp_dir().join(format!("quarry-backup-{}-{}.{}", std::process::id(), kind.badge(), quarry_core::backup::extension(kind)));
+    quarry_core::backup::backup(&a.config, &file).await.unwrap();
+    if kind == DriverKind::Sqlite {
+        to.file_path = file.to_string_lossy().into();
+        assert_eq!(quarry_core::Session::connect(to).await.unwrap().execute("SELECT COUNT(*) FROM view_a").await.unwrap().rows[0][0].display(), "700");
+    } else {
+        let d = fresh(kind, "dump_d").await.unwrap();
+        quarry_core::backup::restore(d.config.clone(), file.clone()).await.unwrap();
+        assert_eq!(d.execute("SELECT COUNT(*) FROM view_a").await.unwrap().rows[0][0].display(), "700", "{label}");
+        drop_db(kind, d).await;
+    }
+    let _ = std::fs::remove_file(file);
     // Numbers go on after the last one.
     b.set_read_only(false).await.unwrap();
     run(&b, "INSERT INTO parent (name) VALUES ('new')").await;
