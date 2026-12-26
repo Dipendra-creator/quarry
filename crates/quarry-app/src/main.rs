@@ -64,7 +64,7 @@ fn main() {
                         // A dialog goes first, and not the window with it.
                         if window.has_active_dialog(cx) {
                             window.close_dialog(cx);
-                        } else {
+                        } else if workspace::may_close(window, cx) {
                             window.remove_window();
                         }
                     });

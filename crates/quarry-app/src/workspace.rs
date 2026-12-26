@@ -44,6 +44,15 @@ pub fn open_session(session: Arc<Session>, cx: &mut App) {
     cx.defer(move |cx| show_session(session, cx));
 }
 
+/// Whether `window` can close now; a connection window asks first when
+/// something in it would be lost.
+pub fn may_close(window: &mut Window, cx: &mut App) -> bool {
+    match cx.try_global::<WorkspaceHandle>().cloned().unwrap_or_default().0 {
+        Some((handle, view)) if handle == window.window_handle() => view.update(cx, |w, cx| w.may_close(window, cx)).unwrap_or(true),
+        _ => true,
+    }
+}
+
 fn show_session(session: Arc<Session>, cx: &mut App) {
     let s = session.clone();
     let added = with_window(cx, move |w, window, cx| {
