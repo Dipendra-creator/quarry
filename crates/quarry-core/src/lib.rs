@@ -35,6 +35,7 @@ pub mod tabs;
 pub mod testcopy;
 pub mod transaction;
 pub mod transfer;
+pub mod triggers;
 pub mod types;
 pub mod undo;
 pub mod value;

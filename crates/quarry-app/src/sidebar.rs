@@ -70,6 +70,7 @@ pub fn item_icon(kind: ItemKind) -> IconName {
         ItemKind::Function => IconName::SquareFunction,
         ItemKind::Procedure => IconName::Code,
         ItemKind::Sequence => IconName::ListOrdered,
+        ItemKind::Trigger => IconName::Zap,
         ItemKind::Collection => IconName::Boxes,
         ItemKind::StringKey => IconName::Type,
         ItemKind::HashKey => IconName::Hash,
@@ -121,7 +122,14 @@ impl Sidebar {
         cx.spawn_in(window, async move |this, cx| {
             let s = session.clone();
             let r = db(async move {
-                let items = s.list_items(None).await?;
+                let mut items = s.list_items(None).await?;
+                // Not worth an error: some users may not read them.
+                let triggers = s.triggers(None).await.unwrap_or_default();
+                items.extend(triggers.into_iter().map(|t| Item {
+                    table: quarry_core::TableRef::new(t.table.schema.as_deref(), &t.name),
+                    kind: ItemKind::Trigger,
+                    comment: Some(if t.off { format!("on {}, off", t.table.name) } else { format!("on {}", t.table.name) }),
+                }));
                 let schemas = s.list_schemas().await.unwrap_or_default();
                 Ok((items, schemas))
             })
@@ -259,6 +267,48 @@ impl Sidebar {
         .detach();
     }
 
+    fn rename(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let item = self.items[ix].clone();
+        let session = self.session.clone();
+        let this = cx.entity().downgrade();
+        let old = item.name().to_string();
+        prompt::ask("Rename", "New name. Apps, views and functions that use the old name have to be changed too.", &old, false, window, cx, move |name, window, cx| {
+            let sql = match session.rename_sql(&item, &name) {
+                Ok(s) => s,
+                Err(e) => {
+                    let e = format!("{e:#}");
+                    return window.defer(cx, move |window, cx| prompt::error("Not renamed", &e, window, cx));
+                }
+            };
+            let this = this.clone();
+            window.defer(cx, move |window, cx| {
+                let _ = this.update(cx, |s, cx| s.change(sql, window, cx));
+            });
+        });
+    }
+
+    /// Runs a statement that changes what the sidebar lists.
+    fn change(&mut self, sql: String, window: &mut Window, cx: &mut Context<Self>) {
+        let session = self.session.clone();
+        let this = cx.entity().downgrade();
+        guard::guarded(&session.clone(), &sql.clone(), window, cx, move |window, cx| {
+            let _ = this.update(cx, |_, cx| {
+                cx.spawn_in(window, async move |this, cx| {
+                    let s2 = sql.clone();
+                    let r = db(async move { session.execute(&s2).await }).await;
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        cx.emit(SidebarEvent::Log(sql.clone()));
+                        match r {
+                            Ok(_) => this.reload(window, cx),
+                            Err(e) => prompt::error("Failed", &format!("{e:#}"), window, cx),
+                        }
+                    });
+                })
+                .detach();
+            });
+        });
+    }
+
     fn drop_or_truncate(&mut self, ix: usize, truncate: bool, window: &mut Window, cx: &mut Context<Self>) {
         let item = self.items[ix].clone();
         let d = self.session.dialect();
@@ -277,12 +327,16 @@ impl Sidebar {
             (false, ItemKind::Function, _) => format!("DROP FUNCTION {t}"),
             (false, ItemKind::Procedure, _) => format!("DROP PROCEDURE {t}"),
             (false, ItemKind::Sequence, _) => format!("DROP SEQUENCE {t}"),
+            (false, ItemKind::Trigger, _) => {
+                let on = item.comment.as_deref().and_then(|c| c.strip_prefix("on ")).map(|c| c.strip_suffix(", off").unwrap_or(c)).unwrap_or_default();
+                let table = quarry_core::TableRef::new(item.table.schema.as_deref(), on);
+                self.session.drop_trigger_sql(&quarry_core::triggers::Trigger { name: item.name().to_string(), table, sql: String::new(), off: false })
+            }
             (false, ItemKind::Table | ItemKind::Collection, _) => format!("DROP TABLE {t}"),
             (false, _, _) => unreachable!("keys are handled above"),
         };
         let verb = if truncate { "truncate" } else { "delete" };
         let this = cx.entity().downgrade();
-        let session = self.session.clone();
         prompt::confirm(
             if truncate { "Truncate" } else { "Delete" },
             &format!("Are you sure you want to {verb} {}?\n\n{sql}", item.name()),
@@ -290,23 +344,8 @@ impl Sidebar {
             window,
             cx,
             move |window, cx| {
-                let (this, session, sql) = (this.clone(), session.clone(), sql.clone());
-                guard::guarded(&session.clone(), &sql.clone(), window, cx, move |window, cx| {
-                    let _ = this.update(cx, |_, cx| {
-                        cx.spawn_in(window, async move |this, cx| {
-                            let s2 = sql.clone();
-                            let r = db(async move { session.execute(&s2).await }).await;
-                            let _ = this.update_in(cx, |this, window, cx| {
-                                cx.emit(SidebarEvent::Log(sql.clone()));
-                                match r {
-                                    Ok(_) => this.reload(window, cx),
-                                    Err(e) => prompt::error("Failed", &format!("{e:#}"), window, cx),
-                                }
-                            });
-                        })
-                        .detach();
-                    });
-                });
+                let sql = sql.clone();
+                let _ = this.update(cx, |s, cx| s.change(sql, window, cx));
             },
         );
     }
@@ -477,6 +516,7 @@ impl Sidebar {
                 let this = cx.entity().downgrade();
                 let read_only = self.session.read_only();
                 let can_clone = self.session.kind().is_sql();
+                let can_rename = can_clone && self.session.rename_sql(&item, "another name").is_ok();
                 h_flex()
                     .id(SharedString::from(format!("item-{key}-{:?}", item.kind)))
                     .w_full()
@@ -504,6 +544,9 @@ impl Sidebar {
                     )
                     .child(icon(item_icon(item.kind), 14., if selected { fg } else { p.accent }))
                     .child(div().flex_1().truncate().child(item.name().to_string()))
+                    .when(item.kind == ItemKind::Trigger, |d| {
+                        d.child(div().max_w(px(90.)).truncate().text_size(px(10.)).text_color(if selected { fg } else { p.secondary_text }).children(item.comment.clone()))
+                    })
                     .on_click(cx.listener({
                         let item = item.clone();
                         move |this, ev: &ClickEvent, _, cx| {
@@ -542,6 +585,12 @@ impl Sidebar {
                             return m;
                         }
                         let mut m = m.separator();
+                        if can_rename {
+                            let this = this.clone();
+                            m = m.item(PopupMenuItem::new("Rename...").on_click(move |_, window, cx| {
+                                let _ = this.update(cx, |s, cx| s.rename(ix, window, cx));
+                            }));
+                        }
                         if item.kind == ItemKind::Collection {
                             m = m.item(act("Delete all documents...", true));
                         }

@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
-use anyhow::{Result, anyhow};
+use anyhow::{Context as _, Result, anyhow};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 
@@ -345,6 +345,10 @@ impl Session {
     }
 
     pub async fn ddl(&self, item: &Item) -> Result<String> {
+        if item.kind == ItemKind::Trigger {
+            let of = self.triggers(item.table.schema.as_deref()).await?;
+            return of.into_iter().find(|t| t.name == item.table.name).map(|t| t.sql).with_context(|| format!("{} is gone", item.name()));
+        }
         self.driver().ddl(item).await
     }
 

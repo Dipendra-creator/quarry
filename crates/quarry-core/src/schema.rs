@@ -13,6 +13,8 @@ pub enum ItemKind {
     Function,
     Procedure,
     Sequence,
+    /// Listed by [`crate::session::Session::triggers`], not with the others.
+    Trigger,
     /// Redis keys, by the type of value they hold.
     StringKey,
     HashKey,
@@ -35,6 +37,7 @@ impl ItemKind {
             ItemKind::Function => "Functions",
             ItemKind::Procedure => "Procedures",
             ItemKind::Sequence => "Sequences",
+            ItemKind::Trigger => "Triggers",
             ItemKind::StringKey => "Strings",
             ItemKind::HashKey => "Hashes",
             ItemKind::ListKey => "Lists",
@@ -47,7 +50,7 @@ impl ItemKind {
     }
 
     pub fn has_rows(self) -> bool {
-        !matches!(self, ItemKind::Function | ItemKind::Procedure | ItemKind::Sequence)
+        !matches!(self, ItemKind::Function | ItemKind::Procedure | ItemKind::Sequence | ItemKind::Trigger)
     }
 
     /// A Redis key.
