@@ -434,6 +434,23 @@ impl Sidebar {
         }))
     }
 
+    /// Runs a materialized view's query again.
+    fn refresh_view(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let (item, session, this) = (self.items[ix].clone(), self.session.clone(), cx.entity().downgrade());
+        let sql = format!("REFRESH MATERIALIZED VIEW {}", session.dialect().table(&item.table));
+        guard::guarded(&session.clone(), &sql.clone(), window, cx, move |window, cx| {
+            window
+                .spawn(cx, async move |cx| {
+                    let r = db(async move { session.execute(&sql).await }).await;
+                    let _ = cx.update(|window, cx| match r {
+                        Ok(_) => _ = this.update(cx, |_, cx| cx.emit(SidebarEvent::Filled(item))),
+                        Err(e) => prompt::error("Could not refresh the view", &format!("{e:#}"), window, cx),
+                    });
+                })
+                .detach();
+        });
+    }
+
     fn import_file(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let item = self.items[ix].clone();
         let session = self.session.clone();
@@ -597,6 +614,12 @@ impl Sidebar {
                             let this = this.clone();
                             m = m.item(PopupMenuItem::new("Rename...").on_click(move |_, window, cx| {
                                 let _ = this.update(cx, |s, cx| s.rename(ix, window, cx));
+                            }));
+                        }
+                        if item.kind == ItemKind::MaterializedView && can_clone {
+                            let this = this.clone();
+                            m = m.item(PopupMenuItem::new("Refresh").on_click(move |_, window, cx| {
+                                let _ = this.update(cx, |s, cx| s.refresh_view(ix, window, cx));
                             }));
                         }
                         if item.kind == ItemKind::Collection {
