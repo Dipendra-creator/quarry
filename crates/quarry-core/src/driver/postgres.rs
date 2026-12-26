@@ -18,6 +18,7 @@ pub struct PgDriver {
     /// PostgreSQL, or a database speaking its protocol.
     kind: DriverKind,
     client: Client,
+    tls: postgres_native_tls::MakeTlsConnector,
 }
 
 const SYSTEM_SCHEMAS: [&str; 2] = ["pg_catalog", "information_schema"];
@@ -52,8 +53,9 @@ impl PgDriver {
             .danger_accept_invalid_certs(!verify)
             .danger_accept_invalid_hostnames(cfg.ssl_mode != SslMode::VerifyFull)
             .build()?;
+        let tls = postgres_native_tls::MakeTlsConnector::new(tls);
         let (client, connection) = pg
-            .connect(postgres_native_tls::MakeTlsConnector::new(tls))
+            .connect(tls.clone())
             .await
             .with_context(|| format!("could not connect to {}", cfg.driver.label()))?;
         tokio::spawn(async move {
@@ -61,7 +63,7 @@ impl PgDriver {
                 eprintln!("postgres connection closed: {e}");
             }
         });
-        Ok(Self { kind: cfg.driver, client })
+        Ok(Self { kind: cfg.driver, client, tls })
     }
 
     async fn strings(&self, sql: &str, params: &[&(dyn tokio_postgres::types::ToSql + Sync)]) -> Result<Vec<String>> {
@@ -215,6 +217,11 @@ fn cell(text: Option<&str>, ty: Option<&Type>) -> Value {
 impl Driver for PgDriver {
     fn kind(&self) -> DriverKind {
         self.kind
+    }
+
+    async fn cancel(&self) -> Result<bool> {
+        self.client.cancel_token().cancel_query(self.tls.clone()).await?;
+        Ok(true)
     }
 
     async fn server_version(&self) -> Result<String> {

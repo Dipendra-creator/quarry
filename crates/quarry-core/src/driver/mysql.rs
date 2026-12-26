@@ -17,6 +17,9 @@ use crate::value::Value;
 pub struct MyDriver {
     kind: DriverKind,
     conn: Mutex<Conn>,
+    /// For a second connection that stops the first one's statement.
+    config: ConnectionConfig,
+    id: u32,
 }
 
 /// Compared ignoring case: TiDB spells them in capitals.
@@ -46,7 +49,7 @@ impl MyDriver {
             _ => Conn::new(base.ssl_opts(Some(ssl))).await,
         }
         .with_context(|| format!("could not connect to {}", cfg.driver.label()))?;
-        Ok(Self { kind: cfg.driver, conn: Mutex::new(conn) })
+        Ok(Self { kind: cfg.driver, id: conn.id(), conn: Mutex::new(conn), config: cfg.clone() })
     }
 
     async fn rows(&self, sql: &str, params: Vec<mysql_async::Value>) -> Result<Vec<Vec<Option<String>>>> {
@@ -157,6 +160,16 @@ fn type_name(t: ColumnType) -> &'static str {
 impl Driver for MyDriver {
     fn kind(&self) -> DriverKind {
         self.kind
+    }
+
+    async fn cancel(&self) -> Result<bool> {
+        // TiDB numbers its connections per server, so the number alone is not sure.
+        if self.kind == DriverKind::TiDb {
+            return Ok(false);
+        }
+        let other = MyDriver::connect(&self.config, Some("")).await?;
+        other.conn.lock().await.query_drop(format!("KILL QUERY {}", self.id)).await?;
+        Ok(true)
     }
 
     async fn server_version(&self) -> Result<String> {

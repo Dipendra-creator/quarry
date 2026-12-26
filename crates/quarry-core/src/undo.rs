@@ -64,6 +64,15 @@ pub(crate) struct UndoLog {
 }
 
 impl UndoLog {
+    pub fn newest(&self) -> u64 {
+        self.next
+    }
+
+    /// Drops what came after `id`: it was rolled back.
+    pub fn forget_after(&mut self, id: u64) {
+        self.entries.retain(|e| e.id <= id);
+    }
+
     fn push(&mut self, database: String, table: Option<TableRef>, what: String, state: UndoState, steps: Vec<Step>) {
         self.next += 1;
         self.entries.insert(0, SavedChange { id: self.next, at: Local::now(), database, table, what, state, steps });
@@ -403,7 +412,7 @@ impl Session {
         for s in &statements {
             self.record_history(s);
         }
-        if let Err(e) = self.driver().execute_batch(&statements).await {
+        if let Err(e) = self.batch(&statements).await {
             if statements.first().is_some_and(|s| s.starts_with("SET IDENTITY_INSERT")) {
                 let _ = self.driver().execute(statements.last().unwrap()).await;
             }

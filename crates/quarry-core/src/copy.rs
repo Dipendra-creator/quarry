@@ -802,6 +802,7 @@ fn order_by_parents(tables: &mut Vec<TableCopy>) {
 
 /// Settings both sides of a copy need, on sessions of their own.
 pub async fn prepare(source: &Session, target: &Session) -> Result<()> {
+    target.ensure_no_transaction()?;
     for s in [source, target] {
         if s.kind().is_mysql() {
             s.driver().execute("SET time_zone = '+00:00'").await?;

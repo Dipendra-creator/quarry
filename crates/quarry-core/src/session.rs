@@ -3,10 +3,12 @@
 //! here, so anything the UI can do an agent can do too.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use anyhow::{Result, anyhow};
 use serde::{Deserialize, Serialize};
+use tokio::sync::Notify;
 
 use crate::changes::{KeyKind, RowChange};
 use crate::driver::{self, Driver};
@@ -14,6 +16,7 @@ use crate::model::{ConnectionConfig, DriverKind, SafeMode};
 use crate::query::{ANY_COLUMN, BrowseRequest, Filter, FilterOp, QueryResult};
 use crate::schema::{Item, ItemKind, TableRef, TableStructure};
 use crate::sql::{self, Dialect};
+use crate::transaction::{Edge, edge};
 use crate::store::History;
 use crate::value::Value;
 
@@ -45,6 +48,11 @@ pub struct Session {
     state: Mutex<State>,
     history: History,
     pub(crate) undo: Mutex<crate::undo::UndoLog>,
+    pub(crate) tx: Mutex<crate::transaction::Tx>,
+    /// How often the user stopped what was running.
+    pub(crate) stops: AtomicU64,
+    /// Wakes queries whose connection was given up.
+    pub(crate) abandon: Notify,
 }
 
 /// Result of one statement of a script.
@@ -103,6 +111,9 @@ impl Session {
             driver: RwLock::new(driver),
             history: History::open(),
             undo: Mutex::default(),
+            tx: Mutex::default(),
+            stops: AtomicU64::default(),
+            abandon: Notify::new(),
         });
         // Bootstrap commands first: a `SET search_path` there picks the starting schema.
         session.run_startup_commands(&*session.driver()).await?;
@@ -208,6 +219,7 @@ impl Session {
 
     /// Switches between read-only mode and full access.
     pub async fn set_read_only(&self, on: bool) -> Result<()> {
+        self.ensure_no_transaction()?;
         self.driver().set_read_only(on).await?;
         self.state.lock().unwrap().read_only = on;
         Ok(())
@@ -246,6 +258,7 @@ impl Session {
     }
 
     pub async fn switch_database(&self, name: &str) -> Result<()> {
+        self.ensure_no_transaction()?;
         // The new database has its own schemas; start from the server's default.
         let previous = {
             let mut state = self.state.lock().unwrap();
@@ -270,6 +283,8 @@ impl Session {
         let db = self.database();
         let fresh = self.fresh_driver((!db.is_empty()).then_some(db.as_str())).await?;
         *self.driver.write().unwrap() = fresh;
+        // The server rolled an open transaction back with the old connection.
+        self.closed(true);
         Ok(())
     }
 
@@ -354,7 +369,7 @@ impl Session {
             }
         }
         let sql = self.dialect().select_query(&req, &columns);
-        self.driver().execute(&sql).await
+        self.stoppable(self.driver().execute(&sql)).await
     }
 
     /// Documents or a key's value for the document view (MongoDB, Redis).
@@ -393,7 +408,7 @@ impl Session {
         for s in statements {
             self.record_history(s);
         }
-        self.driver().execute_batch(statements).await?;
+        self.batch(statements).await?;
         for s in statements.iter().filter(|s| !sql::is_read_only_for(self.kind(), s)) {
             self.note_change(s, "Quarry can undo rows saved in the grid of an SQL database, not statements.");
         }
@@ -426,7 +441,7 @@ impl Session {
         }
         let columns = self.column_names(table, filters).await?;
         let sql = self.dialect().count_query(table, filters, &columns);
-        let r = self.driver().execute(&sql).await?;
+        let r = self.stoppable(self.driver().execute(&sql)).await?;
         let v = r.rows.first().and_then(|row| row.first()).cloned().unwrap_or(Value::Int(0));
         Ok(v.display().parse().unwrap_or_default())
     }
@@ -439,8 +454,22 @@ impl Session {
             self.ensure_writable()?;
         }
         self.record_history(statement);
-        let result = self.driver().execute(statement).await?;
-        if writes && !matches!(sql::first_keyword(statement).as_str(), "SET" | "USE" | "BEGIN" | "START" | "COMMIT" | "ROLLBACK" | "PRAGMA") {
+        let edge = edge(statement).filter(|_| self.kind().is_sql());
+        if writes && edge.is_none() {
+            self.begin_if_manual().await?;
+        }
+        let driver = self.driver();
+        let run = self.stoppable(driver.execute(statement));
+        // In PostgreSQL an error ends a transaction, and with it all that the
+        // window shows. Only the failed statement is taken back instead.
+        let result = if edge.is_none() && self.kind().is_postgres() && self.transaction().is_some() { self.step(run).await? } else { run.await? };
+        match edge {
+            Some(Edge::Begins) => self.opened(),
+            Some(Edge::Ends { rolls_back }) => self.closed(rolls_back),
+            None if writes => self.changed(statement),
+            None => {}
+        }
+        if writes && !matches!(sql::first_keyword(statement).as_str(), "SET" | "USE" | "BEGIN" | "START" | "COMMIT" | "END" | "ABORT" | "ROLLBACK" | "SAVEPOINT" | "RELEASE" | "SAVE" | "PRAGMA") {
             self.note_change(statement, "It ran as a statement of its own. Quarry can undo rows saved in the grid, not statements.");
         }
         Ok(result)
@@ -458,13 +487,14 @@ impl Session {
     /// `limit` appends a LIMIT to SELECTs that have none.
     pub async fn run_script(&self, script: &str, limit: Option<u32>) -> Vec<StatementOutcome> {
         let mut out = Vec::new();
+        let start = self.stops.load(Ordering::SeqCst);
         for stmt in sql::split_for(self.kind(), script) {
             let text = sql::apply_auto_limit_for(self.kind(), &stmt.text, limit);
             let outcome = match self.execute(&text).await {
                 Ok(r) => Outcome::Result(r),
                 Err(e) => Outcome::Error(format!("{e:#}")),
             };
-            let failed = matches!(outcome, Outcome::Error(_));
+            let failed = matches!(outcome, Outcome::Error(_)) || self.stopped_since(start);
             out.push(StatementOutcome { statement: text, source: stmt.text, outcome });
             if failed {
                 break;
@@ -499,10 +529,10 @@ impl Session {
         let before = self.before_changes(table, changes, key).await;
         if self.kind().is_sql() {
             let (order, keyed) = self.keyed_statements(table, changes, key, before.as_ref().ok());
-            let keys = self.driver().execute_batch_keys(&keyed).await?;
+            let keys = self.batch_keys(&keyed).await?;
             self.record_changes(table, changes, before, &order, keys).await;
         } else {
-            self.driver().execute_batch(&statements).await?;
+            self.batch(&statements).await?;
             self.record_changes(table, changes, before, &[], vec![]).await;
         }
         Ok(statements)
@@ -522,7 +552,7 @@ impl Session {
         }
         let note = |s: &str| self.note_change(s, "Structure changes cannot be undone. Change it back in the structure view; dropped data stays lost.");
         if self.kind().transactional_ddl() {
-            self.driver().execute_batch(&statements).await?;
+            self.batch(&statements).await?;
             statements.iter().for_each(|s| note(s));
             return Ok(statements);
         }
@@ -564,7 +594,7 @@ impl Session {
     }
 
     async fn import_all(&self, table: &TableRef, statements: &[String], rows: usize) -> Result<usize> {
-        self.driver().execute_batch(statements).await?;
+        self.batch(statements).await?;
         let what = format!("imported {} into {}", crate::chart::count(rows as u64, "row"), table.qualified());
         self.record_history(&format!("-- {what}"));
         self.note_change(&what, "An import cannot be undone from here. Delete the rows it added.");

@@ -150,8 +150,12 @@ pub async fn plan(s: &Session, table: &TableRef, name: &str, rows: bool) -> Resu
 /// Makes the table. When something fails, nothing of it stays.
 pub async fn run(s: &Session, plan: &ClonePlan) -> Result<()> {
     s.ensure_writable()?;
+    if !s.kind().transactional_ddl() {
+        // CREATE TABLE would commit it.
+        s.ensure_no_transaction()?;
+    }
     if s.kind().transactional_ddl() {
-        s.driver().execute_batch(&plan.statements).await?;
+        s.batch(&plan.statements).await?;
     } else {
         // CREATE commits by itself here. Only what this made is dropped again.
         let (create, rest) = plan.statements.split_at(1);

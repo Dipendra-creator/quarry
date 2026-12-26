@@ -80,6 +80,12 @@ pub trait Driver: Send + Sync {
         Ok(None)
     }
 
+    /// Asks the server to stop the statement that is running, and leaves the
+    /// connection as it is. `false`: this engine cannot, or not surely.
+    async fn cancel(&self) -> Result<bool> {
+        Ok(false)
+    }
+
     // Engines that do not speak SQL (Redis) answer the data view themselves;
     // SQL engines leave these to the SQL generator.
 

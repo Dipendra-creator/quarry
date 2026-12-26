@@ -3,7 +3,7 @@ use std::time::Instant;
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use async_trait::async_trait;
-use rusqlite::Connection;
+use rusqlite::{Connection, InterruptHandle};
 use rusqlite::types::ValueRef;
 
 use super::Driver;
@@ -15,6 +15,7 @@ use crate::value::Value;
 
 pub struct SqliteDriver {
     conn: Arc<Mutex<Connection>>,
+    interrupt: InterruptHandle,
 }
 
 impl SqliteDriver {
@@ -25,7 +26,7 @@ impl SqliteDriver {
         let conn = Connection::open(&cfg.file_path)
             .with_context(|| format!("could not open {}", cfg.file_path))?;
         conn.execute_batch("PRAGMA foreign_keys = ON")?;
-        Ok(Self { conn: Arc::new(Mutex::new(conn)) })
+        Ok(Self { interrupt: conn.get_interrupt_handle(), conn: Arc::new(Mutex::new(conn)) })
     }
 
     /// Runs `f` on the connection off the async threads.
@@ -86,6 +87,11 @@ fn text(v: &Value) -> String {
 impl Driver for SqliteDriver {
     fn kind(&self) -> DriverKind {
         DriverKind::Sqlite
+    }
+
+    async fn cancel(&self) -> Result<bool> {
+        self.interrupt.interrupt();
+        Ok(true)
     }
 
     async fn server_version(&self) -> Result<String> {

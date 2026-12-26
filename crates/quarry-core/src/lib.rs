@@ -28,6 +28,7 @@ pub mod sql;
 pub mod ssh;
 pub mod store;
 pub mod testcopy;
+pub mod transaction;
 pub mod transfer;
 pub mod types;
 pub mod undo;
