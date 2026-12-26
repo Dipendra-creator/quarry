@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -118,8 +119,17 @@ def macos(work, arch, value):
         encoding="utf-8",
     )
     dmg = DOWNLOADS / f"Quarry-{value}-macos-{arch}.dmg"
-    run("hdiutil", "create", "-quiet", "-volname", f"Quarry {value}", "-srcfolder",
-        dmg_root, "-format", "UDZO", dmg)
+    # hdiutil sometimes fails with "Resource busy" on build machines; a moment later it works.
+    for attempt in range(5):
+        try:
+            run("hdiutil", "create", "-quiet", "-volname", f"Quarry {value}", "-srcfolder",
+                dmg_root, "-format", "UDZO", dmg)
+            break
+        except subprocess.CalledProcessError:
+            if attempt == 4:
+                raise
+            dmg.unlink(missing_ok=True)
+            time.sleep(10)
     run("hdiutil", "verify", dmg)
 
 
