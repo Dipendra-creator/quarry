@@ -61,7 +61,15 @@ fn show_session(session: Arc<Session>, cx: &mut App) {
     };
     let opened = gpui_kit::open_window(options, cx, |window, cx| {
         cx.new(|cx| {
-            let subs = vec![window.observe_window_appearance(|window, cx| crate::theme::apply(Some(window), cx))];
+            let subs = vec![
+                window.observe_window_appearance(|window, cx| crate::theme::apply(Some(window), cx)),
+                // What had the focus is gone, such as the last tab: the shortcuts go on working.
+                cx.on_focus_lost(window, |w: &mut WorkspaceWindow, window, cx| {
+                    if let Some(ws) = w.current().cloned() {
+                        ws.read(cx).focus_handle.clone().focus(window, cx);
+                    }
+                }),
+            ];
             let mut w = WorkspaceWindow { workspaces: vec![], active: 0, title: String::new(), _subs: subs };
             w.add(session, window, cx);
             w
