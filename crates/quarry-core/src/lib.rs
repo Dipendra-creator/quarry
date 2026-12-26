@@ -18,6 +18,7 @@ pub mod driver;
 pub mod diagram;
 pub mod doctor;
 pub mod dump;
+pub mod everywhere;
 pub mod export;
 pub mod hint;
 pub mod import;

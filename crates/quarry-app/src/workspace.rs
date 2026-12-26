@@ -1046,6 +1046,9 @@ impl ConnWorkspace {
         if !busy {
             return;
         }
+        if self.active_query().is_some_and(|q| q.update(cx, |q, cx| q.stop_everywhere(cx))) {
+            return;
+        }
         let session = self.session.clone();
         let open = session.transaction().is_some();
         cx.spawn_in(window, async move |this, cx| {

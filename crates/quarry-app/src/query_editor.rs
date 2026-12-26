@@ -105,6 +105,9 @@ pub struct QueryEditor {
     pub title: String,
     /// Saved-query id when opened from the Queries list.
     pub saved_id: Option<String>,
+    /// The databases ticked the last time, and a run on them.
+    places: std::collections::HashSet<String>,
+    everywhere: Option<Arc<quarry_core::everywhere::Run>>,
     /// The file the SQL is kept in, when it was opened from one.
     pub file: Option<SqlFile>,
     pub editor: Entity<EditorState>,
@@ -155,6 +158,8 @@ impl QueryEditor {
             session,
             title,
             saved_id: None,
+            places: Default::default(),
+            everywhere: None,
             file: None,
             editor,
             catalog,
@@ -353,6 +358,74 @@ Find the cause and give me a corrected query:
                 });
             });
         });
+    }
+
+    /// Runs the current query on databases that are picked first.
+    fn run_everywhere(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(script) = self.current_sql(cx).filter(|_| !self.running()) else { return };
+        if let Err(e) = quarry_core::everywhere::check(self.session.kind(), &script) {
+            return prompt::info("Run on several databases", &format!("{e:#}"), window, cx);
+        }
+        if self.has_changes(cx) {
+            return prompt::error("Changes not saved", "Save or discard the changes in the result first.", window, cx);
+        }
+        self.with_values(script, window, cx, |this, script, window, cx| {
+            let me = cx.entity().downgrade();
+            crate::everywhere::open(this.session.clone(), this.places.clone(), window, cx, move |places, chosen, window, cx| {
+                let _ = me.update(cx, |this, cx| {
+                    this.places = chosen;
+                    this.ask_everywhere(places, script.clone(), window, cx);
+                });
+            });
+        });
+    }
+
+    fn ask_everywhere(&mut self, places: Vec<quarry_core::everywhere::Place>, script: String, window: &mut Window, cx: &mut Context<Self>) {
+        let run = Arc::new(quarry_core::everywhere::Run::default());
+        self.everywhere = Some(run.clone());
+        self.running = Some(Instant::now());
+        crate::widgets::tick(cx, |this: &Self| this.running());
+        cx.notify();
+        let (limit, n) = (self.limit, places.len());
+        cx.spawn_in(window, async move |this, cx| {
+            let statement = format!("-- on {n} databases\n{}", script.trim());
+            let r = db(async move { run.ask(&places, &script, limit).await }).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.everywhere = None;
+                let took = this.running.take().map(|t| t.elapsed()).unwrap_or_default();
+                let (outcome, failed) = match r {
+                    Ok(a) if !a.result.has_rows() && !a.failed.is_empty() => (Outcome::Error(a.failed.iter().map(|(p, e)| format!("{p}: {e}")).collect::<Vec<_>>().join("\n\n")), vec![]),
+                    Ok(a) => (Outcome::Result(a.result), a.failed),
+                    Err(e) => (Outcome::Error(format!("{e:#}")), vec![]),
+                };
+                let notices: Vec<String> = failed.iter().map(|(p, e)| format!("{p}: {e}")).collect();
+                this.set_results(vec![StatementOutcome { statement, source: String::new(), outcome, notices: notices.clone() }], took, window, cx);
+                if let Some(tab) = this.results.last_mut() {
+                    tab.editing = Editing::No("these rows come from several databases".into());
+                    if let Some(t) = &tab.table {
+                        t.update(cx, |t, _| t.delegate_mut().origin = None);
+                    }
+                }
+                if !notices.is_empty() {
+                    prompt::error(&format!("{} of {n} gave no rows", notices.len()), &notices.join("\n\n"), window, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Stops a run on several databases; false when there is none.
+    pub fn stop_everywhere(&self, cx: &mut Context<Self>) -> bool {
+        let Some(run) = self.everywhere.clone() else { return false };
+        cx.spawn(async move |_, _| {
+            let _ = db(async move {
+                run.stop().await;
+                Ok(())
+            })
+            .await;
+        })
+        .detach();
+        true
     }
 
     pub fn running(&self) -> bool {
@@ -858,15 +931,19 @@ Find the cause and give me a corrected query:
                             .on_click(cx.listener(|e, _, window, cx| e.run_current(window, cx))),
                     )
                     .child(Button::new("q-run-menu").icon(IconName::ChevronDown).xsmall().primary().dropdown_menu({
+                        let sql_kind = self.session.kind().is_sql();
                         let this = this.clone();
                         move |menu, _, cx| {
-                            let (a, b, c, d, f) = (this.clone(), this.clone(), this.clone(), this.clone(), this.clone());
+                            let (a, b, c, d, f, g) = (this.clone(), this.clone(), this.clone(), this.clone(), this.clone(), this.clone());
                             menu.item(PopupMenuItem::new(with_key("Run Current", "run_current", cx)).on_click(move |_, window, cx| {
                                 let _ = a.update(cx, |e, cx| e.run_current(window, cx));
                             }))
                             .item(PopupMenuItem::new(with_key("Run All", "run_all", cx)).on_click(move |_, window, cx| {
                                 let _ = b.update(cx, |e, cx| e.run_all(window, cx));
                             }))
+                            .when(sql_kind, |m| m.item(PopupMenuItem::new("Run on Several Databases...").on_click(move |_, window, cx| {
+                                let _ = g.update(cx, |e, cx| e.run_everywhere(window, cx));
+                            })))
                             .separator()
                             .item(PopupMenuItem::new(with_key("Show Plan", "show_plan", cx)).on_click(move |_, window, cx| {
                                 let _ = d.update(cx, |e, cx| e.show_plan(false, window, cx));

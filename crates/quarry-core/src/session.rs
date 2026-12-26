@@ -206,6 +206,15 @@ impl Session {
         self.driver.read().unwrap().clone()
     }
 
+    /// How to reach the server from here: through the tunnel that is open.
+    pub(crate) fn connected_with(&self) -> ConnectionConfig {
+        let mut c = self.connect_config.clone();
+        if !c.driver.is_file_based() {
+            c.ssh = None;
+        }
+        c
+    }
+
     pub fn kind(&self) -> DriverKind {
         self.config.driver
     }
