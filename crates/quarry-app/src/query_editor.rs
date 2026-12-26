@@ -649,6 +649,24 @@ Find the cause and give me a corrected query:
         .detach();
     }
 
+    /// Copies the result into the workbench: all of it, where Quarry had
+    /// put a limit on the query.
+    fn to_workbench(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ResultTab { outcome, .. }) = self.results.get(self.active) else { return };
+        let Outcome::Result(r) = &outcome.outcome else { return };
+        let (session, sql, here) = (self.session.clone(), outcome.source.clone(), r.clone());
+        let again = outcome.statement != outcome.source;
+        let name = quarry_core::risk::table_of(session.kind(), &sql).map_or_else(|| "result".to_string(), |t| t.name);
+        let (of, statement) = (session.clone(), sql.clone());
+        let rows = async move {
+            match again {
+                true => of.read(&statement, Some(quarry_core::workbench::MOST as u32 + 1)).await,
+                false => Ok(here),
+            }
+        };
+        crate::workbench::add(session, &name, sql.split_whitespace().collect::<Vec<_>>().join(" "), rows, window, cx);
+    }
+
     fn render_toolbar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = cx.palette().clone();
         let state = self.editor.read(cx);
@@ -1013,6 +1031,11 @@ Find the cause and give me a corrected query:
                                     let _ = t.update(cx, |e, cx| e.export(f, window, cx));
                                 }))
                             })
+                            .separator()
+                            .item(PopupMenuItem::new("Add to the workbench...").on_click({
+                                let t = this.clone();
+                                move |_, window, cx| _ = t.update(cx, |e, cx| e.to_workbench(window, cx))
+                            }))
                         }
                     })),
             )

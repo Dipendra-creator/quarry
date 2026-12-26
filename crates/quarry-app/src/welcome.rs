@@ -196,17 +196,17 @@ impl Welcome {
                 v_flex()
                     .flex_1()
                     .items_center()
-                    .pt(px(46.))
+                    .pt(px(34.))
                     .window_control_area(WindowControlArea::Drag)
                     .child(
                         div()
-                            .size(px(120.))
+                            .size(px(92.))
                             .rounded_full()
                             .bg(p.accent)
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(icon(IconName::Database, 60., white())),
+                            .child(icon(IconName::Database, 46., white())),
                     )
                     .child(div().mt(px(8.)).text_size(px(36.)).font_weight(FontWeight::BOLD).text_color(p.text).child("Quarry"))
                     .child(
@@ -224,6 +224,7 @@ impl Welcome {
                     .pb(px(28.))
                     .gap(px(10.))
                     .child(big_button("dashboards", IconName::LayoutDashboard, "Dashboards").on_click(|_, _, cx| crate::dashboards::open(cx)))
+                    .child(big_button("files", IconName::FileSpreadsheet, "Open data files...").on_click(|_, window, cx| crate::workbench::open_files(window, cx)))
                     .child(big_button("tools", IconName::Wrench, "Tools...").on_click(|_, _, cx| crate::tools::open_last(cx)))
                     .child(big_button("backup", IconName::DatabaseBackup, "Backup database...").on_click(|_, window, cx| {
                         crate::backup::open_backup(window, cx)

@@ -47,6 +47,7 @@ pub mod types;
 pub mod undo;
 pub mod users;
 pub mod value;
+pub mod workbench;
 
 pub use changes::{KeyKind, RowChange};
 pub use model::{AiAccess, ConnTag, ConnectionConfig, ConnectionGroup, DriverKind, SafeMode, SslMode};

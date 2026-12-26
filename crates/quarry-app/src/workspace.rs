@@ -106,6 +106,17 @@ pub fn open_script(session: Arc<Session>, title: String, sql: String, cx: &mut A
     });
 }
 
+/// Reads the tables of an open connection again, after something added one.
+pub fn reload_items(id: &'static str, cx: &mut App) {
+    cx.defer(move |cx| {
+        with_window(cx, |w, window, cx| {
+            if let Some(ws) = w.workspaces.iter().find(|w| w.read(cx).session.config.id == id).cloned() {
+                ws.update(cx, |ws, cx| ws.sidebar.update(cx, |s, cx| s.reload(window, cx)));
+            }
+        });
+    });
+}
+
 /// The width of everything in the title bar but the title, the window's own buttons included.
 const TITLE_BAR_BUTTONS: f32 = 890.;
 

@@ -1100,6 +1100,16 @@ impl DataView {
         .detach();
     }
 
+    /// Copies the rows that the filters let through into the workbench.
+    fn to_workbench(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut req = self.browse_request(cx);
+        (req.limit, req.offset) = (quarry_core::workbench::MOST as u32 + 1, 0);
+        let filtered = if req.filters.is_empty() { "" } else { ", filtered" };
+        let (session, what) = (self.session.clone(), format!("{}{filtered}", self.table_ref().qualified()));
+        let of = session.clone();
+        crate::workbench::add(session, self.item.name(), what, async move { of.browse(&req).await }, window, cx);
+    }
+
     // ---- rendering -------------------------------------------------------
 
     fn column_choices(&self, cx: &App) -> Vec<String> {
@@ -1345,6 +1355,11 @@ impl DataView {
                                 let _ = t.update(cx, |v, cx| v.export(f, window, cx));
                             }))
                         })
+                        .separator()
+                        .item(PopupMenuItem::new("Add to the workbench...").on_click({
+                            let t = this.clone();
+                            move |_, window, cx| _ = t.update(cx, |v, cx| v.to_workbench(window, cx))
+                        }))
                     }
                 }))
                 .child(

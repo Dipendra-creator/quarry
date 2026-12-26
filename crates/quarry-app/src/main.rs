@@ -36,6 +36,7 @@ mod update;
 mod viewer;
 mod welcome;
 mod widgets;
+mod workbench;
 mod workspace;
 
 
