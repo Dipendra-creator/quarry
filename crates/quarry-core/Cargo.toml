@@ -27,6 +27,8 @@ redis = { version = "1", default-features = false, features = ["tokio-comp", "to
 mongodb = "3"
 age = { version = "0.13", default-features = false }
 sha2 = "0.10"
+rust_xlsxwriter = "0.107.0"
+calamine = { version = "0.41.0", features = ["chrono"] }
 
 # SQL Server's self-generated TLS certificates fail Apple's TLS stack even when
 # trusted, so macOS uses rustls (which skips verification when asked); the

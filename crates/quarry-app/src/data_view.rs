@@ -1016,8 +1016,7 @@ impl DataView {
             let Ok(Ok(Some(path))) = rx.await else { return };
             let r = db(async move {
                 let result = session.browse(&req).await?;
-                let text = quarry_core::export::export(&result, format, session.dialect(), &t);
-                std::fs::write(&path, text)?;
+                quarry_core::export::write(&result, format, session.dialect(), &t, &path)?;
                 Ok(result.rows.len())
             })
             .await;

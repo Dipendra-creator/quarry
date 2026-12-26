@@ -446,12 +446,12 @@ Find the cause and give me a corrected query:
         let Some(ResultTab { outcome: StatementOutcome { outcome: Outcome::Result(r), .. }, .. }) = self.results.get(self.active) else {
             return;
         };
-        let text = quarry_core::export::export(r, format, self.session.dialect(), &TableRef::new(None, "exported"));
+        let (r, dialect) = (r.clone(), self.session.dialect());
         let dir = crate::backup::home();
         let rx = cx.prompt_for_new_path(&dir, Some(&format!("result.{}", format.extension())));
         cx.spawn_in(window, async move |_, cx| {
             if let Ok(Ok(Some(path))) = rx.await {
-                let r = std::fs::write(&path, text);
+                let r = quarry_core::export::write(&r, format, dialect, &TableRef::new(None, "exported"), &path);
                 let _ = cx.update(|window, cx| {
                     if let Err(e) = r {
                         prompt::error("Export failed", &e.to_string(), window, cx);

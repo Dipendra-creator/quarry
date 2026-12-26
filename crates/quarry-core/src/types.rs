@@ -298,7 +298,7 @@ impl Generic {
 }
 
 /// A date and time as any engine prints it, with its zone if it has one.
-fn parse_datetime(s: &str) -> Option<(NaiveDateTime, Option<FixedOffset>)> {
+pub(crate) fn parse_datetime(s: &str) -> Option<(NaiveDateTime, Option<FixedOffset>)> {
     let s = s.trim();
     let mut body = s.replace('T', " ");
     let mut offset = None;

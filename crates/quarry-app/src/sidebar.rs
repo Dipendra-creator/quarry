@@ -354,6 +354,24 @@ impl Sidebar {
         });
     }
 
+    fn new_table(&mut self, from_file: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.session.read_only() {
+            return prompt::error("Read-only mode", "Switch to Full access in the title bar to make a table.", window, cx);
+        }
+        let this = cx.entity().downgrade();
+        let done = move |table: quarry_core::TableRef, window: &mut Window, cx: &mut App| {
+            let _ = this.update(cx, |s, cx| {
+                s.reload(window, cx);
+                cx.emit(SidebarEvent::OpenNewTab(Item { table, kind: ItemKind::Table, comment: None }));
+            });
+        };
+        if from_file {
+            crate::new_table::open_file(self.session.clone(), window, cx, done);
+        } else {
+            crate::new_table::open(self.session.clone(), window, cx, done);
+        }
+    }
+
     fn import_file(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let item = self.items[ix].clone();
         let session = self.session.clone();
@@ -369,17 +387,10 @@ impl Sidebar {
                     let _ = this.update(cx, |_, cx| {
                         cx.spawn_in(window, async move |this, cx| {
                             let table = item.table.clone();
-                            let r = db(async move {
-                                let text = std::fs::read_to_string(&path)?;
-                                let is = |kinds: &[&str]| path.extension().is_some_and(|e| kinds.iter().any(|k| e.eq_ignore_ascii_case(k)));
-                                if is(&["json", "jsonl", "ndjson"]) {
-                                    return session.import_json(&table, &text).await;
-                                }
-                                let tsv = is(&["tsv"]);
-                                let delimiter = if tsv { '\t' } else { ',' };
-                                session.import_csv(&table, &text, delimiter, true).await
-                            })
-                            .await;
+                            let r = match crate::new_table::read_off_thread(path).await {
+                                Ok(sheets) => db(async move { session.import_sheet(&table, &sheets[0]).await }).await,
+                                Err(e) => Err(e),
+                            };
                             let _ = this.update_in(cx, |_, window, cx| match r {
                                 Ok(n) => prompt::info("Import finished", &format!("Imported {} into {}.", quarry_core::chart::count(n as u64, "row"), item.name()), window, cx),
                                 Err(e) => prompt::error("Import failed", &format!("{e:#}"), window, cx),
@@ -527,7 +538,7 @@ impl Sidebar {
                                 }));
                             }
                             m = m
-                                .item(PopupMenuItem::new("Import CSV or JSON...").on_click(move |_, window, cx| {
+                                .item(PopupMenuItem::new("Import CSV, Excel or JSON...").on_click(move |_, window, cx| {
                                     let _ = this.update(cx, |s, cx| s.import_file(ix, window, cx));
                                 }))
                                 .item(act("Truncate...", true));
@@ -639,23 +650,23 @@ impl Sidebar {
         let templates = |driver: DriverKind, schema: Option<String>| -> Vec<(&'static str, String)> {
             if driver == DriverKind::MongoDb {
                 return vec![
-                    ("New Collection...", "db.createCollection(\"new_collection\")".into()),
+                    ("New collection...", "db.createCollection(\"new_collection\")".into()),
                     (
-                        "New Document...",
+                        "New document...",
                         "db.new_collection.insertOne({\n  name: \"Ann\",\n  tags: [\"admin\"],\n  createdAt: new Date()\n})".into(),
                     ),
-                    ("New View...", "db.createView(\"new_view\", \"new_collection\", [\n  { $match: { tags: \"admin\" } }\n])".into()),
-                    ("New Index...", "db.new_collection.createIndex({ name: 1 }, { unique: true })".into()),
+                    ("New view...", "db.createView(\"new_view\", \"new_collection\", [\n  { $match: { tags: \"admin\" } }\n])".into()),
+                    ("New index...", "db.new_collection.createIndex({ name: 1 }, { unique: true })".into()),
                 ];
             }
             if driver == DriverKind::Redis {
                 return vec![
-                    ("New String...", "SET new:string \"value\"".into()),
-                    ("New Hash...", "HSET new:hash field1 \"value 1\" field2 \"value 2\"".into()),
-                    ("New List...", "RPUSH new:list first second third".into()),
-                    ("New Set...", "SADD new:set red green blue".into()),
-                    ("New Sorted Set...", "ZADD new:zset 1 first 2 second 3 third".into()),
-                    ("New Stream...", "XADD new:stream * event created by quarry".into()),
+                    ("New string...", "SET new:string \"value\"".into()),
+                    ("New hash...", "HSET new:hash field1 \"value 1\" field2 \"value 2\"".into()),
+                    ("New list...", "RPUSH new:list first second third".into()),
+                    ("New set...", "SADD new:set red green blue".into()),
+                    ("New sorted set...", "ZADD new:zset 1 first 2 second 3 third".into()),
+                    ("New stream...", "XADD new:stream * event created by quarry".into()),
                 ];
             }
             let (id, ty) = match driver.base() {
@@ -670,13 +681,13 @@ impl Sidebar {
                 _ => n.to_string(),
             };
             let mut templates = vec![
-                ("New Table...", format!("CREATE TABLE {} (\n    {id},\n    name {ty} NOT NULL\n);", name("new_table"))),
-                ("New View...", format!("CREATE VIEW {} AS\nSELECT 1 AS one;", name("new_view"))),
+                ("New table as SQL...", format!("CREATE TABLE {} (\n    {id},\n    name {ty} NOT NULL\n);", name("new_table"))),
+                ("New view...", format!("CREATE VIEW {} AS\nSELECT 1 AS one;", name("new_view"))),
             ];
             // TiDB has no stored functions.
             if driver != DriverKind::TiDb {
                 templates.push((
-                    "New Function...",
+                    "New function...",
                     match driver.base() {
                         DriverKind::Postgres => format!("CREATE FUNCTION {}() RETURNS integer AS $$\n    SELECT 1;\n$$ LANGUAGE sql;", name("new_function")),
                         DriverKind::SqlServer => format!("CREATE FUNCTION {}() RETURNS INT AS\nBEGIN\n    RETURN 1;\nEND;", name("new_function")),
@@ -696,6 +707,18 @@ impl Sidebar {
             .child(Button::new("new-item").icon(IconName::Plus).xsmall().outline().dropdown_caret(true).dropdown_menu({
                 let this = this.clone();
                 move |menu, _, _| {
+                    let menu = if driver.is_sql() {
+                        let (a, b) = (this.clone(), this.clone());
+                        menu.item(PopupMenuItem::new("New table...").on_click(move |_, window, cx| {
+                            let _ = a.update(cx, |s, cx| s.new_table(false, window, cx));
+                        }))
+                        .item(PopupMenuItem::new("New table from a file...").on_click(move |_, window, cx| {
+                            let _ = b.update(cx, |s, cx| s.new_table(true, window, cx));
+                        }))
+                        .separator()
+                    } else {
+                        menu
+                    };
                     templates(driver, schema.clone()).into_iter().fold(menu, |m, (label, sql)| {
                         let this = this.clone();
                         m.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {

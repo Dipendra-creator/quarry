@@ -14,6 +14,7 @@ mod data_view;
 mod document_view;
 mod grid;
 mod guard;
+mod new_table;
 mod picker;
 mod preferences;
 mod processes;

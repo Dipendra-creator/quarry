@@ -594,6 +594,14 @@ impl Session {
         self.import_all(table, &statements, rows.len()).await
     }
 
+    /// The same for a table read from a file.
+    pub async fn import_sheet(&self, table: &TableRef, sheet: &crate::newtable::Sheet) -> Result<usize> {
+        self.ensure_writable()?;
+        let structure = self.structure(table).await?;
+        let statements = crate::import::insert_rows(self.dialect(), table, &structure, &sheet.columns, &sheet.rows, 500)?;
+        self.import_all(table, &statements, sheet.rows.len()).await
+    }
+
     async fn import_all(&self, table: &TableRef, statements: &[String], rows: usize) -> Result<usize> {
         self.batch(statements).await?;
         let what = format!("imported {} into {}", crate::chart::count(rows as u64, "row"), table.qualified());
