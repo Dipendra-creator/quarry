@@ -2,8 +2,8 @@
   <title>Quarry</title>
   <defs>
     <linearGradient id="disc" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#4F8DFB"/>
-      <stop offset="1" stop-color="#1D4FC4"/>
+      <stop offset="0" stop-color="#1FA594"/>
+      <stop offset="1" stop-color="#0B6B60"/>
     </linearGradient>
   </defs>
   <circle cx="512" cy="512" r="496" fill="url(#disc)"/>
