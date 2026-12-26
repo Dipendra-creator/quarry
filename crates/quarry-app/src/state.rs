@@ -5,7 +5,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use anyhow::Result;
-use gpui_kit::{App, Global};
+use gpui_kit::{App, Global, WindowAppearance};
 use quarry_ai::assistant::{AiEnv, AiSettings};
 use quarry_ai::{Approval, ApprovalGate, Toolbox, bridge};
 use quarry_core::session::SessionManager;
@@ -13,17 +13,34 @@ use quarry_core::store::{ConnectionStore, SavedQueries, config_dir};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::UnboundedReceiver;
 
+use crate::theme::Look;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Appearance {
+    /// Whatever the computer uses.
     #[default]
+    System,
     Light,
     Dark,
+}
+
+impl Appearance {
+    pub const ALL: [Appearance; 3] = [Appearance::System, Appearance::Light, Appearance::Dark];
+
+    pub fn is_dark(self, cx: &App) -> bool {
+        match self {
+            Appearance::Light => false,
+            Appearance::Dark => true,
+            Appearance::System => matches!(cx.window_appearance(), WindowAppearance::Dark | WindowAppearance::VibrantDark),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    pub look: Look,
     pub appearance: Appearance,
     /// Row limit appended to SELECTs in the SQL editor; `None` = no limit.
     pub query_limit: Option<u32>,
@@ -38,7 +55,8 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            appearance: Appearance::Light,
+            look: Look::default(),
+            appearance: Appearance::default(),
             query_limit: Some(300),
             show_row_detail: true,
             ai: AiSettings::default(),

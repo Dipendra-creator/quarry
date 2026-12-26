@@ -168,8 +168,8 @@ pub fn flat_switch(
 ) -> Div {
     let p = cx.palette().clone();
     let on_select = std::rc::Rc::new(on_select);
-    let selected_bg = if p.dark { p.button } else { rgb(0xE0E0E0).into() };
-    let idle_fg: Hsla = if p.dark { p.secondary_text } else { rgb(0x424242).into() };
+    let selected_bg = if p.dark { p.button } else { p.segment_selected };
+    let idle_fg: Hsla = if p.dark { p.secondary_text } else { p.icon };
     h_flex().gap(px(8.)).justify_center().children(labels.iter().enumerate().map(|(i, label)| {
         let cb = on_select.clone();
         div()
@@ -195,10 +195,10 @@ pub fn access_toggle(read_only: bool, cx: &App, on_select: impl Fn(bool, &mut Wi
     let p = cx.palette().clone();
     let on_select = std::rc::Rc::new(on_select);
     // Full access is drawn in a warning color: changes reach the database.
-    let full_access_bg: Hsla = rgb(0xD9480F).into();
+    let full_access_bg = p.warning;
     let segment = |id: &'static str, icon_name: IconName, label: &'static str, tip: &'static str, selected: bool, bg: Hsla, value: bool| {
         let cb = on_select.clone();
-        let fg = if selected { white() } else { p.secondary_text };
+        let fg = if selected { p.selection_text } else { p.secondary_text };
         h_flex()
             .id(id)
             .h(px(26.))

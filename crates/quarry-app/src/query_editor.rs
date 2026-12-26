@@ -10,10 +10,12 @@ use gpui_kit::component::table::{DataTable, TableEvent, TableState};
 use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, resizable_panel, v_flex, v_resizable};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use quarry_core::chart::{self, ChartSpec, Tile};
 use quarry_core::export::ExportFormat;
 use quarry_core::session::{Outcome, StatementOutcome};
 use quarry_core::{Session, TableRef, sql};
 
+use crate::charts::ChartView;
 use crate::completion::{Catalog, SqlCompletion};
 use crate::data_view::RowSnapshot;
 use crate::grid::{GridDelegate, readonly_table};
@@ -34,6 +36,16 @@ pub enum QueryEvent {
 struct ResultTab {
     outcome: StatementOutcome,
     table: Option<Entity<TableState<GridDelegate>>>,
+    /// Made when the chart is first looked at.
+    chart: Option<(ChartSpec, Entity<ChartView>)>,
+}
+
+/// What the result pane shows.
+#[derive(Clone, Copy, PartialEq)]
+enum Show {
+    Data,
+    Chart,
+    Message,
 }
 
 pub struct QueryEditor {
@@ -46,7 +58,9 @@ pub struct QueryEditor {
     catalog: std::rc::Rc<std::cell::RefCell<Catalog>>,
     results: Vec<ResultTab>,
     active: usize,
-    show_message: bool,
+    show: Show,
+    /// The chart that was last set up here, for the next run.
+    chart_spec: Option<ChartSpec>,
     running: bool,
     limit: Option<u32>,
     focus: FocusHandle,
@@ -85,7 +99,8 @@ impl QueryEditor {
             catalog,
             results: vec![],
             active: 0,
-            show_message: false,
+            show: Show::Data,
+            chart_spec: None,
             running: false,
             limit,
             focus: cx.focus_handle(),
@@ -240,14 +255,84 @@ Find the cause and give me a corrected query:
                     }
                     _ => None,
                 };
-                ResultTab { outcome: o, table }
+                ResultTab { outcome: o, table, chart: None }
             })
             .collect();
         // Show the last statement's result, or the error that stopped the run.
         self.active = self.results.len().saturating_sub(1);
-        self.show_message = self.results.last().is_some_and(|r| r.table.is_none());
+        // A chart stays in view while its query is changed and run again.
+        let has_table = self.results.last().is_some_and(|r| r.table.is_some());
+        self.show = match self.show {
+            _ if !has_table => Show::Message,
+            Show::Message => Show::Data,
+            show => show,
+        };
+        self.make_chart(cx);
         cx.emit(QueryEvent::Changed);
         cx.notify();
+    }
+
+    /// Makes the active result's chart, if it is looked at and not made yet.
+    fn make_chart(&mut self, cx: &mut Context<Self>) {
+        if self.show != Show::Chart {
+            return;
+        }
+        // The last choice is kept while the result still has its columns.
+        let before = self.chart_spec.clone();
+        let Some(tab) = self.results.get_mut(self.active) else { return };
+        let Outcome::Result(r) = &tab.outcome.outcome else { return };
+        // Only a statement that Quarry gave a limit.
+        let limit = self.limit.filter(|_| tab.outcome.statement != tab.outcome.source);
+        if tab.chart.is_none() && r.has_rows() {
+            let fits = |s: &ChartSpec| s.label.iter().chain(&s.values).chain(&s.split).all(|c| r.column_index(c).is_some());
+            if let Some(spec) = before.filter(fits).or_else(|| chart::suggest(r)) {
+                let view = cx.new(|_| ChartView::new(r, &spec, limit));
+                tab.chart = Some((spec, view));
+            }
+        }
+    }
+
+    fn set_chart(&mut self, spec: ChartSpec, cx: &mut Context<Self>) {
+        let Some(tab) = self.results.get_mut(self.active) else { return };
+        let Outcome::Result(r) = &tab.outcome.outcome else { return };
+        // Only a statement that Quarry gave a limit.
+        let limit = self.limit.filter(|_| tab.outcome.statement != tab.outcome.source);
+        let view = cx.new(|_| ChartView::new(r, &spec, limit));
+        self.chart_spec = Some(spec.clone());
+        tab.chart = Some((spec, view));
+        cx.notify();
+    }
+
+    fn render_chart(&self, tab: &ResultTab, cx: &mut Context<Self>) -> AnyElement {
+        let (Some((spec, view)), Outcome::Result(r)) = (&tab.chart, &tab.outcome.outcome) else {
+            return crate::widgets::placeholder("There is nothing to draw in this result.", cx).into_any_element();
+        };
+        let columns: Vec<String> = r.columns.iter().map(|c| c.name.clone()).collect();
+        let this = cx.entity().downgrade();
+        let tile = Tile {
+            connection_id: self.session.config.id.clone(),
+            database: self.session.database(),
+            schema: self.session.schema(),
+            sql: tab.outcome.source.clone(),
+            spec: spec.clone(),
+            ..Default::default()
+        };
+        let kind = self.session.kind();
+        v_flex()
+            .size_full()
+            .p(px(10.))
+            .gap(px(8.))
+            .child(
+                h_flex()
+                    .items_start()
+                    .gap(px(12.))
+                    .child(crate::charts::setup(spec, &columns, &chart::numeric_columns(r), cx, move |spec, _, cx| {
+                        let _ = this.update(cx, |e, cx| e.set_chart(spec, cx));
+                    }).flex_1().min_w(px(0.)))
+                    .child(Button::new("q-pin").label("Add to dashboard...").xsmall().outline().on_click(move |_, window, cx| crate::dashboards::add(kind, tile.clone(), window, cx))),
+            )
+            .child(div().flex_1().min_h(px(0.)).child(view.clone()))
+            .into_any_element()
     }
 
     pub fn beautify(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -488,7 +573,12 @@ Find the cause and give me a corrected query:
                     .child(div().truncate().child(label))
                     .on_click(cx.listener(move |e, _, _, cx| {
                         e.active = i;
-                        e.show_message = e.results[i].table.is_none();
+                        e.show = match e.show {
+                            _ if e.results[i].table.is_none() => Show::Message,
+                            Show::Message => Show::Data,
+                            show => show,
+                        };
+                        e.make_chart(cx);
                         cx.notify();
                     }))
             }));
@@ -497,8 +587,9 @@ Find the cause and give me a corrected query:
             Outcome::Result(r) => (format!("{} ms", r.duration_ms), r.summary(), format!("{}\n\n{}", current.outcome.statement, r.summary())),
             Outcome::Error(e) => ("Error".to_string(), String::new(), format!("{}\n\n{e}", current.outcome.statement)),
         };
-        let body = match (&current.table, self.show_message) {
-            (Some(t), false) => DataTable::new(t).stripe(true).bordered(false).xsmall().into_any_element(),
+        let body = match (&current.table, self.show) {
+            (Some(_), Show::Chart) => self.render_chart(current, cx),
+            (Some(t), Show::Data) => DataTable::new(t).stripe(true).bordered(false).xsmall().into_any_element(),
             _ => div()
                 .id("message")
                 .size_full()
@@ -525,9 +616,10 @@ Find the cause and give me a corrected query:
                     .bg(p.window_secondary)
                     .border_t_1()
                     .border_color(p.separator)
-                    .child(segmented("q-mode", &["Data", "Message"], self.show_message as usize, 60., cx, move |i, _, cx| {
+                    .child(segmented("q-mode", &["Data", "Chart", "Message"], self.show as usize, 60., cx, move |i, _, cx| {
                         let _ = this.update(cx, |e, cx| {
-                            e.show_message = i == 1;
+                            e.show = [Show::Data, Show::Chart, Show::Message][i];
+                            e.make_chart(cx);
                             cx.notify();
                         });
                     }))

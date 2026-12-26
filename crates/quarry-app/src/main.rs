@@ -6,8 +6,10 @@
 mod actions;
 mod assistant;
 mod backup;
+mod charts;
 mod completion;
 mod connection_form;
+mod dashboards;
 mod data_view;
 mod document_view;
 mod grid;
@@ -48,8 +50,7 @@ fn main() {
             }
         })
         .detach();
-        let dark = state::AppState::get(cx).settings.appearance == state::Appearance::Dark;
-        theme::apply(dark, None, cx);
+        theme::apply(None, cx);
         // After gpui_kit::init: the library's own keys are kept as the base.
         actions::init(cx);
         cx.on_action(|_: &actions::Quit, cx| cx.quit());
@@ -73,6 +74,7 @@ fn main() {
             }
         })
         .detach();
+        dashboards::init(cx);
         welcome::open(cx);
         update::init(cx);
         tools::backups::init(cx);

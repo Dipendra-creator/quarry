@@ -27,7 +27,7 @@ pub fn open(cx: &mut App) {
             return;
         }
     }
-    let size = size(px(760.), px(536.));
+    let size = size(px(760.), px(572.));
     let options = crate::widgets::window_options("Quarry", size, size, cx);
     let handle = gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| Welcome::new(window, cx)))
         .ok()
@@ -35,12 +35,15 @@ pub fn open(cx: &mut App) {
     cx.set_global(WelcomeWindow(handle));
 }
 
-/// Closes the welcome window, if open.
+/// Closes the welcome window, if open. After a workspace that was asked for
+/// just before has opened, because the app quits with its last window.
 pub fn close(cx: &mut App) {
-    if let Some(w) = cx.try_global::<WelcomeWindow>().and_then(|w| w.0) {
-        let _ = w.update(cx, |_, window, _| window.remove_window());
-    }
-    cx.set_global(WelcomeWindow(None));
+    cx.defer(|cx| {
+        if let Some(w) = cx.try_global::<WelcomeWindow>().and_then(|w| w.0) {
+            let _ = w.update(cx, |_, window, _| window.remove_window());
+        }
+        cx.set_global(WelcomeWindow(None));
+    });
 }
 
 struct WelcomeWindow(Option<AnyWindowHandle>);
@@ -50,6 +53,7 @@ impl Welcome {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search for connection..."));
         let subs = vec![
+            window.observe_window_appearance(|window, cx| crate::theme::apply(Some(window), cx)),
             cx.subscribe(&search, |_, _, ev: &InputEvent, cx| {
                 if matches!(ev, InputEvent::Change) {
                     cx.notify();
@@ -111,8 +115,7 @@ impl Welcome {
                 match result {
                     Ok(session) => {
                         workspace::open_session(session, cx);
-                        window.remove_window();
-                        cx.set_global(WelcomeWindow(None));
+                        close(cx);
                     }
                     Err(e) => prompt::error("Connection failed", &format!("{e:#}"), window, cx),
                 }
@@ -218,8 +221,9 @@ impl Welcome {
             .child(
                 v_flex()
                     .px(px(16.))
-                    .pb(px(34.))
-                    .gap(px(16.))
+                    .pb(px(28.))
+                    .gap(px(10.))
+                    .child(big_button("dashboards", IconName::LayoutDashboard, "Dashboards").on_click(|_, _, cx| crate::dashboards::open(cx)))
                     .child(big_button("tools", IconName::Wrench, "Tools...").on_click(|_, _, cx| crate::tools::open_last(cx)))
                     .child(big_button("backup", IconName::DatabaseBackup, "Backup database...").on_click(|_, window, cx| {
                         crate::backup::open_backup(window, cx)

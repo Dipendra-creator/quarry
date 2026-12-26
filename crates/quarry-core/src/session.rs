@@ -50,7 +50,10 @@ pub struct Session {
 /// Result of one statement of a script.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct StatementOutcome {
+    /// As it was sent, perhaps with a row limit.
     pub statement: String,
+    /// As it was written.
+    pub source: String,
     #[serde(flatten)]
     pub outcome: Outcome,
 }
@@ -443,6 +446,14 @@ impl Session {
         Ok(result)
     }
 
+    /// Runs one query that only reads, for something that runs by itself, such
+    /// as a dashboard. Refuses anything else even with full access, and stays
+    /// out of the history of what a person ran.
+    pub async fn read(&self, statement: &str, limit: Option<u32>) -> Result<QueryResult> {
+        crate::chart::Tile::check(self.kind(), statement)?;
+        self.driver().execute(&sql::apply_auto_limit_for(self.kind(), statement, limit)).await
+    }
+
     /// Runs every statement of a script, stopping at the first error.
     /// `limit` appends a LIMIT to SELECTs that have none.
     pub async fn run_script(&self, script: &str, limit: Option<u32>) -> Vec<StatementOutcome> {
@@ -454,7 +465,7 @@ impl Session {
                 Err(e) => Outcome::Error(format!("{e:#}")),
             };
             let failed = matches!(outcome, Outcome::Error(_));
-            out.push(StatementOutcome { statement: text, outcome });
+            out.push(StatementOutcome { statement: text, source: stmt.text, outcome });
             if failed {
                 break;
             }

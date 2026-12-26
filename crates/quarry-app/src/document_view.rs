@@ -17,8 +17,8 @@ use gpui_kit::*;
 use quarry_core::query::{DocumentPage, DocumentRequest};
 use quarry_core::{DriverKind, Item, Session};
 
-use crate::state::{AppState, Appearance, db};
-use crate::theme::{MONO, PaletteExt as _, UI_TEXT};
+use crate::state::db;
+use crate::theme::{MONO, PaletteExt as _, Syntax, UI_TEXT};
 use crate::widgets::{footer_button, icon, placeholder, segmented};
 use crate::{guard, prompt};
 
@@ -276,7 +276,6 @@ impl DocumentView {
 
     fn render_card(&self, ix: usize, id: Option<String>, text: String, cx: &mut Context<Self>) -> AnyElement {
         let p = cx.palette().clone();
-        let dark = AppState::get(cx).settings.appearance == Appearance::Dark;
         let shown: String = if text.len() > SHOWN_CHARS {
             let mut cut = SHOWN_CHARS;
             while !text.is_char_boundary(cut) {
@@ -286,7 +285,7 @@ impl DocumentView {
         } else {
             text.clone()
         };
-        let highlights = json_highlights(&shown, dark);
+        let highlights = json_highlights(&shown, &cx.palette().syntax);
         let editable = self.editable();
         let mongo = self.is_mongo();
         let (copy_text, edit_text, edit_id, del_id) = (text.clone(), text, id.clone(), id.clone());
@@ -476,14 +475,14 @@ impl Render for DocumentView {
 
 /// Colors for keys, strings, numbers, literals and shell helpers in
 /// JSON-like text.
-pub fn json_highlights(text: &str, dark: bool) -> Vec<(Range<usize>, HighlightStyle)> {
-    let color = |light: u32, dark_color: u32| HighlightStyle { color: Some(rgb(if dark { dark_color } else { light }).into()), ..Default::default() };
+pub fn json_highlights(text: &str, colors: &Syntax) -> Vec<(Range<usize>, HighlightStyle)> {
+    let color = |c: Hsla| HighlightStyle { color: Some(c), ..Default::default() };
     let (key, string, number, literal, helper) = (
-        color(0x0550AE, 0x7CB7FF),
-        color(0x116329, 0x9ECE6A),
-        color(0x953800, 0xF5A97F),
-        color(0x8250DF, 0xC6A0F6),
-        color(0x9A6700, 0xEED49F),
+        color(colors.type_),
+        color(colors.string),
+        color(colors.number),
+        color(colors.keyword),
+        color(colors.function),
     );
     let bytes = text.as_bytes();
     let mut out = Vec::new();
@@ -537,11 +536,12 @@ pub fn json_highlights(text: &str, dark: bool) -> Vec<(Range<usize>, HighlightSt
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theme::{Look, Palette};
 
     #[::core::prelude::v1::test]
     fn highlights_land_on_tokens() {
         let text = "{\n  \"_id\": ObjectId(\"65a1\"),\n  \"name\": \"Ann 文字\",\n  \"age\": -42.5,\n  \"ok\": true\n}";
-        let spans: Vec<&str> = json_highlights(text, true).iter().map(|(r, _)| &text[r.clone()]).collect();
+        let spans: Vec<&str> = json_highlights(text, &Palette::of(Look::Quarry, true).syntax).iter().map(|(r, _)| &text[r.clone()]).collect();
         assert_eq!(spans, vec!["\"_id\"", "ObjectId", "\"65a1\"", "\"name\"", "\"Ann 文字\"", "\"age\"", "-42.5", "\"ok\"", "true"]);
     }
 }

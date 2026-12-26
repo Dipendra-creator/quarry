@@ -1,8 +1,13 @@
-//! Colors of the light and dark themes, plus the mapping onto the component
-//! library's theme.
+//! The looks of the app, each with a light and a dark side, plus the mapping
+//! onto the component library's theme.
 
+use gpui_kit::component::highlighter::{HighlightTheme, ThemeStyle};
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::{App, Global, Hsla, Pixels, Window, px, rgb};
+#[cfg(test)]
+use gpui_kit::white;
+
+use crate::state::AppState;
 
 fn c(hex: u32) -> Hsla {
     rgb(hex).into()
@@ -12,6 +17,9 @@ fn c(hex: u32) -> Hsla {
 pub fn hex(rgb: u32) -> Hsla {
     c(rgb)
 }
+
+const CHART_LIGHT: [u32; 8] = [0x0A8F80, 0xE0702C, 0x5560DB, 0xC99700, 0xC24C9E, 0x5C8A1E, 0x2C8FD1, 0xC8403F];
+const CHART_DARK: [u32; 8] = [0x1FA596, 0xDC6F33, 0x7F88F0, 0xBE9216, 0xD564B0, 0x78A336, 0x3F9BDB, 0xDE5F5C];
 
 #[derive(Clone)]
 pub struct Palette {
@@ -49,127 +57,265 @@ pub struct Palette {
     pub accent: Hsla,
     pub danger: Hsla,
     pub success: Hsla,
+    /// Fill of a control that says "careful", under white text.
+    pub warning: Hsla,
+    pub syntax: Syntax,
+    /// Series colors of charts, always used in this order. Checked for
+    /// neighbors that color-blind readers can tell apart.
+    pub chart: [Hsla; 8],
     /// Title-bar status background, index = connection status color.
     pub status: [Hsla; 6],
     /// Title-bar status text, index = connection status color.
     pub status_text: [Hsla; 6],
 }
 
+/// Colors of SQL and JSON text.
+#[derive(Clone)]
+pub struct Syntax {
+    pub keyword: Hsla,
+    pub string: Hsla,
+    pub number: Hsla,
+    pub comment: Hsla,
+    pub function: Hsla,
+    pub type_: Hsla,
+}
+
+/// A look, each with a light and a dark side.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Look {
+    /// Stone greys with a teal accent.
+    #[default]
+    Quarry,
+    /// Cool greys with a blue accent, close to what many desktop clients use.
+    Classic,
+}
+
+impl Look {
+    pub const ALL: [Look; 2] = [Look::Quarry, Look::Classic];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Look::Quarry => "Quarry",
+            Look::Classic => "Classic",
+        }
+    }
+}
+
 impl Palette {
-    pub fn light() -> Self {
-        Self {
-            dark: false,
-            window: c(0xFFFFFF),
-            window_secondary: c(0xF6F6F6),
-            sidebar: c(0xF6F6F6),
-            title_bar: c(0xFFFFFF),
-            separator: c(0xD9D9D9),
-            border: c(0xE5E5E5),
-            text: c(0x000000),
-            data_text: c(0x000000),
-            secondary_text: c(0x969696),
-            icon: c(0x363636),
-            capsule_hover: c(0xF1F1F1),
-            button: c(0xFFFFFF),
-            button_border: c(0xE5E5E5),
-            button_hover: c(0xD9E6F5),
-            segment_selected: c(0xE0E0E0),
-            selection: c(0x2465DA),
-            selection_text: c(0xFFFFFF),
-            hover: c(0xDAEFFF),
-            grid_header: c(0xFFFFFF),
-            grid_header_border: c(0xEFEFEF),
-            grid_row: c(0xFFFFFF),
-            grid_alt_row: c(0xF6F6F6),
-            added: c(0xDAEBC2),
-            deleted: c(0xF5A6B0),
-            modified: c(0xFFE18E),
-            primary_key: c(0xFF8F00),
-            null_value: c(0x529BD8),
-            tab: c(0xF0F0F0),
-            tab_selected: c(0xFFFFFF),
-            workspace_tab_selected: c(0xF6F6F6),
-            accent: c(0x2465DA),
-            danger: c(0xEB4E3D),
-            success: c(0x63CA56),
-            status: [c(0xFFFFFF), c(0xDAEBC2), c(0xF8F8F8), c(0xBDCCF4), c(0xF8F7BD), c(0xFFD7D4)],
-            status_text: [c(0x252525), c(0x007F3D), c(0x686B6F), c(0x005392), c(0xA3793E), c(0x6D0000)],
+    pub fn of(look: Look, dark: bool) -> Self {
+        match (look, dark) {
+            (Look::Quarry, false) => Self::quarry_light(),
+            (Look::Quarry, true) => Self::quarry_dark(),
+            (Look::Classic, false) => Self::classic_light(),
+            (Look::Classic, true) => Self::classic_dark(),
         }
     }
 
-    pub fn dark() -> Self {
+    fn quarry_light() -> Self {
+        Self {
+            dark: false,
+            window: c(0xFCFBF9),
+            window_secondary: c(0xF4F1EC),
+            sidebar: c(0xF4F1EC),
+            title_bar: c(0xFAF8F5),
+            separator: c(0xDDD7CD),
+            border: c(0xE4DED4),
+            text: c(0x1F1C18),
+            data_text: c(0x2A2621),
+            secondary_text: c(0x6F675C),
+            icon: c(0x453F37),
+            capsule_hover: c(0xECE7DF),
+            button: c(0xFFFEFC),
+            button_border: c(0xDAD3C7),
+            button_hover: c(0xE3EFEC),
+            segment_selected: c(0xDED7CB),
+            selection: c(0x0B7A6E),
+            selection_text: c(0xFFFEFC),
+            hover: c(0xE4F0EC),
+            grid_header: c(0xF7F4EF),
+            grid_header_border: c(0xEAE5DC),
+            grid_row: c(0xFCFBF9),
+            grid_alt_row: c(0xF7F5F0),
+            added: c(0xD3EBCB),
+            deleted: c(0xF3C4BB),
+            modified: c(0xF8E2A6),
+            primary_key: c(0xA95410),
+            null_value: c(0x7A5FA0),
+            tab: c(0xEFEBE4),
+            tab_selected: c(0xFCFBF9),
+            workspace_tab_selected: c(0xE9E4DB),
+            accent: c(0x0B7A6E),
+            danger: c(0xB93A2B),
+            success: c(0x2F7A35),
+            warning: c(0xB9500A),
+            syntax: Syntax { keyword: c(0x7A3E9D), string: c(0x2F7A35), number: c(0xA84E1A), comment: c(0x736B5F), function: c(0x0B6A85), type_: c(0x0B7568) },
+            chart: CHART_LIGHT.map(c),
+            status: [c(0xFCFBF9), c(0xD3EBCB), c(0xE9E6E1), c(0xCFE3F2), c(0xF6E9B8), c(0xF6D3CC)],
+            status_text: [c(0x2A2621), c(0x1F5E2A), c(0x55504A), c(0x1D4E78), c(0x6B4E0A), c(0x7E2318)],
+        }
+    }
+
+    fn quarry_dark() -> Self {
         Self {
             dark: true,
-            window: c(0x1E1E1E),
-            window_secondary: c(0x252525),
-            sidebar: c(0x252525),
-            title_bar: c(0x252525),
-            separator: c(0x111111),
-            border: c(0x3C3C3C),
-            text: c(0xFFFFFF),
-            data_text: c(0xD5D5D5),
-            secondary_text: c(0xA9A9A9),
-            icon: c(0xE0E0E0),
-            capsule_hover: c(0x3D3D3D),
-            button: c(0x333333),
-            button_border: c(0x3C3C3C),
-            button_hover: c(0x243140),
-            segment_selected: c(0x4B4B4B),
-            selection: c(0x003B5E),
-            selection_text: c(0xFFFFFF),
-            hover: c(0x3E3E40),
-            grid_header: c(0x292929),
-            grid_header_border: c(0x353535),
-            grid_row: c(0x1E1E1E),
-            grid_alt_row: c(0x292929),
-            added: c(0x558C3A),
-            deleted: c(0x8F2F31),
-            modified: c(0xAD7B15),
-            primary_key: c(0xFFB347),
-            null_value: c(0x529BD8),
-            tab: c(0x333333),
-            tab_selected: c(0x2A2A2A),
-            workspace_tab_selected: c(0x252525),
-            accent: c(0x3B82F7),
-            danger: c(0xEB5545),
-            success: c(0x6BD45F),
-            status: [c(0x252525), c(0x007F3D), c(0x686B6F), c(0x005392), c(0xA3793E), c(0x6D0000)],
-            status_text: [c(0xFFFFFF), c(0xDAEBC2), c(0xF8F8F8), c(0xBDCCF4), c(0xF8F7BD), c(0xFFD7D4)],
+            window: c(0x1C1B19),
+            window_secondary: c(0x242220),
+            sidebar: c(0x22201E),
+            title_bar: c(0x282623),
+            separator: c(0x100F0E),
+            border: c(0x3B3834),
+            text: c(0xF1EDE6),
+            data_text: c(0xDAD5CC),
+            secondary_text: c(0xA8A196),
+            icon: c(0xDDD7CC),
+            capsule_hover: c(0x3A3731),
+            button: c(0x302D2A),
+            button_border: c(0x45413C),
+            button_hover: c(0x23403B),
+            segment_selected: c(0x4A4640),
+            selection: c(0x17695F),
+            selection_text: c(0xF7F4EF),
+            hover: c(0x2C3A37),
+            grid_header: c(0x272522),
+            grid_header_border: c(0x36332F),
+            grid_row: c(0x1C1B19),
+            grid_alt_row: c(0x23211F),
+            added: c(0x355E33),
+            deleted: c(0x7A332B),
+            modified: c(0x71551A),
+            primary_key: c(0xE9A15C),
+            null_value: c(0xB79DDB),
+            tab: c(0x2B2926),
+            tab_selected: c(0x211F1D),
+            workspace_tab_selected: c(0x343130),
+            accent: c(0x167D70),
+            danger: c(0xF0806F),
+            success: c(0x86C47A),
+            warning: c(0xB2510F),
+            syntax: Syntax { keyword: c(0xC79BE8), string: c(0x9CCB86), number: c(0xF0A878), comment: c(0x968F83), function: c(0x7CC3DC), type_: c(0x6CCDBE) },
+            chart: CHART_DARK.map(c),
+            status: [c(0x282623), c(0x2F5531), c(0x46433E), c(0x1F4A6B), c(0x6A5115), c(0x742B22)],
+            status_text: [c(0xF1EDE6), c(0xD6EFCF), c(0xEAE6DF), c(0xCFE5F5), c(0xF7E7B4), c(0xF9D8D1)],
+        }
+    }
+
+    fn classic_light() -> Self {
+        Self {
+            dark: false,
+            window: c(0xFDFDFE),
+            window_secondary: c(0xF2F3F6),
+            sidebar: c(0xEFF1F4),
+            title_bar: c(0xF8F9FB),
+            separator: c(0xD3D7DD),
+            border: c(0xE1E4E9),
+            text: c(0x16181D),
+            data_text: c(0x1D2026),
+            secondary_text: c(0x626975),
+            icon: c(0x3C424C),
+            capsule_hover: c(0xE9ECF1),
+            button: c(0xFEFEFF),
+            button_border: c(0xD7DBE2),
+            button_hover: c(0xE2ECF9),
+            segment_selected: c(0xD9DDE5),
+            selection: c(0x2C67C8),
+            selection_text: c(0xFDFDFE),
+            hover: c(0xE5EEFB),
+            grid_header: c(0xF6F7F9),
+            grid_header_border: c(0xE8EAEE),
+            grid_row: c(0xFDFDFE),
+            grid_alt_row: c(0xF4F6F9),
+            added: c(0xCFEAD3),
+            deleted: c(0xF4C3C7),
+            modified: c(0xFBE3A2),
+            primary_key: c(0xA95804),
+            null_value: c(0x4A6FA8),
+            tab: c(0xE9ECF0),
+            tab_selected: c(0xFDFDFE),
+            workspace_tab_selected: c(0xE4E8EE),
+            accent: c(0x2C67C8),
+            danger: c(0xC23038),
+            success: c(0x2B7D44),
+            warning: c(0xBC5209),
+            syntax: Syntax { keyword: c(0x1F5FBF), string: c(0x23793F), number: c(0xAE4C0E), comment: c(0x666E7D), function: c(0x7446B8), type_: c(0x0C7280) },
+            chart: CHART_LIGHT.map(c),
+            status: [c(0xFDFDFE), c(0xCFEAD3), c(0xE6E9ED), c(0xC9DDF7), c(0xFAEBB5), c(0xF8D2D3)],
+            status_text: [c(0x1D2026), c(0x1C5F33), c(0x4F5661), c(0x1B4A85), c(0x6B500B), c(0x801E26)],
+        }
+    }
+
+    fn classic_dark() -> Self {
+        Self {
+            dark: true,
+            window: c(0x1D2025),
+            window_secondary: c(0x252930),
+            sidebar: c(0x23272D),
+            title_bar: c(0x292D34),
+            separator: c(0x121418),
+            border: c(0x3A3F48),
+            text: c(0xF0F2F5),
+            data_text: c(0xD3D8DF),
+            secondary_text: c(0xA0A8B4),
+            icon: c(0xD5DAE2),
+            capsule_hover: c(0x373C45),
+            button: c(0x30353D),
+            button_border: c(0x434954),
+            button_hover: c(0x263A57),
+            segment_selected: c(0x48505C),
+            selection: c(0x2A5596),
+            selection_text: c(0xF5F7FA),
+            hover: c(0x2B3644),
+            grid_header: c(0x272B32),
+            grid_header_border: c(0x343942),
+            grid_row: c(0x1D2025),
+            grid_alt_row: c(0x23272D),
+            added: c(0x2E5E3D),
+            deleted: c(0x7A2F38),
+            modified: c(0x6C561C),
+            primary_key: c(0xEBA75A),
+            null_value: c(0x8FB1E6),
+            tab: c(0x2B3037),
+            tab_selected: c(0x22262C),
+            workspace_tab_selected: c(0x343A44),
+            accent: c(0x316CCB),
+            danger: c(0xF07F83),
+            success: c(0x7CC68D),
+            warning: c(0xB2510F),
+            syntax: Syntax { keyword: c(0x7FB0F5), string: c(0x93CF98), number: c(0xF2AE72), comment: c(0x8F97A4), function: c(0xC3A3F0), type_: c(0x6FC9D4) },
+            chart: CHART_DARK.map(c),
+            status: [c(0x292D34), c(0x28553A), c(0x454B56), c(0x20487C), c(0x665317), c(0x712834)],
+            status_text: [c(0xF0F2F5), c(0xD0EFD8), c(0xE7EAEE), c(0xCDE0FA), c(0xF8E9B6), c(0xFAD6D9)],
         }
     }
 
     /// Color of an environment tag shown next to a connection name.
     pub fn tag(&self, tag: quarry_core::ConnTag) -> Hsla {
         use quarry_core::ConnTag::*;
-        match (tag, self.dark) {
-            (Production, false) => c(0xEB4E3D),
-            (Production, true) => c(0xEB5545),
-            (Local, false) => c(0x63CA56),
-            (Local, true) => c(0x6BD45F),
-            (Staging, false) => c(0x3478F6),
-            (Staging, true) => c(0x3B82F7),
-            (Development, false) => c(0x5AC4BD),
-            (Development, true) => c(0x83D1CE),
-            (Testing, false) => c(0xF19A37),
-            (Testing, true) => c(0xF2A33C),
-            (None, _) => c(0x8E8E93),
-        }
+        let (light, dark) = match tag {
+            Production => (0xBC362A, 0xEE7A69),
+            Local => (0x3A7A3F, 0x82C07B),
+            Staging => (0x3565C0, 0x7EA6EE),
+            Development => (0x137670, 0x5DBDB3),
+            Testing => (0x9A580C, 0xE3A04E),
+            None => (0x6F6A62, 0xA39C91),
+        };
+        c(if self.dark { dark } else { light })
     }
 
     /// Badge color standing in for each vendor logo.
     pub fn driver(&self, driver: quarry_core::DriverKind) -> Hsla {
         use quarry_core::DriverKind::*;
         match driver {
-            Postgres => c(0x336791),
-            MySql => c(0x00758F),
-            MariaDb => c(0x8C6A4F),
-            Sqlite => c(0x0F80CC),
-            SqlServer => c(0xC4302B),
-            CockroachDb => c(0x6933FF),
-            YugabyteDb => c(0xFF6E42),
-            TiDb => c(0xDC150B),
-            Redis => c(0xD82C20),
-            MongoDb => c(0x00684A),
+            Postgres => c(0x35648C),
+            MySql => c(0x1E6E86),
+            MariaDb => c(0x8A5F3E),
+            Sqlite => c(0x2A74AE),
+            SqlServer => c(0xB03A35),
+            CockroachDb => c(0x6246D6),
+            YugabyteDb => c(0xC24C1B),
+            TiDb => c(0xC22A2F),
+            Redis => c(0xB8382B),
+            MongoDb => c(0x1F6B4A),
         }
     }
 
@@ -197,9 +343,49 @@ pub const MONO: &str = "Menlo";
 pub const MONO: &str = "DejaVu Sans Mono";
 pub const UI_TEXT: Pixels = px(12.);
 
-/// Switches light/dark and pushes the palette into the component theme.
-pub fn apply(dark: bool, window: Option<&mut Window>, cx: &mut App) {
-    let p = if dark { Palette::dark() } else { Palette::light() };
+/// The editor's colors, in the shape the component library reads.
+fn highlight_theme(p: &Palette) -> HighlightTheme {
+    let base = if p.dark { HighlightTheme::default_dark() } else { HighlightTheme::default_light() };
+    let mut theme = (*base).clone();
+    let style = |color: Hsla| serde_json::from_value::<ThemeStyle>(serde_json::json!({ "color": css(color) })).ok();
+    theme.style.editor_background = Some(p.window);
+    theme.style.editor_foreground = Some(p.data_text);
+    theme.style.editor_active_line = Some(p.grid_alt_row);
+    theme.style.editor_line_number = Some(p.secondary_text);
+    theme.style.editor_active_line_number = Some(p.text);
+    let s = &mut theme.style.syntax;
+    s.keyword = style(p.syntax.keyword);
+    s.string = style(p.syntax.string);
+    s.string_escape = style(p.syntax.number);
+    s.string_special = style(p.syntax.string);
+    s.number = style(p.syntax.number);
+    s.boolean = style(p.syntax.number);
+    s.constant = style(p.syntax.number);
+    s.comment = style(p.syntax.comment);
+    s.comment_doc = style(p.syntax.comment);
+    s.function = style(p.syntax.function);
+    s.type_ = style(p.syntax.type_);
+    s.attribute = style(p.syntax.type_);
+    s.property = style(p.data_text);
+    s.variable = style(p.data_text);
+    s.operator = style(p.secondary_text);
+    theme
+}
+
+/// "#RRGGBB"
+fn css(color: Hsla) -> String {
+    let c = color.to_rgb();
+    let part = |v: f32| (v * 255.).round() as u8;
+    format!("#{:02X}{:02X}{:02X}", part(c.r), part(c.g), part(c.b))
+}
+
+/// Applies the look and side that the settings ask for.
+pub fn apply(window: Option<&mut Window>, cx: &mut App) {
+    let (look, dark) = {
+        let s = &AppState::get(cx).settings;
+        (s.look, s.appearance.is_dark(cx))
+    };
+    let p = Palette::of(look, dark);
     Theme::change(if dark { ThemeMode::Dark } else { ThemeMode::Light }, window, cx);
     Theme::update(cx, |t| {
         t.background = p.window;
@@ -216,7 +402,19 @@ pub fn apply(dark: bool, window: Option<&mut Window>, cx: &mut App) {
         t.primary = p.accent;
         t.primary_hover = p.accent.opacity(0.9);
         t.primary_active = p.accent.opacity(0.8);
-        t.primary_foreground = c(0xFFFFFF);
+        t.primary_foreground = p.selection_text;
+        t.button_primary = p.accent;
+        t.button_primary_hover = p.accent.opacity(0.9);
+        t.button_primary_active = p.accent.opacity(0.8);
+        t.button_primary_foreground = p.selection_text;
+        t.ring = p.accent;
+        t.progress_bar = p.accent;
+        t.link = p.accent;
+        t.link_hover = p.accent;
+        t.link_active = p.accent;
+        t.danger = p.danger;
+        t.success = p.success;
+        t.highlight_theme = std::sync::Arc::new(highlight_theme(&p));
         t.accent = p.hover;
         t.accent_foreground = p.text;
         t.list_active = p.selection;
@@ -233,7 +431,7 @@ pub fn apply(dark: bool, window: Option<&mut Window>, cx: &mut App) {
         t.table_row_border = p.grid_header_border;
         t.tab_bar = p.tab;
         t.tab_active = p.tab_selected;
-        t.selection = if dark { c(0x314F78) } else { c(0xB3D7FF) };
+        t.selection = p.accent.opacity(if dark { 0.45 } else { 0.25 });
         t.font_size = px(13.);
         t.mono_font_family = MONO.into();
         t.mono_font_size = px(13.);
@@ -243,4 +441,72 @@ pub fn apply(dark: bool, window: Option<&mut Window>, cx: &mut App) {
     });
     cx.set_global(p);
     cx.refresh_windows();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// WCAG contrast ratio.
+    fn contrast(a: Hsla, b: Hsla) -> f32 {
+        let light = |c: Hsla| {
+            let c = c.to_rgb();
+            let part = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+            0.2126 * part(c.r) + 0.7152 * part(c.g) + 0.0722 * part(c.b)
+        };
+        let (x, y) = (light(a), light(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    #[test]
+    fn text_is_readable_in_every_look() {
+        use quarry_core::{ConnTag, DriverKind};
+        let mut bad = vec![];
+        for look in Look::ALL {
+            for dark in [false, true] {
+                let p = Palette::of(look, dark);
+                let mut check = |what: &str, text: Hsla, on: Hsla, least: f32| {
+                    let r = contrast(text, on);
+                    if r < least {
+                        bad.push(format!("{} dark={dark} {what}: {r:.2} < {least}", look.label()));
+                    }
+                };
+                for on in [p.window, p.window_secondary, p.sidebar, p.title_bar, p.grid_row, p.grid_alt_row, p.grid_header, p.tab] {
+                    check("text", p.text, on, 7.);
+                    check("data", p.data_text, on, 7.);
+                    check("secondary", p.secondary_text, on, 4.5);
+                }
+                for (what, color) in [("danger", p.danger), ("success", p.success), ("primary key", p.primary_key), ("null", p.null_value)] {
+                    check(what, color, p.window, 4.5);
+                    check(what, color, p.grid_alt_row, 4.5);
+                }
+                for s in [p.syntax.keyword, p.syntax.string, p.syntax.number, p.syntax.comment, p.syntax.function, p.syntax.type_] {
+                    check("syntax", s, p.window, 4.5);
+                }
+                for (what, fill) in [("selection", p.selection), ("accent", p.accent), ("warning", p.warning)] {
+                    check(what, p.selection_text, fill, 4.5);
+                }
+                check("accent icon", p.accent, p.window, 3.);
+                for on in [p.added, p.deleted, p.modified, p.hover, p.button_hover] {
+                    check("row color", p.data_text, on, 4.5);
+                }
+                for (i, (text, on)) in p.status_text.into_iter().zip(p.status).enumerate() {
+                    check(&format!("status {i}"), text, on, 4.5);
+                }
+                for tag in ConnTag::ALL {
+                    check(tag.label(), p.tag(tag), p.window, 4.5);
+                }
+                for d in DriverKind::ALL {
+                    check(d.label(), white(), p.driver(d), 4.5);
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    #[test]
+    fn css_colors() {
+        assert_eq!(css(c(0x0B7A6E)), "#0B7A6E");
+        assert_eq!(css(c(0xFFFEFC)), "#FFFEFC");
+    }
 }

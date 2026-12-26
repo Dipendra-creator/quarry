@@ -13,7 +13,7 @@ use quarry_ai::assistant::{AiSettings, Provider};
 use quarry_core::store::{delete_password, load_password, store_password};
 
 use crate::state::{AppState, Appearance, db, mcp_exe};
-use crate::theme::{MONO, PaletteExt as _, UI_TEXT};
+use crate::theme::{Look, MONO, PaletteExt as _, UI_TEXT};
 use crate::widgets::{hline, segmented};
 
 pub fn open(window: &mut Window, cx: &mut App) {
@@ -202,14 +202,23 @@ impl Preferences {
         v_flex()
             .gap(px(14.))
             .child(row(
-                "Appearance",
-                segmented("appearance", &["Light", "Dark"], (s.appearance == Appearance::Dark) as usize, 70., cx, |i, window, cx| {
-                    let appearance = if i == 1 { Appearance::Dark } else { Appearance::Light };
+                "Theme",
+                segmented("theme", &Look::ALL.map(Look::label), Look::ALL.iter().position(|l| *l == s.look).unwrap_or(0), 70., cx, |i, window, cx| {
                     cx.update_global::<AppState, _>(|st, _| {
-                        st.settings.appearance = appearance;
+                        st.settings.look = Look::ALL[i];
                         st.settings.save();
                     });
-                    crate::theme::apply(i == 1, Some(window), cx);
+                    crate::theme::apply(Some(window), cx);
+                }),
+            ))
+            .child(row(
+                "Appearance",
+                segmented("appearance", &["System", "Light", "Dark"], Appearance::ALL.iter().position(|a| *a == s.appearance).unwrap_or(0), 70., cx, |i, window, cx| {
+                    cx.update_global::<AppState, _>(|st, _| {
+                        st.settings.appearance = Appearance::ALL[i];
+                        st.settings.save();
+                    });
+                    crate::theme::apply(Some(window), cx);
                 }),
             ))
             .child(row(

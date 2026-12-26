@@ -61,7 +61,8 @@ fn show_session(session: Arc<Session>, cx: &mut App) {
     };
     let opened = gpui_kit::open_window(options, cx, |window, cx| {
         cx.new(|cx| {
-            let mut w = WorkspaceWindow { workspaces: vec![], active: 0, title: String::new(), _subs: vec![] };
+            let subs = vec![window.observe_window_appearance(|window, cx| crate::theme::apply(Some(window), cx))];
+            let mut w = WorkspaceWindow { workspaces: vec![], active: 0, title: String::new(), _subs: subs };
             w.add(session, window, cx);
             w
         })
@@ -899,6 +900,7 @@ impl ConnWorkspace {
             entry("Open database", "database_list", IconName::Database, |w, window, cx| w.database_list(window, cx), cx),
             entry("Open SQL file...", "open_file", IconName::FolderOpen, |w, window, cx| w.open_file(window, cx), cx),
             entry("Saved changes and undo", "saved_changes", IconName::RotateCcwClock, |w, window, cx| w.saved_changes(window, cx), cx),
+            entry("Dashboards", "", IconName::LayoutDashboard, |_, _, cx| crate::dashboards::open(cx), cx),
             entry("Tools...", "", IconName::Wrench, |_, _, cx| crate::tools::open_last(cx), cx),
             entry("Processes", "process_list", IconName::Cpu, |w, window, cx| crate::processes::open(w.session.clone(), window, cx), cx),
             entry("AI assistant", "toggle_assistant", IconName::Sparkles, |w, window, cx| w.toggle_assistant(window, cx), cx),
