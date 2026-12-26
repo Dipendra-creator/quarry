@@ -12,7 +12,10 @@ db = work / "shop.db"
 subprocess.run([sys.executable, str(Path(__file__).with_name("demo_db.py")), str(db)], check=True)
 (cfg / "connections.json").write_text(json.dumps({"groups": [], "connections": [
     {"id": "shop", "name": "Shop", "driver": "sqlite", "file_path": str(db), "tag": "development"}]}))
-(cfg / "settings.json").write_text(json.dumps({"look": "quarry", "appearance": "light", "check_updates": False}))
+(cfg / "settings.json").write_text(json.dumps({"look": "quarry", "appearance": "light", "check_updates": False, "sql_folders": {"shop": str(work / "sql")}}))
+(work / "sql" / "reports").mkdir(parents=True, exist_ok=True)
+(work / "sql" / "by-city.sql").write_bytes(b"select city, count(*) from customers\r\ngroup by city")
+(work / "sql" / "reports" / "sales.sql").write_text("select 1")
 env = dict(os.environ, QUARRY_CONFIG_DIR=str(cfg), RUST_BACKTRACE="1", RUST_LOG="info")
 log = open(out / "log.txt", "w", encoding="utf-8")
 
@@ -160,6 +163,9 @@ try:
     if not alive("opening a connection"): raise SystemExit(1)
     click(x + 70, y + 150, 2); shot("03-table")
     click(x + 70, y + 175, 2); click(x + 420, y + 260, button="right"); shot("03b-cell-menu"); press("escape"); time.sleep(.5)
+    click(x + 420, y + 98, button="right"); shot("03c-header-menu"); press("escape"); time.sleep(.5)
+    click(x + 114, y + 68); shot("03d-sql-folder"); click(x + 80, y + 136); key(CMD, "enter"); shot("03e-sql-file")
+    write(" "); key(CMD, "s"); say("the file now:", (work / "sql" / "by-city.sql").read_bytes()); click(x + 42, y + 68)
     key(CMD, "e")
     write("select status, count(*) as orders, sum(total) as money from orders group by status")
     press("escape"); key(CMD, "enter"); time.sleep(1); shot("04-query")
