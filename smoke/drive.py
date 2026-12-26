@@ -85,7 +85,7 @@ def start():
     time.sleep(8)
 
 MAC_KEYS = dict(a=0, s=1, d=2, f=3, w=13, e=14, r=15, p=35, l=37, k=40, enter=36, escape=53, f1=122, tab=48)
-MAC_KEYS[","] = 43
+MAC_KEYS.update({",": 43, "x": 7, "=": 24, "-": 27, "t": 17})
 def press(*k):
     """A key with its modifiers and nothing else, as a keyboard sends it."""
     if not MAC: return pyautogui.hotkey(*k)
@@ -95,6 +95,14 @@ def press(*k):
     for down in (True, False):
         e = Q.CGEventCreateKeyboardEvent(None, MAC_KEYS[k[-1]], down)
         Q.CGEventSetFlags(e, flags); Q.CGEventPost(Q.kCGHIDEventTap, e); time.sleep(0.05)
+def write(text):
+    if not MAC: return pyautogui.write(text, interval=0.02)
+    import Quartz as Q
+    for c in text:
+        for down in (True, False):
+            e = Q.CGEventCreateKeyboardEvent(None, 0, down)
+            Q.CGEventSetFlags(e, 0); Q.CGEventKeyboardSetUnicodeString(e, len(c), c); Q.CGEventPost(Q.kCGHIDEventTap, e)
+        time.sleep(0.03)
 def key(*k): press(*k); time.sleep(1)
 def click(x, y, n=1, button="left"):
     if MAC and n == 2:
@@ -153,8 +161,10 @@ try:
     click(x + 70, y + 150, 2); shot("03-table")
     click(x + 70, y + 175, 2); click(x + 420, y + 260, button="right"); shot("03b-cell-menu"); press("escape"); time.sleep(.5)
     key(CMD, "e")
-    pyautogui.write("select status, count(*) as orders, sum(total) as money from orders group by status", interval=0.02)
+    write("select status, count(*) as orders, sum(total) as money from orders group by status")
     press("escape"); key(CMD, "enter"); time.sleep(1); shot("04-query")
+    key(CMD, "shift", "x"); time.sleep(1); shot("04b-plan"); key(CMD, "enter"); time.sleep(1)
+    key(CMD, "="); key(CMD, "="); shot("04c-larger"); key(CMD, "-"); key(CMD, "-")
     click(x + 330, y + h - 20); shot("05-chart")
     key(CMD, ","); shot("06-preferences"); press("escape"); time.sleep(.5)
     key(CMD, "l"); shot("07-assistant"); key(CMD, "l")
@@ -164,7 +174,7 @@ try:
     say("attached:", tool("run_sql", {"connection": "Shop", "sql": "select count(*) from orders"}, "--attach"))
     click(x + 70, y + 200, 2); key(CMD, "w"); say("after closing a tab:", windows()); shot("10b-closed-tab")
     for _ in range(6): key(CMD, "w")
-    say("after closing them all:", windows()); shot("10c-no-tabs"); key(CMD, "e"); shot("10d-new-tab-by-key"); alive("everything")
+    say("after closing them all:", windows()); shot("10c-no-tabs"); key(CMD, "e"); shot("10d-new-tab-by-key"); key(CMD, "shift", "t"); time.sleep(1); shot("10e-reopened"); alive("everything")
     proc.terminate(); time.sleep(2)
 
     s = json.loads((cfg / "settings.json").read_text()); s.update(look="classic", appearance="dark"); (cfg / "settings.json").write_text(json.dumps(s))
