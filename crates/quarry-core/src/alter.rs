@@ -110,6 +110,9 @@ impl Dialect {
         if changes.is_empty() {
             return Ok(vec![]);
         }
+        if self.0 == DriverKind::ClickHouse {
+            bail!("change ClickHouse tables with ALTER TABLE in the SQL editor");
+        }
         if !self.0.is_relational() {
             bail!("{} has no table structure to change", self.0.label());
         }

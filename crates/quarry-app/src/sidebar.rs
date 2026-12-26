@@ -410,7 +410,7 @@ impl Sidebar {
 
     /// What to do with a new table; `None`, with a word on why, where none can be made.
     fn table_made(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<crate::new_table::Done> {
-        if !self.session.kind().is_relational() {
+        if !self.session.kind().is_sql() {
             prompt::error("Not here", "Tables can be made on SQL databases.", window, cx);
             return None;
         }
@@ -722,7 +722,7 @@ impl Sidebar {
             .child(Button::new("new-item").icon(IconName::Plus).xsmall().outline().dropdown_caret(true).dropdown_menu({
                 let this = this.clone();
                 move |menu, _, _| {
-                    let menu = if driver.is_relational() {
+                    let menu = if driver.is_sql() {
                         let (a, b) = (this.clone(), this.clone());
                         menu.item(PopupMenuItem::new("New table...").on_click(move |_, window, cx| {
                             let _ = a.update(cx, |s, cx| s.new_table(false, window, cx));

@@ -154,6 +154,31 @@ pub fn parse(kind: DriverKind, data_type: &str) -> Generic {
             "uniqueidentifier" => Uuid,
             _ => Other(data_type.into()),
         },
+        DriverKind::ClickHouse => {
+            let t = data_type.trim();
+            let inner = ["Nullable(", "LowCardinality("].iter().find_map(|w| t.strip_prefix(w)?.strip_suffix(')'));
+            if let Some(inner) = inner {
+                return parse(kind, inner);
+            }
+            match name.as_str() {
+                "bool" => Bool,
+                "string" => Text,
+                "uuid" => Uuid,
+                "date" | "date32" => Date,
+                // The zone is the last argument, in quotes.
+                "datetime" | "datetime64" => {
+                    let digits = if name == "datetime" { 0 } else { arg(0).unwrap_or(3) };
+                    if t.contains('\'') { DateTimeTz(digits) } else { DateTime(digits) }
+                }
+                "float32" => Float32,
+                "float64" => Float64,
+                "decimal" => Decimal(Some((arg(0).unwrap_or(10), arg(1).unwrap_or(0)))),
+                n => match n.strip_prefix("uint").map(|b| (b, true)).or(n.strip_prefix("int").map(|b| (b, false))).and_then(|(b, unsigned)| Some((b.parse().ok()?, unsigned))) {
+                    Some((bits @ (8 | 16 | 32 | 64), unsigned)) => Int { bits, unsigned },
+                    _ => Other(data_type.into()),
+                },
+            }
+        }
         // SQLite's declared types are only hints; its own affinity rules,
         // with the common names of other engines first.
         _ => match name.as_str() {
@@ -275,6 +300,20 @@ impl Generic {
                 Uuid => plain("uniqueidentifier"),
                 Enum(_) => noted("nvarchar(255)".into(), "the list of allowed values is not carried over"),
                 Other(t) => noted("nvarchar(max)".into(), &format!("{t} becomes text")),
+            },
+            DriverKind::ClickHouse => match self {
+                Bool => plain("Bool"),
+                Int { bits, unsigned } => plain(&format!("{}Int{bits}", if *unsigned { "U" } else { "" })),
+                Decimal(Some((p, s))) => plain(&format!("Decimal({}, {})", p.min(&76), s.min(p))),
+                Decimal(None) => plain("Decimal(38, 10)"),
+                Float32 => plain("Float32"),
+                Float64 => plain("Float64"),
+                Date => plain("Date32"),
+                DateTime(p) => plain(&format!("DateTime64({})", p.min(&9))),
+                DateTimeTz(p) => plain(&format!("DateTime64({}, 'UTC')", p.min(&9))),
+                Uuid => plain("UUID"),
+                Other(t) => noted("String".into(), &format!("{t} becomes text")),
+                Char(_) | VarChar(_) | Text | Bytes(_) | Time(_) | Json | Enum(_) => plain("String"),
             },
             _ => match self {
                 Bool => plain("BOOLEAN"),

@@ -29,7 +29,7 @@
 </div>
 
 **Quarry** is a native database client for PostgreSQL, MySQL, MariaDB, Microsoft SQL Server,
-SQLite, CockroachDB, YugabyteDB, TiDB, Redis and MongoDB, with ready-made connections for
+SQLite, CockroachDB, YugabyteDB, TiDB, ClickHouse, Redis and MongoDB, with ready-made connections for
 Supabase, Neon, TimescaleDB, Amazon RDS/Aurora and PlanetScale. It is written in Rust with
 [GPUI](https://gpui.rs). Its layout, shortcuts and workflows follow
 TablePlus for Windows, with no accounts, no license keys and no paywalls. An AI
@@ -159,7 +159,7 @@ and a Vulkan-capable graphics driver are required.
 Settings live in `%APPDATA%\Quarry` on Windows, `~/Library/Application Support/Quarry` on
 macOS and `~/.config/Quarry` on Linux: `connections.json`, `queries.json`,
 `history.jsonl`, `settings.json`, `keymap.json` (your keyboard shortcuts), `backups.json`,
-`dashboards.json` and `known_hosts`. Set `QUARRY_CONFIG_DIR` to use another
+`dashboards.json`, `known_hosts`, and `tabs`, the tabs to open again. Set `QUARRY_CONFIG_DIR` to use another
 folder. Passwords and API keys never go into these files. They are stored in Windows
 Credential Manager, the macOS Keychain or the Linux kernel keyring, under the service name
 `quarry`.
@@ -192,14 +192,27 @@ OpenAI API instead, open Preferences → AI (<kbd>Ctrl</kbd>+<kbd>,</kbd>).
   plus "Any column" and "Raw SQL".
 - **Inline editing:** add, duplicate and delete rows, set NULL, and follow foreign keys.
   Changes are staged and colored yellow, green or red until you commit (<kbd>Ctrl</kbd>+<kbd>S</kbd>)
-  or discard them, and you can preview their SQL first.
+  or discard them, and you can preview their SQL first. A double click on a yes-or-no
+  value, an enum or a foreign key offers a list to pick from.
+- **Blocks of cells:** drag over cells, or hold <kbd>Shift</kbd>, to select a block. Copy it
+  as tab-separated text, CSV, JSON, a Markdown table, `INSERT` or `UPDATE` statements or a
+  list for `IN (…)`, paste a block from a spreadsheet, and see the sum, average, least and
+  greatest of what is selected.
+- **The whole value** of a cell in a window of its own, with JSON laid out and what it may
+  mean: the moment behind a Unix time, the text behind base64, what a token says.
 - **Row detail pane** showing every field of the selected row, editable for tables.
 - **Structure:** columns, indexes and foreign keys. Adding, editing and dropping columns and
-  indexes are staged as `ALTER` statements. Plus a DDL view.
+  indexes are staged as `ALTER` statements. Plus a DDL view. Triggers are in the sidebar,
+  under the table they belong to, and tables and views can be renamed there.
+- **New tables** from a form, or from a CSV, Excel, OpenDocument or JSON file: Quarry works
+  out a type for each column from every value, you change what you like, and it creates the
+  table and fills it. Dropping a file on the window does the same.
+- **Find a value** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>) looks for a text or number in
+  every column of every table.
 - **Clone a table** with its indexes and links, with or without its rows, from its menu in
   the sidebar. Triggers and permissions stay behind.
-- **Import and export:** export to CSV, JSON or SQL, and import CSV or JSON (a list of
-  objects, or an object per line).
+- **Import and export:** export to CSV, Excel, JSON, Markdown or SQL, and import CSV or JSON
+  (a list of objects, or an object per line).
 
 ### Redis and MongoDB
 
@@ -235,7 +248,17 @@ the grid, with its filters and inline editing, when you want rows and columns.
 - Syntax highlighting and autocomplete for keywords, tables, columns and `alias.column`.
 - Run the statement under the cursor or the selection (<kbd>Ctrl</kbd>+<kbd>Enter</kbd>), or
   everything (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd>), with an automatic `LIMIT`.
-- A result tab per statement, with messages and errors. Export results.
+- **Stop** a running query. PostgreSQL, MySQL, MariaDB, SQLite and ClickHouse end the
+  statement and keep the connection; elsewhere Quarry opens it again.
+- **Commit by hand:** turn it on for a connection, and changes wait in one open transaction
+  until you press Commit or Roll back. For PostgreSQL, MySQL, MariaDB, SQL Server and SQLite.
+- A result tab per statement, with messages and errors, and what the server says on the way
+  (`RAISE NOTICE`, warnings) on PostgreSQL, MySQL and MariaDB. A long script gets a summary
+  of all its statements. Export results.
+- **Show plan** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd>): how the server would run a query,
+  as steps in plain words with the share of the work each one has, and what stands out, such
+  as a whole table read for a few rows. **Run and measure** adds real times. For every SQL
+  database here.
 - Write `:name` in a query, and Quarry asks for its value when you run it. What you typed
   last is there the next time.
 - Beautify and uglify, save to the Queries list or to a `.sql` file, and open `.sql` files.
@@ -295,13 +318,16 @@ MariaDB, SQL Server and SQLite.
 </p>
 
 - **Connections:** saved connections and groups, search, duplicate, delete, a status
-  color, an environment tag, SSL modes and bootstrap commands. Passwords are kept in the OS
-  keychain or asked for each time.
+  color, an environment tag, SSL modes and bootstrap commands. Paste a connection URL, a
+  JDBC address or a line from an `.env` file and the form fills itself. Passwords are kept in
+  the OS keychain or asked for each time.
 - **Schemas:** switch schema from the bottom of the sidebar (searchable). On PostgreSQL,
   SQL you run then resolves unqualified names in that schema (`search_path`), also after
   a reconnect. SQL Server has no per-session default schema, so there the editor says
   which schema unqualified names use and autocomplete inserts schema-qualified names.
-- **Over SSH**, with a password or a key, and host-key checking.
+- **Over SSH**, with a password, a key, your SSH agent or a code that the server asks for.
+  Names from `~/.ssh/config` work, with their jump servers and proxy commands. Host keys are
+  checked, and a tunnel that was cut, by sleep for example, comes back by itself.
 - **Read only / Full access:** a toggle in the title bar of every connection, which
   starts in **Read only**. Then nothing can change the database: no cell edits, no
   structure edits, no INSERT/UPDATE/DELETE/DDL in the SQL editor, no imports, truncates,
@@ -316,10 +342,12 @@ MariaDB, SQL Server and SQLite.
 - **Five safe-mode levels.** Silent sends queries directly. Alert asks
   before sending. Safe requires typing the connection name. The "except read" variants
   skip the prompt for `SELECT`/`SHOW`/`EXPLAIN`.
-- **Workspace:** several connections in one window, preview tabs, an Items / Queries /
-  History sidebar, a console log, a database switcher (<kbd>Ctrl</kbd>+<kbd>K</kbd>),
+- **Workspace:** several connections in one window, preview tabs, tabs that come back with
+  their connection, unsaved SQL included, an Items / Queries / History sidebar, a console log, a database switcher (<kbd>Ctrl</kbd>+<kbd>K</kbd>),
   Open Anything (<kbd>Ctrl</kbd>+<kbd>P</kbd>) and a process list (<kbd>Ctrl</kbd>+<kbd>.</kbd>).
-- **Themes:** Quarry and Classic, each light and dark, or whatever your system uses.
+- **Themes:** Quarry and Classic, each light and dark, or whatever your system uses. The
+  text of tables and SQL grows and shrinks with <kbd>Ctrl</kbd>+<kbd>=</kbd> and
+  <kbd>Ctrl</kbd>+<kbd>-</kbd>.
 - **Backup and restore** with `pg_dump`, `ysql_dump`, `mysqldump`, `psql`, `mysql`, `sqlcmd`,
   `redis-cli --rdb`, `mongodump` and `mongorestore` from your PATH, also over SSH. SQLite
   is built in, and without the tools Quarry writes PostgreSQL, MySQL and MariaDB backups
@@ -338,12 +366,13 @@ MariaDB, SQL Server and SQLite.
 | CockroachDB | [`tokio-postgres`](https://crates.io/crates/tokio-postgres) | Passes live tests against CockroachDB 26 |
 | YugabyteDB (YSQL) | [`tokio-postgres`](https://crates.io/crates/tokio-postgres) | Passes the PostgreSQL live tests |
 | TiDB | [`mysql_async`](https://crates.io/crates/mysql_async) | Passes live tests against TiDB 7.5 |
+| ClickHouse, ClickHouse Cloud | HTTP, with [`reqwest`](https://crates.io/crates/reqwest) | Passes live tests against a real server. New, and rows are read-only in the grid |
 | Redis, Valkey | [`redis`](https://crates.io/crates/redis) | Passes live tests against Redis 7 |
 | MongoDB | [`mongodb`](https://crates.io/crates/mongodb) | Passes live tests against MongoDB 8 |
 
 Cloud services that are one of these underneath have their own tile in **Create
 connection**, with the port, user, database and SSL mode they need filled in: Supabase,
-Neon, TimescaleDB and Amazon RDS / Aurora (PostgreSQL), and PlanetScale (MySQL).
+Neon, TimescaleDB and Amazon RDS / Aurora (PostgreSQL), PlanetScale (MySQL) and ClickHouse Cloud.
 
 SQL Server connections use SQL Server authentication (user and password). Scripts may use
 `GO` batch separators, and procedure, function and trigger bodies run as one statement.
@@ -354,6 +383,11 @@ error in a batch, so Quarry applies structure edits one at a time there and says
 were made. MongoDB without a replica set has no multi-document transactions, so grid edits
 run one at a time and an error says how many were made. Redis connections are single-node
 (no Redis Cluster yet), and the sidebar lists the first 10,000 keys.
+
+ClickHouse is made to add and read rows, not to change single ones, so its rows cannot be
+edited in the grid. SQL, imports, plans and new tables from a form or a file work, and columns
+are changed with `ALTER TABLE` in the editor. The tools for whole databases, undo and
+committing by hand are not there for it.
 
 More are on the [roadmap](#roadmap).
 
@@ -535,16 +569,20 @@ defaults. On macOS every Ctrl shortcut also works with Cmd, except Ctrl+Tab and 
 | <kbd>Ctrl</kbd>+<kbd>K</kbd> | Switch database |
 | <kbd>Ctrl</kbd>+<kbd>E</kbd> / <kbd>Ctrl</kbd>+<kbd>T</kbd> | New SQL editor tab |
 | <kbd>Ctrl</kbd>+<kbd>Enter</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> | Run current statement or selection / run all |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> | Show how the server would run the statement |
 | <kbd>Ctrl</kbd>+<kbd>S</kbd> | Commit staged changes (in an SQL tab: save to Queries) |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> | Preview the SQL of staged changes |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Delete</kbd> | Discard staged changes |
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Z</kbd> | Saved changes, with undo |
 | <kbd>Ctrl</kbd>+<kbd>I</kbd> / <kbd>Ctrl</kbd>+<kbd>D</kbd> / <kbd>Delete</kbd> | Insert row / duplicate row / delete selected row |
 | <kbd>Ctrl</kbd>+<kbd>F</kbd> | Filter bar |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> | Find a value in every table |
 | <kbd>Ctrl</kbd>+<kbd>R</kbd> / <kbd>F5</kbd> | Reload |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> | Reconnect |
 | <kbd>Shift</kbd>+<kbd>F5</kbd> | Disconnect |
 | <kbd>Ctrl</kbd>+<kbd>W</kbd>, <kbd>Ctrl</kbd>+<kbd>Tab</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd> | Close, next and previous tab |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> | Open the last closed tab again |
+| <kbd>Ctrl</kbd>+<kbd>=</kbd> / <kbd>Ctrl</kbd>+<kbd>-</kbd> | Larger / smaller text of tables and SQL |
 | <kbd>Ctrl</kbd>+<kbd>Space</kbd> | Toggle the row detail pane |
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>C</kbd> | Toggle the console log |
 | <kbd>Ctrl</kbd>+<kbd>0</kbd> | Toggle the sidebar |
@@ -619,12 +657,11 @@ commands and the signing status.
 
 Features TablePlus has that Quarry does not have yet:
 
-- [ ] Drivers: ClickHouse, DuckDB, Oracle, Redshift, Greenplum, Vertica, Cassandra,
+- [ ] Drivers: DuckDB, Oracle, Redshift, Greenplum, Vertica, Cassandra,
       Snowflake, BigQuery, libSQL/Turso, Cloudflare D1, DynamoDB, Elasticsearch
 - [ ] Redis Cluster and Sentinel, and searching keys on the server beyond the first 10,000
 - [ ] User and privilege management
-- [ ] JSON viewer and quick look, map view
-- [ ] A Create Table dialog (today: SQL templates from the sidebar "+" menu)
+- [ ] Map view
 - [ ] Plugins, more UI languages
 
 ## Contributing

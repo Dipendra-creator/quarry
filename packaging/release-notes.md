@@ -1,4 +1,30 @@
-Native database client, SQL editor and AI assistant for PostgreSQL, MySQL, MariaDB, Microsoft SQL Server, SQLite, CockroachDB, YugabyteDB, TiDB, Redis and MongoDB. MIT licensed.
+Native database client, SQL editor and AI assistant for PostgreSQL, MySQL, MariaDB, Microsoft SQL Server, SQLite, CockroachDB, YugabyteDB, TiDB, ClickHouse, Redis and MongoDB. MIT licensed.
+
+## What's new in 0.5.0
+
+**ClickHouse.** Connect to ClickHouse or ClickHouse Cloud, browse, query, chart, see plans, import files and make tables from them. Rows are read-only in the grid, because ClickHouse is not made for changing single rows.
+
+**Stop a query.** A running query has a Stop button. PostgreSQL, MySQL, MariaDB, SQLite and ClickHouse end the statement and keep the connection; elsewhere Quarry opens the connection again.
+
+**Commit by hand.** Turn it on for a connection, and what you change waits in one open transaction until you press Commit or Roll back. For PostgreSQL, MySQL, MariaDB, SQL Server and SQLite.
+
+**See how a query is run.** Show Plan (Ctrl+Shift+X) lists the steps in plain words, with the share of the work each one has and what stands out. Run and Measure adds real times.
+
+**Tabs come back.** Open a connection and the tabs you had are there, unsaved SQL included. Ctrl+Shift+T opens a closed tab again.
+
+**Work with blocks of cells.** Select cells across rows and columns, copy them as CSV, JSON, Markdown, INSERT or UPDATE statements and more, paste a block from a spreadsheet, and see the sum and average of what is selected.
+
+**Look at a whole value** in a window of its own, with what it may mean: a date behind a number, text behind base64, what a token says. Pick yes or no, enum labels and foreign keys from a list.
+
+**New tables from a form or a file.** CSV, Excel, OpenDocument and JSON files become tables, with a type worked out for each column. Drop a file on the window to start. Results can be exported to Excel and Markdown.
+
+**Find a value** in every table (Ctrl+Shift+F).
+
+**SSH as in your terminal.** Names from ~/.ssh/config, jump servers, proxy commands, your SSH agent and codes that the server asks for. A tunnel comes back after your computer slept.
+
+**Paste a connection URL** and the form fills itself. JDBC addresses and lines from .env files work too.
+
+**Also new:** triggers in the sidebar, renaming tables and views, messages from the server beside results, a summary for scripts with many statements, and a text size for tables and SQL (Ctrl+= and Ctrl+-).
 
 ## What's new in 0.4.0
 

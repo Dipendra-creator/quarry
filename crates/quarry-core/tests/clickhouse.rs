@@ -76,6 +76,27 @@ async fn clickhouse() {
     assert_eq!(s.browse(&BrowseRequest { offset: 1000, ..req(vec![]) }).await.unwrap().rows.len(), 2);
     assert_eq!(s.search("about; us", None, 10, 5).await.unwrap().len(), 1);
 
+    // A table out of a file, and more rows from another.
+    let dir = std::env::temp_dir().join(format!("{db}.csv"));
+    std::fs::write(&dir, "id,name,price,day,at,active,note\n1,Ana,10.50,2024-02-29,2024-02-29T10:30:00Z,true,\n2,\"O'Neil \\\\\",-3,2024-03-01,2024-03-01T00:00:00+05:30,false,x\n").unwrap();
+    let sheet = quarry_core::newtable::read(&dir).unwrap().remove(0);
+    std::fs::remove_file(&dir).unwrap();
+    let made = TableRef::new(None, "made");
+    let columns = quarry_core::newtable::columns_for(&sheet, DriverKind::ClickHouse);
+    assert_eq!(s.create_table(&made, &columns, Some(&sheet)).await.unwrap(), 2);
+    assert_eq!(s.import_csv(&made, "id,name,at,active\n3,Zoe,2024-05-01T00:00:00Z,true\n", ',', true).await.unwrap(), 1);
+    let show = |r: Vec<Vec<Value>>| r.iter().map(|r| r.iter().map(Value::display).collect::<Vec<_>>().join("|")).collect::<Vec<_>>();
+    assert_eq!(
+        show(s.execute("SELECT * FROM made ORDER BY id").await.unwrap().rows),
+        ["1|Ana|10.5|2024-02-29|2024-02-29 10:30:00.000000|true|NULL", "2|O'Neil \\\\|-3|2024-03-01|2024-02-29 18:30:00.000000|false|x", "3|Zoe|NULL|NULL|2024-05-01 00:00:00.000000|true|NULL"]
+    );
+    let st = s.structure(&made).await.unwrap();
+    assert_eq!(st.columns.iter().map(|c| c.data_type.as_str()).collect::<Vec<_>>(), ["Int32", "Nullable(String)", "Nullable(Decimal(12, 2))", "Nullable(Date32)", "Nullable(DateTime64(6, 'UTC'))", "Nullable(Bool)", "Nullable(String)"]);
+    let mut strict = columns.clone();
+    strict[6].nullable = false;
+    let e = s.create_table(&TableRef::new(None, "strict"), &strict, Some(&sheet)).await.unwrap_err().to_string();
+    assert_eq!(e, "row 1 has no value for note, which has to have one");
+
     let p = s.plan("SELECT page, count() FROM hits WHERE page = 'p7' GROUP BY page", false).await.unwrap();
     assert!(p.list().iter().any(|(_, s)| s.name.starts_with("ReadFrom") && s.facts.iter().any(|(k, v)| k == "PrimaryKey" && v.contains("granules"))), "{}", p.text());
     assert!(s.plan("SELECT 1", true).await.is_err());
@@ -97,6 +118,20 @@ async fn clickhouse() {
     let stopped = tokio::time::timeout(Duration::from_secs(20), long).await.expect("it stopped").unwrap();
     assert!(stopped.is_err());
     assert_eq!(s.execute("SELECT 1 AS a").await.unwrap().rows.len(), 1);
+
+    // A read that nobody waits for any more ends by itself.
+    s.set_read_only(true).await.unwrap();
+    let left = tokio::time::timeout(Duration::from_millis(800), s.execute("SELECT count() AS nobody_waits FROM numbers(1000000000000) WHERE NOT ignore(sipHash64(number))")).await;
+    assert!(left.is_err());
+    let mut running = true;
+    for _ in 0..20 {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        running = s.processes().await.unwrap().rows.iter().any(|r| r.last().is_some_and(|q| q.as_edit_text().unwrap_or_default().contains("AS nobody_waits")));
+        if !running {
+            break;
+        }
+    }
+    assert!(!running, "it goes on without us");
 
     // Read-only holds on the server too, and a user who may not change settings gets in.
     s.set_read_only(true).await.unwrap();

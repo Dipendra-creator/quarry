@@ -31,12 +31,16 @@ pub struct ChDriver {
 }
 
 /// How values come back, so that none loses digits.
-const SETTINGS: [(&str, &str); 5] = [
+const SETTINGS: [(&str, &str); 7] = [
     ("wait_end_of_query", "1"),
     ("output_format_json_quote_64bit_integers", "1"),
     ("output_format_json_quote_decimals", "1"),
     ("output_format_json_quote_denormals", "1"),
     ("date_time_output_format", "simple"),
+    // Dates as files hold them: with a T, a Z or a zone.
+    ("date_time_input_format", "best_effort"),
+    // A query that only reads ends when nobody waits for it any more.
+    ("cancel_http_readonly_queries_on_client_close", "1"),
 ];
 const FORMAT: &str = "JSONCompactEachRowWithNamesAndTypes";
 const SYSTEM_DATABASES: [&str; 3] = ["system", "INFORMATION_SCHEMA", "information_schema"];

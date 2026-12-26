@@ -14,7 +14,7 @@ through `quarry-ai`.
                    ▼                        ▼
             ┌─────────────────────────────────────┐
             │ quarry-core                         │
-            │  Session ── Driver (trait) ── PG / MySQL / SQL Server / SQLite / Redis / MongoDB
+            │  Session ── Driver (trait) ── PG / MySQL / SQL Server / SQLite / ClickHouse / Redis / MongoDB
             │  sql: dialect, filters, splitting, auto-limit, format
             │  commands, mongo_shell: Redis and mongosh command languages
             │  changes: staged row edits → INSERT/UPDATE/DELETE
@@ -43,6 +43,9 @@ through `quarry-ai`.
     undone; where it is not, `Session::apply_structure` runs the changes one by one and
     reports which ones were made.
   - SQLite uses `rusqlite` (bundled) on `spawn_blocking`.
+  - ClickHouse is spoken to over HTTP (`reqwest`), a request per statement with a session id.
+    It has no transactions and no keys that name one row, so `Session::can_edit` is false and
+    `DriverKind::is_relational` leaves out the tools that need them.
   - Redis uses `redis` (one multiplexed connection). Keys are items whose `ItemKind`
     is their type; a key's value is browsed as rows, filtered, sorted and paged in memory
     (`query::filter_sort_page`). Grid edits become commands applied in `MULTI`/`EXEC`.
@@ -80,11 +83,21 @@ through `quarry-ai`.
 - `store` keeps connections, saved queries and history as JSON. Secrets go to the OS
   keychain (`keyring`): the database password, the SSH password and the SSH key
   passphrase.
-- `ssh` opens a `russh` session and forwards a local port. It accepts host keys found in
+- `ssh` opens a `russh` session and forwards a local port, through jump servers or a proxy
+  command if there are any, and opens it again when it was lost. `ssh_config` reads
+  `~/.ssh/config`. It accepts host keys found in
   `~/.ssh/known_hosts`, remembers new keys in Quarry's own `known_hosts`, and refuses a
   key that changed.
 - `undo` keeps the rows of each save as they were, in memory, and puts them back in one
   transaction after checking that nobody changed them since.
+- `transaction` holds a transaction open while a connection commits by hand, gives every
+  save in it a savepoint, and stops running statements.
+- `plan` turns each engine's plan into one tree of steps with their share of the work, and
+  says what stands out.
+- `triggers` lists, writes and drops triggers, and renames tables. `newtable` works out a
+  table from a file, `address` a connection from a URL, and `tabs` keeps open tabs.
+- `clip`, `choices` and `hint` serve the grid: blocks of cells as text, what a cell can be
+  set to, and what a value may mean.
 - `types` translates column types between engines through a common form. `copy` plans and
   runs a copy of tables, `compare` finds differences in structure and rows, and `dump`
   writes a database as an SQL script. `testcopy` builds on `copy`: it picks some rows and
@@ -119,6 +132,8 @@ segmented footers, pill tabs and driver badges.
 | `query_editor.rs`, `completion.rs` | SQL editor, result tabs and autocomplete |
 | `row_detail.rs` | Every field of the selected row |
 | `picker.rs` | Open Anything and the database switcher |
+| `plan_view.rs` | How a query is run, as steps |
+| `viewer.rs`, `find_value.rs`, `new_table.rs` | The whole value of a cell, a value in every table, and new tables |
 | `processes.rs` | Running server sessions |
 | `guard.rs` | Safe-mode confirmation |
 | `preferences.rs`, `shortcuts.rs` | Preferences and keyboard shortcuts |

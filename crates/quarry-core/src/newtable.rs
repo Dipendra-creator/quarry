@@ -240,6 +240,9 @@ pub fn columns_for(sheet: &Sheet, kind: DriverKind) -> Vec<NewColumn> {
 }
 
 pub fn create_sql(d: Dialect, table: &TableRef, columns: &[NewColumn]) -> String {
+    if d.0 == DriverKind::ClickHouse {
+        return create_clickhouse(d, table, columns);
+    }
     let mut lines: Vec<String> =
         columns.iter().map(|c| format!("  {} {}{}", d.quote_ident(c.name.trim()), c.data_type.trim(), if c.nullable && !c.key { "" } else { " NOT NULL" })).collect();
     let key: Vec<String> = columns.iter().filter(|c| c.key).map(|c| d.quote_ident(c.name.trim())).collect();
@@ -249,11 +252,27 @@ pub fn create_sql(d: Dialect, table: &TableRef, columns: &[NewColumn]) -> String
     format!("CREATE TABLE {} (\n{}\n);", d.table(table), lines.join(",\n"))
 }
 
+/// ClickHouse keeps "may be empty" in the type, and orders rows by a key that
+/// does not have to be unique.
+fn create_clickhouse(d: Dialect, table: &TableRef, columns: &[NewColumn]) -> String {
+    let lines: Vec<String> = columns
+        .iter()
+        .map(|c| {
+            let t = c.data_type.trim();
+            // Lists and the like cannot be Nullable, and need not be.
+            let wrap = c.nullable && !c.key && !["Nullable(", "LowCardinality(", "Array(", "Map(", "Tuple(", "Nested("].iter().any(|w| t.starts_with(w));
+            format!("  {} {}", d.quote_ident(c.name.trim()), if wrap { format!("Nullable({t})") } else { t.to_string() })
+        })
+        .collect();
+    let key: Vec<String> = columns.iter().filter(|c| c.key).map(|c| d.quote_ident(c.name.trim())).collect();
+    format!("CREATE TABLE {} (\n{}\n) ENGINE = MergeTree ORDER BY ({});", d.table(table), lines.join(",\n"), key.join(", "))
+}
+
 impl Session {
     /// Makes the table and fills it from the sheet. If the rows don't go in,
     /// the table goes away again. Returns how many rows went in.
     pub async fn create_table(&self, table: &TableRef, columns: &[NewColumn], sheet: Option<&Sheet>) -> Result<usize> {
-        if !self.kind().is_relational() {
+        if !self.kind().is_sql() {
             bail!("tables can be made on SQL databases");
         }
         if table.name.trim().is_empty() {
@@ -270,6 +289,15 @@ impl Session {
                 bail!("there are two columns called {}", c.name.trim());
             }
         }
+        // ClickHouse would put in a zero or an empty text without a word.
+        if let Some((c, line)) = sheet.filter(|_| self.kind() == DriverKind::ClickHouse).and_then(|s| {
+            columns.iter().filter(|c| !c.nullable || c.key).find_map(|c| {
+                let from = c.from?;
+                Some((c, s.rows.iter().position(|r| r[from].is_null())? + 1))
+            })
+        }) {
+            bail!("row {line} has no value for {}, which has to have one", c.name.trim());
+        }
         let d = self.dialect();
         self.execute(&create_sql(d, table, columns)).await?;
         let Some(sheet) = sheet.filter(|s| !s.rows.is_empty()) else { return Ok(0) };
@@ -278,9 +306,11 @@ impl Session {
         let names = filled.iter().map(|(c, ..)| d.quote_ident(c.name.trim())).collect::<Vec<_>>().join(", ");
         let kind = self.kind();
         let cell = |r: &[Value], from: usize, g: &Generic| {
-            // MySQL takes no zone in a date; the moment is kept in UTC.
-            if let (Value::Text(t), Generic::DateTime(_), true) = (&r[from], g, kind.is_mysql()) {
-                if let Some((at, Some(zone))) = parse_datetime(t) {
+            // MySQL and ClickHouse take no zone in a date; the moment is kept in UTC.
+            let clickhouse = kind == DriverKind::ClickHouse;
+            if let (Value::Text(t), Generic::DateTime(_) | Generic::DateTimeTz(_), true) = (&r[from], g, clickhouse || (kind.is_mysql() && matches!(g, Generic::DateTime(_)))) {
+                if let Some((at, zone)) = parse_datetime(t).filter(|d| d.1.is_some() || clickhouse) {
+                    let zone = zone.unwrap_or(chrono::FixedOffset::east_opt(0).unwrap());
                     return d.literal(&Value::Text((at - zone).format("%Y-%m-%d %H:%M:%S%.f").to_string()));
                 }
             }
