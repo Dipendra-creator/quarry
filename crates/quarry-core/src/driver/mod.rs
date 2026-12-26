@@ -18,7 +18,7 @@ pub use mongo::connection_string as mongo_connection_string;
 mod mssql;
 mod mysql;
 mod postgres;
-mod redis;
+pub mod redis;
 mod sqlite;
 
 #[async_trait]
@@ -41,6 +41,11 @@ pub trait Driver: Send + Sync {
         Ok(())
     }
     async fn list_items(&self, schema: Option<&str>) -> Result<Vec<Item>>;
+    /// Looks on the server for items by a part of their name, where
+    /// `list_items` lists only some of them. `None`: it lists them all.
+    async fn find_items(&self, _part: &str) -> Result<Option<Vec<Item>>> {
+        Ok(None)
+    }
     async fn structure(&self, table: &TableRef) -> Result<TableStructure>;
     /// CREATE statement of a table, view, function, … ("DDL" button).
     async fn ddl(&self, item: &Item) -> Result<String>;

@@ -44,6 +44,8 @@ enum Row {
     Section(ItemKind, usize),
     Item(usize),
     Column(ColumnInfo),
+    /// Offers to look on the server for more, and says what came of it.
+    More,
 }
 
 pub struct Sidebar {
@@ -51,6 +53,8 @@ pub struct Sidebar {
     pub mode: usize,
     search: Entity<InputState>,
     items: Vec<Item>,
+    /// What was looked for on the server, and how many more it found.
+    looked: Option<(String, Option<usize>)>,
     loading: bool,
     error: Option<String>,
     collapsed: HashSet<ItemKind>,
@@ -105,6 +109,7 @@ impl Sidebar {
             mode: 0,
             search,
             items: vec![],
+            looked: None,
             loading: false,
             error: None,
             collapsed: HashSet::new(),
@@ -146,6 +151,7 @@ impl Sidebar {
                 match r {
                     Ok((items, schemas)) => {
                         this.items = items;
+                        this.looked = None;
                         this.schemas = schemas;
                         this.columns.clear();
                     }
@@ -250,7 +256,38 @@ impl Sidebar {
                 }
             }
         }
+        if !q.is_empty() && self.session.kind() == quarry_core::DriverKind::Redis && self.items.len() >= quarry_core::driver::redis::MAX_KEYS {
+            rows.push(Row::More);
+        }
         rows
+    }
+
+    /// Looks for the text of the search field among all keys on the server.
+    fn look_on_server(&mut self, cx: &mut Context<Self>) {
+        let q = self.filter(cx);
+        if self.looked.as_ref().is_some_and(|l| l.0 == q && l.1.is_none()) {
+            return;
+        }
+        self.looked = Some((q.clone(), None));
+        cx.notify();
+        let (session, part) = (self.session.clone(), q.clone());
+        cx.spawn(async move |this, cx| {
+            let found = db(async move { session.find_items(&part).await }).await;
+            let _ = this.update(cx, |s, cx| {
+                match found {
+                    Ok(found) => {
+                        let there: HashSet<String> = s.items.iter().map(|i| i.name().to_string()).collect();
+                        let before = s.items.len();
+                        s.items.extend(found.into_iter().filter(|i| !there.contains(i.name())));
+                        s.looked = Some((q, Some(s.items.len() - before)));
+                        s.items.sort_by(|a, b| a.name().cmp(b.name()));
+                    }
+                    Err(e) => s.error = Some(format!("{e:#}")),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn toggle_columns(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -652,6 +689,28 @@ impl Sidebar {
                         }
                         m.item(act("Delete...", false))
                     })
+                    .into_any_element()
+            }
+            Row::More => {
+                let looked = self.looked.as_ref().filter(|l| l.0 == self.filter(cx)).map(|l| l.1);
+                let (says, button) = match looked {
+                    None => ("Look among all keys on the server".to_string(), true),
+                    Some(None) => ("Looking on the server...".into(), false),
+                    Some(Some(0)) => ("The server has no others.".into(), false),
+                    Some(Some(n)) => (format!("{} from the server", quarry_core::chart::count(n as u64, "more key")), false),
+                };
+                h_flex()
+                    .id("more-items")
+                    .w_full()
+                    .h(px(24.))
+                    .px(px(6.))
+                    .gap(px(6.))
+                    .rounded(px(4.))
+                    .text_size(UI_TEXT)
+                    .text_color(p.secondary_text)
+                    .child(icon(IconName::Search, 11., p.secondary_text))
+                    .child(div().truncate().child(says))
+                    .when(button, |d| d.hover(|s| s.bg(p.hover)).on_click(cx.listener(|s, _, _, cx| s.look_on_server(cx))))
                     .into_any_element()
             }
             Row::Column(c) => h_flex()

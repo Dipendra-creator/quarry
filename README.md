@@ -416,7 +416,8 @@ MySQL, MariaDB, TiDB, CockroachDB and YugabyteDB keep the schema changes that ra
 error in a batch, so Quarry applies structure edits one at a time there and says which ones
 were made. MongoDB without a replica set has no multi-document transactions, so grid edits
 run one at a time and an error says how many were made. Redis connections are single-node
-(no Redis Cluster yet), and the sidebar lists the first 10,000 keys.
+(no Redis Cluster yet). The sidebar lists the first 10,000 keys, and looks among all of them on
+the server when you ask it to.
 
 ClickHouse is made to add and read rows, not to change single ones, so its rows cannot be
 edited in the grid. SQL, imports, plans and new tables from a form or a file work, and columns
@@ -693,7 +694,7 @@ Features TablePlus has that Quarry does not have yet:
 
 - [ ] Drivers: DuckDB, Oracle, Redshift, Greenplum, Vertica, Cassandra,
       Snowflake, BigQuery, libSQL/Turso, Cloudflare D1, DynamoDB, Elasticsearch
-- [ ] Redis Cluster and Sentinel, and searching keys on the server beyond the first 10,000
+- [ ] Redis Cluster and Sentinel
 - [ ] Map view
 - [ ] Plugins, more UI languages
 

@@ -20,7 +20,7 @@ Native database client, SQL editor and AI assistant for PostgreSQL, MySQL, Maria
 
 **Columns.** Right-click a header to pin or hide a column, or to see a summary of its values.
 
-**Also new:** find a text in a result (Ctrl+F), keep a result to compare it with the next run, and refresh a materialized view from the sidebar.
+**Also new:** find a text in a result (Ctrl+F), keep a result to compare it with the next run, refresh a materialized view from the sidebar, and look for a Redis key among all keys on the server, beyond the first 10,000.
 
 ## What's new in 0.5.0
 

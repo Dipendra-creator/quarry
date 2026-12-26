@@ -24,7 +24,7 @@ use crate::schema::{ColumnInfo, Item, ItemKind, TableRef, TableStructure};
 use crate::value::Value;
 
 /// Keys listed in the sidebar; larger keyspaces show the first ones.
-const MAX_KEYS: usize = 10_000;
+pub const MAX_KEYS: usize = 10_000;
 /// Elements of one key read for the grid.
 const MAX_ELEMENTS: usize = 100_000;
 /// Elements written out by "Show DDL".
@@ -134,6 +134,34 @@ impl RedisDriver {
             }
         }
         Ok(out)
+    }
+
+    /// Keys with their types, in order.
+    async fn items(&self, keys: Vec<Rv>) -> Result<Vec<Item>> {
+        let mut keys: Vec<String> = keys.iter().filter_map(text).collect();
+        keys.sort();
+        keys.dedup();
+        keys.truncate(MAX_KEYS);
+        let mut types = Vec::with_capacity(keys.len());
+        for chunk in keys.chunks(500) {
+            let mut pipe = redis::pipe();
+            for k in chunk {
+                pipe.cmd("TYPE").arg(k);
+            }
+            let replies: Vec<String> = pipe.query_async(&mut self.conn.clone()).await?;
+            types.extend(replies);
+        }
+        let mut cache = self.types.lock().unwrap();
+        Ok(keys
+            .into_iter()
+            .zip(types)
+            .filter(|(_, t)| t != "none")
+            .map(|(key, t)| {
+                let kind = kind_of(&t);
+                cache.insert(key.clone(), kind);
+                Item { table: TableRef::new(None, &key), kind, comment: None }
+            })
+            .collect())
     }
 
     /// Column names and rows of a key's value.
@@ -691,30 +719,20 @@ impl Driver for RedisDriver {
     }
 
     async fn list_items(&self, _schema: Option<&str>) -> Result<Vec<Item>> {
-        let mut keys: Vec<String> = self.scan_all(&["SCAN", "{cursor}", "COUNT", "1000"], MAX_KEYS).await?.iter().filter_map(text).collect();
-        keys.sort();
-        keys.dedup();
-        keys.truncate(MAX_KEYS);
-        let mut types = Vec::with_capacity(keys.len());
-        for chunk in keys.chunks(500) {
-            let mut pipe = redis::pipe();
-            for k in chunk {
-                pipe.cmd("TYPE").arg(k);
-            }
-            let replies: Vec<String> = pipe.query_async(&mut self.conn.clone()).await?;
-            types.extend(replies);
-        }
-        let mut cache = self.types.lock().unwrap();
-        Ok(keys
-            .into_iter()
-            .zip(types)
-            .filter(|(_, t)| t != "none")
-            .map(|(key, t)| {
-                let kind = kind_of(&t);
-                cache.insert(key.clone(), kind);
-                Item { table: TableRef::new(None, &key), kind, comment: None }
-            })
-            .collect())
+        self.items(self.scan_all(&["SCAN", "{cursor}", "COUNT", "1000"], MAX_KEYS).await?).await
+    }
+
+    async fn find_items(&self, part: &str) -> Result<Option<Vec<Item>>> {
+        // MATCH minds upper and lower case, the search field does not. A few
+        // letters as [aA] make them agree.
+        let any_case = |c: char| match (c.to_lowercase().to_string(), c.to_uppercase().to_string()) {
+            _ if "*?[]\\^".contains(c) => format!("\\{c}"),
+            (l, u) if l != u && c.is_ascii() => format!("[{l}{u}]"),
+            _ => c.to_string(),
+        };
+        let pattern = format!("*{}*", part.chars().map(any_case).collect::<String>());
+        let keys = self.scan_all(&["SCAN", "{cursor}", "MATCH", &pattern, "COUNT", "5000"], MAX_KEYS).await?;
+        self.items(keys).await.map(Some)
     }
 
     async fn structure(&self, table: &TableRef) -> Result<TableStructure> {

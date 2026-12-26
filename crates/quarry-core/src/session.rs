@@ -339,6 +339,11 @@ impl Session {
         self.driver().list_items(schema.or(current.as_deref())).await
     }
 
+    /// Looks on the server for items that [`Session::list_items`] may leave out.
+    pub async fn find_items(&self, part: &str) -> Result<Vec<Item>> {
+        Ok(self.driver().find_items(part).await?.unwrap_or_default())
+    }
+
     /// Qualifies a table name with the current schema where needed.
     pub fn table_ref(&self, schema: Option<&str>, name: &str) -> TableRef {
         let schema = schema.map(str::to_string).or_else(|| self.schema());
