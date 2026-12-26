@@ -350,7 +350,7 @@ fn guess_width(c: &ResultColumn, rows: &[Vec<Value>], i: usize) -> Pixels {
         .chain(std::iter::once(c.name.chars().count() + c.type_name.chars().count() + 4))
         .max()
         .unwrap_or(8);
-    px((longest as f32 * 7.2 + 20.).clamp(60., 360.))
+    px((longest as f32 * 7.2 + 32.).clamp(60., 360.))
 }
 
 fn is_numeric_type(t: &str) -> bool {
