@@ -713,6 +713,26 @@ impl Session {
         self.driver().execute(sql).await
     }
 
+    /// Which sessions wait for a lock that another one holds: the ids of the
+    /// waiting one and of the one it waits for. Empty where the server does
+    /// not say, or not to this user.
+    pub async fn lock_waits(&self) -> Vec<(String, String)> {
+        let sql = match self.kind() {
+            DriverKind::Postgres | DriverKind::YugabyteDb => {
+                "SELECT pid::text, b::text FROM pg_stat_activity CROSS JOIN LATERAL unnest(pg_blocking_pids(pid)) b WHERE wait_event_type = 'Lock' ORDER BY 1, 2"
+            }
+            DriverKind::MySql => "SELECT DISTINCT waiting_pid, blocking_pid FROM sys.innodb_lock_waits",
+            DriverKind::MariaDb => {
+                "SELECT DISTINCT r.trx_mysql_thread_id, b.trx_mysql_thread_id FROM information_schema.INNODB_LOCK_WAITS w \
+                 JOIN information_schema.INNODB_TRX r ON r.trx_id = w.requesting_trx_id JOIN information_schema.INNODB_TRX b ON b.trx_id = w.blocking_trx_id"
+            }
+            DriverKind::SqlServer => "SELECT session_id, blocking_session_id FROM sys.dm_exec_requests WHERE blocking_session_id > 0",
+            _ => return vec![],
+        };
+        let rows = self.driver().execute(sql).await.map(|r| r.rows).unwrap_or_default();
+        rows.iter().filter_map(|r| Some((r.first()?.display(), r.get(1)?.display()))).collect()
+    }
+
     /// Stops a server session's running statement (`cancel`) or the whole
     /// session. `id` is the first column of [`Self::processes`]: a number, or
     /// on CockroachDB a hex session id.
