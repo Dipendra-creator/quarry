@@ -48,6 +48,13 @@ gpui_kit::actions!(
         CheckForUpdates,
         ShowShortcuts,
         SavedChanges,
+        CopyCells,
+        PasteCells,
+        SelectAllCells,
+        ExtendUp,
+        ExtendDown,
+        ExtendLeft,
+        ExtendRight,
     ]
 );
 
@@ -128,6 +135,7 @@ pub const BUILT_IN: &[(&str, &str)] = &[
     ("Select all", if MAC { "cmd-a" } else { "ctrl-a" }),
     ("Find in the SQL editor", if MAC { "cmd-f" } else { "ctrl-f" }),
     ("Previous word (→ for the next)", if MAC { "alt-left" } else { "ctrl-left" }),
+    ("Select more cells", "shift-down"),
     ("New line in the AI chat", "shift-enter"),
 ];
 
@@ -285,6 +293,21 @@ fn everywhere_but(contexts: &[&str]) -> Option<String> {
     (!contexts.is_empty()).then(|| contexts.iter().map(|c| format!("!({c})")).collect::<Vec<_>>().join(" && "))
 }
 
+/// Selecting and copying cells, the same keys as in any spreadsheet.
+fn grid_keys() -> Vec<KeyBinding> {
+    let main = if MAC { "cmd" } else { "ctrl" };
+    let on = Some("DataTable");
+    vec![
+        KeyBinding::new(&format!("{main}-c"), CopyCells, on),
+        KeyBinding::new(&format!("{main}-v"), PasteCells, on),
+        KeyBinding::new(&format!("{main}-a"), SelectAllCells, on),
+        KeyBinding::new("shift-up", ExtendUp, on),
+        KeyBinding::new("shift-down", ExtendDown, on),
+        KeyBinding::new("shift-left", ExtendLeft, on),
+        KeyBinding::new("shift-right", ExtendRight, on),
+    ]
+}
+
 /// Rebuilds the keymap: the library's bindings, then every shortcut's keys.
 fn apply(cx: &mut App) {
     let mut bindings = cx.global::<Keymap>().base.clone();
@@ -304,6 +327,7 @@ fn apply(cx: &mut App) {
             }
         }
     }
+    bindings.extend(grid_keys());
     cx.clear_key_bindings();
     cx.bind_keys(bindings);
     // The macOS menu bar shows each item's key.

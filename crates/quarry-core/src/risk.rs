@@ -92,6 +92,18 @@ enum Hold {
     Writes,
 }
 
+/// The table a SELECT reads, when it is the only one.
+pub fn table_of(kind: DriverKind, statement: &str) -> Option<TableRef> {
+    let mut parsed = Parser::parse_sql(grammar(kind).as_ref(), statement).ok()?;
+    match (parsed.pop()?, parsed.is_empty()) {
+        (Statement::Query(q), true) => match *q.body {
+            sqlparser::ast::SetExpr::Select(s) => only_table(&s.from).and_then(table_ref),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 struct Check<'a> {
     session: &'a Session,
     statement: String,
@@ -702,6 +714,15 @@ mod tests {
         let Statement::AlterTable(a) = s else { panic!() };
         let AlterTableOperation::AddColumn { column_def, .. } = &a.operations[0] else { panic!() };
         column_def.clone()
+    }
+
+    #[test]
+    fn the_only_table() {
+        let of = |s: &str| table_of(DriverKind::Postgres, s).map(|t| t.name);
+        assert_eq!(of("select a, count(*) from shop.orders o where x = 1 group by a;").as_deref(), Some("orders"));
+        for s in ["select 1", "select * from a, b", "select * from a join b on true", "select * from (select 1) t", "update a set x = 1", "nonsense"] {
+            assert_eq!(of(s), None, "{s}");
+        }
     }
 
     #[test]

@@ -8,6 +8,7 @@ pub mod backup;
 pub mod changes;
 pub mod commands;
 pub mod chart;
+pub mod clip;
 pub mod clone;
 pub mod compare;
 pub mod copy;

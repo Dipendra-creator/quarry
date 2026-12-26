@@ -8,7 +8,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Editor, EditorState, InputEvent};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::table::{DataTable, TableEvent, TableState};
+use gpui_kit::component::table::{TableEvent, TableState};
 use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, resizable_panel, v_flex, v_resizable};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -283,6 +283,7 @@ Find the cause and give me a corrected query:
     }
 
     fn set_results(&mut self, outcomes: Vec<StatementOutcome>, window: &mut Window, cx: &mut Context<Self>) {
+        let kind = self.session.kind();
         self.results = outcomes
             .into_iter()
             .map(|o| {
@@ -290,7 +291,12 @@ Find the cause and give me a corrected query:
                 let table = match &o.outcome {
                     Outcome::Result(r) if r.has_rows() => {
                         let t = readonly_table(r.columns.clone(), r.rows.clone(), window, cx);
-                        self._subs.push(cx.subscribe(&t, |this: &mut Self, t, ev: &TableEvent, cx| {
+                        t.update(cx, |t, _| {
+                            let table = quarry_core::risk::table_of(kind, &o.source).unwrap_or_else(|| TableRef::new(None, "table_name"));
+                            t.delegate_mut().origin = Some(crate::grid::Origin { kind, table, key: vec![] });
+                        });
+                        self._subs.push(cx.subscribe_in(&t, window, |this: &mut Self, t, ev: &TableEvent, window, cx| {
+                            crate::grid::follow(t, ev, window, cx);
                             if let TableEvent::SelectCell(row, _) | TableEvent::SelectRow(row) = ev {
                                 let d = t.read(cx).delegate();
                                 let snap = d.rows.get(*row).map(|r| RowSnapshot {
@@ -672,7 +678,7 @@ Find the cause and give me a corrected query:
         };
         let body = match (&current.table, self.show) {
             (Some(_), Show::Chart) => self.render_chart(current, cx),
-            (Some(t), Show::Data) => DataTable::new(t).stripe(true).bordered(false).xsmall().into_any_element(),
+            (Some(t), Show::Data) => crate::grid::view(t, cx).into_any_element(),
             _ => div()
                 .id("message")
                 .size_full()
@@ -683,6 +689,10 @@ Find the cause and give me a corrected query:
                 .text_color(if matches!(current.outcome.outcome, Outcome::Error(_)) { p.danger } else { p.text })
                 .child(message)
                 .into_any_element(),
+        };
+        let count = match current.table.as_ref().and_then(|t| t.read(cx).delegate().summary()) {
+            Some(s) => format!("{s}  ·  {count}"),
+            None => count,
         };
         let this = cx.entity().downgrade();
         let has_table = current.table.is_some();
