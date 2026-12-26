@@ -1,0 +1,33 @@
+name: I tried Quarry
+description: Say how it went, good or bad. Two minutes.
+title: "First try: "
+body:
+  - type: markdown
+    attributes:
+      value: Everyone can read this. Leave out passwords, server addresses and real data.
+  - type: dropdown
+    id: result
+    attributes:
+      label: How far did you get?
+      options:
+        - It did not install or open
+        - It opened, but I could not connect to my database
+        - I connected and ran a query
+        - I would use it for my daily work
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Your system and database
+      placeholder: Windows 11, PostgreSQL 17
+    validations:
+      required: true
+  - type: textarea
+    id: bothered
+    attributes:
+      label: What bothered you, or what is missing?
+  - type: input
+    id: before
+    attributes:
+      label: Which database app do you use now?

@@ -1,0 +1,26 @@
+name: Something does not work
+description: Report a problem.
+body:
+  - type: markdown
+    attributes:
+      value: Everyone can read this. Leave out passwords, server addresses and real data.
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do, and what happened?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Quarry version
+      placeholder: 0.6.0
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: System, CPU and database
+      placeholder: macOS 15, Apple silicon, MySQL 8.4
+    validations:
+      required: true
