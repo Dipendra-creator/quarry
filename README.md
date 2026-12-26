@@ -259,6 +259,9 @@ the grid, with its filters and inline editing, when you want rows and columns.
   as steps in plain words with the share of the work each one has, and what stands out, such
   as a whole table read for a few rows. **Run and measure** adds real times. For every SQL
   database here.
+
+  <img src="docs/assets/screenshots/plan.png" alt="How PostgreSQL ran a query, as nine steps from sort to table scan. Most of the time went into reading all of page_views, and a line says that it read 400,000 rows to keep 4,002 and that an index would save most of this." width="100%">
+
 - Write `:name` in a query, and Quarry asks for its value when you run it. What you typed
   last is there the next time.
 - Beautify and uglify, save to the Queries list or to a `.sql` file, and open `.sql` files.
