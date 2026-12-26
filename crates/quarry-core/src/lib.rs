@@ -6,6 +6,7 @@
 pub mod alter;
 pub mod changes;
 pub mod commands;
+pub mod copy;
 pub mod driver;
 pub mod export;
 pub mod import;
@@ -19,6 +20,7 @@ pub mod sql;
 pub mod ssh;
 pub mod store;
 pub mod transfer;
+pub mod types;
 pub mod undo;
 pub mod value;
 

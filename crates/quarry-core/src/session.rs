@@ -397,6 +397,12 @@ impl Session {
         Ok(())
     }
 
+    /// Notes a job (a copy, a move) in the history and the saved changes.
+    pub(crate) fn record_note(&self, what: &str) {
+        self.record_history(&format!("-- {what}"));
+        self.note_change(what, "A copy cannot be undone from here.");
+    }
+
     pub(crate) fn record_history(&self, statement: &str) {
         let _ = self.history.append(&self.config.id, &self.database(), statement);
     }
