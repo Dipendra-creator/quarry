@@ -269,7 +269,7 @@ impl Exam<'_> {
             let rows = self
                 .rows(
                     "Slow queries",
-                    &format!("SELECT query, calls, total_{time}, mean_{time} FROM {counts} WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) ORDER BY total_{time} DESC LIMIT 60"),
+                    &format!("SELECT query, calls, total_{time}, mean_{time} FROM {counts} WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) ORDER BY total_{time} DESC LIMIT 500"),
                 )
                 .await;
             self.slow(rows);
@@ -310,7 +310,7 @@ impl Exam<'_> {
         }
         // A digest table that is switched off is empty, or missing.
         let sql = "SELECT digest_text, count_star, sum_timer_wait / 1e9, avg_timer_wait / 1e9 FROM performance_schema.events_statements_summary_by_digest \
-                   WHERE schema_name = DATABASE() AND digest_text IS NOT NULL ORDER BY sum_timer_wait DESC LIMIT 60";
+                   WHERE schema_name = DATABASE() AND digest_text IS NOT NULL ORDER BY sum_timer_wait DESC LIMIT 500";
         let rows = self.rows("Slow queries", sql).await;
         if rows.as_ref().is_some_and(|r| r.is_empty()) {
             self.r.skipped.push(if maria { "Slow queries: the server does not keep count of them. Set performance_schema=ON in its configuration and restart it." } else { "Slow queries: the server has counted none in this database." }.into());
@@ -372,9 +372,9 @@ impl Exam<'_> {
             let about = rows.iter().map(|r| format!("session {}, {}, for {}", r[0], r[1], duration(r[2].parse().unwrap_or(0)))).collect();
             self.check(Level::Danger, "Transactions left open", "They keep locks, and the log cannot be cleared. Usually an app forgot to commit.", about, vec![], "No transaction has been open for long.");
         }
-        let sql = "SELECT TOP 60 SUBSTRING(t.text, s.statement_start_offset / 2 + 1, (CASE s.statement_end_offset WHEN -1 THEN DATALENGTH(t.text) ELSE s.statement_end_offset END - s.statement_start_offset) / 2 + 1), \
+        let sql = "SELECT TOP 500 SUBSTRING(t.text, s.statement_start_offset / 2 + 1, (CASE s.statement_end_offset WHEN -1 THEN DATALENGTH(t.text) ELSE s.statement_end_offset END - s.statement_start_offset) / 2 + 1), \
                    s.execution_count, s.total_elapsed_time / 1000.0, s.total_elapsed_time / 1000.0 / s.execution_count FROM sys.dm_exec_query_stats s CROSS APPLY sys.dm_exec_sql_text(s.sql_handle) t \
-                   WHERE t.dbid = DB_ID() OR t.dbid IS NULL ORDER BY s.total_elapsed_time DESC";
+                   WHERE (t.dbid = DB_ID() OR t.dbid IS NULL) AND t.text NOT LIKE N'%sys.%' ORDER BY s.total_elapsed_time DESC";
         let rows = self.rows("Slow queries", sql).await;
         self.slow(rows);
     }
