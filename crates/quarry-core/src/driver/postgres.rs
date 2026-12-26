@@ -1,3 +1,4 @@
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use std::collections::HashMap;
@@ -5,7 +6,7 @@ use std::collections::HashMap;
 use anyhow::{Context as _, Result, bail};
 use async_trait::async_trait;
 use tokio_postgres::types::Type;
-use tokio_postgres::{Client, SimpleQueryMessage};
+use tokio_postgres::{AsyncMessage, Client, SimpleQueryMessage};
 
 use super::Driver;
 use crate::model::{ConnectionConfig, DriverKind, SslMode};
@@ -18,8 +19,12 @@ pub struct PgDriver {
     /// PostgreSQL, or a database speaking its protocol.
     kind: DriverKind,
     client: Client,
+    notices: Arc<Mutex<Vec<String>>>,
     tls: postgres_native_tls::MakeTlsConnector,
 }
+
+/// Kept between two looks; a loop can say something for every row.
+const MAX_NOTICES: usize = 1000;
 
 const SYSTEM_SCHEMAS: [&str; 2] = ["pg_catalog", "information_schema"];
 /// CockroachDB's own catalogs, hidden like PostgreSQL's.
@@ -54,16 +59,31 @@ impl PgDriver {
             .danger_accept_invalid_hostnames(cfg.ssl_mode != SslMode::VerifyFull)
             .build()?;
         let tls = postgres_native_tls::MakeTlsConnector::new(tls);
-        let (client, connection) = pg
+        let (client, mut connection) = pg
             .connect(tls.clone())
             .await
             .with_context(|| format!("could not connect to {}", cfg.driver.label()))?;
+        let notices = Arc::new(Mutex::new(vec![]));
+        let heard = notices.clone();
         tokio::spawn(async move {
-            if let Err(e) = connection.await {
-                eprintln!("postgres connection closed: {e}");
+            while let Some(m) = futures_util::future::poll_fn(|cx| connection.poll_message(cx)).await {
+                match m {
+                    Ok(AsyncMessage::Notice(n)) => {
+                        let mut list = heard.lock().unwrap();
+                        if list.len() < MAX_NOTICES {
+                            let more = [n.detail().map(|d| format!("\n  {d}")), n.hint().map(|h| format!("\n  Hint: {h}"))];
+                            list.push(format!("{}: {}{}", n.severity(), n.message(), more.into_iter().flatten().collect::<String>()));
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(e) => {
+                        eprintln!("postgres connection closed: {e}");
+                        break;
+                    }
+                }
             }
         });
-        Ok(Self { kind: cfg.driver, client, tls })
+        Ok(Self { kind: cfg.driver, client, notices, tls })
     }
 
     async fn strings(&self, sql: &str, params: &[&(dyn tokio_postgres::types::ToSql + Sync)]) -> Result<Vec<String>> {
@@ -215,6 +235,10 @@ fn cell(text: Option<&str>, ty: Option<&Type>) -> Value {
 
 #[async_trait]
 impl Driver for PgDriver {
+    async fn take_notices(&self) -> Vec<String> {
+        std::mem::take(&mut *self.notices.lock().unwrap())
+    }
+
     fn kind(&self) -> DriverKind {
         self.kind
     }

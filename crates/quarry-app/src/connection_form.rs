@@ -253,6 +253,8 @@ pub struct ConnectionForm {
     file_path: Entity<InputState>,
     startup: Entity<InputState>,
     over_ssh: bool,
+    /// `~/.ssh/config` names servers.
+    ssh_names: bool,
     ssh_host: Entity<InputState>,
     ssh_port: Entity<InputState>,
     ssh_user: Entity<InputState>,
@@ -284,6 +286,7 @@ impl ConnectionForm {
         let ssh_port = if ssh.port == 0 { String::new() } else { ssh.port.to_string() };
         Self {
             over_ssh: config.ssh.is_some(),
+            ssh_names: !quarry_core::ssh_config::hosts().is_empty(),
             name: field(window, cx, &config.name, "Connection name", false),
             host: field(window, cx, &config.host, host_hint, false),
             port: field(window, cx, &port, &default_port, false),
@@ -303,11 +306,11 @@ impl ConnectionForm {
                 DriverKind::MongoDb => "Commands run after connecting, e.g. db.runCommand({ping: 1})",
                 _ => "SQL run after connecting, e.g. SET time_zone = '+00:00';",
             }, false),
-            ssh_host: field(window, cx, &ssh.host, "ssh.example.com", false),
+            ssh_host: field(window, cx, &ssh.host, "Server, or a name from ~/.ssh/config", false),
             ssh_port: field(window, cx, &ssh_port, "22", false),
-            ssh_user: field(window, cx, &ssh.user, "ssh user", false),
-            ssh_password: field(window, cx, ssh.password.as_deref().unwrap_or_default(), "ssh password", true),
-            ssh_key: field(window, cx, &ssh.key_path, "Private key file (empty = password)", false),
+            ssh_user: field(window, cx, &ssh.user, "Empty = as in ~/.ssh/config", false),
+            ssh_password: field(window, cx, ssh.password.as_deref().unwrap_or_default(), "Empty = sign in with a key", true),
+            ssh_key: field(window, cx, &ssh.key_path, "Empty = the SSH agent, or your usual keys", false),
             ssh_passphrase: field(window, cx, ssh.key_passphrase.as_deref().unwrap_or_default(), "key passphrase", true),
             private_columns: field(window, cx, &config.ai.private_columns.join(", "), match config.driver {
                 DriverKind::MongoDb => "e.g. email, users.phone",
@@ -451,6 +454,28 @@ impl ConnectionForm {
             }
         })
         .detach();
+    }
+
+    /// Names from `~/.ssh/config`, to fill in the server.
+    fn pick_ssh_host(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let hosts = quarry_core::ssh_config::hosts();
+        let items = hosts
+            .iter()
+            .map(|(name, s)| crate::picker::PickerItem {
+                label: name.clone(),
+                detail: match (&s.user, &s.host_name) {
+                    (Some(u), Some(h)) => format!("{u}@{h}"),
+                    (None, Some(h)) => h.clone(),
+                    (Some(u), None) => u.clone(),
+                    _ => String::new(),
+                },
+                icon: IconName::Server,
+            })
+            .collect();
+        let input = self.ssh_host.clone();
+        crate::picker::open("Servers in ~/.ssh/config", "Search...", items, window, cx, move |ix, window, cx| {
+            input.update(cx, |s, cx| s.set_value(hosts[ix].0.clone(), window, cx));
+        });
     }
 
     fn row(label: &'static str, field: impl IntoElement, cx: &App) -> Div {
@@ -609,6 +634,9 @@ impl Render for ConnectionForm {
                         h_flex()
                             .gap(px(8.))
                             .child(div().flex_1().child(Input::new(&self.ssh_host)))
+                            .when(self.ssh_names, |d| {
+                                d.child(footer_button("pick-ssh", cx).child("Select...").on_click(cx.listener(|f, _, window, cx| f.pick_ssh_host(window, cx))))
+                            })
                             .child(div().text_size(UI_TEXT).child("Port"))
                             .child(div().w(px(80.)).child(Input::new(&self.ssh_port))),
                         cx,

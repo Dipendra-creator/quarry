@@ -46,3 +46,20 @@ async fn triggers_and_new_names() {
         drop_db(kind, s).await;
     }
 }
+
+#[tokio::test]
+async fn what_the_server_says_comes_with_the_result() {
+    if let Some(s) = fresh(DriverKind::Postgres, "say").await {
+        let out = s.run_script("DO $$ BEGIN FOR i IN 1..3 LOOP RAISE NOTICE 'step %', i USING HINT = 'go on'; END LOOP; END $$; SELECT 1", None).await;
+        assert_eq!(out[0].notices[2], "NOTICE: step 3\n  Hint: go on");
+        assert_eq!((out[0].notices.len(), out[1].notices.len()), (3, 0));
+        drop_db(DriverKind::Postgres, s).await;
+    }
+    for kind in [DriverKind::MySql, DriverKind::MariaDb] {
+        let Some(s) = fresh(kind, "say").await else { continue };
+        let out = s.run_script("DROP TABLE IF EXISTS nothing; SELECT 1", None).await;
+        assert!(out[0].notices.len() == 1 && out[0].notices[0].contains("nothing"), "{kind:?}: {:?}", out[0].notices);
+        assert!(out[1].notices.is_empty(), "{kind:?}: {:?}", out[1].notices);
+        drop_db(kind, s).await;
+    }
+}

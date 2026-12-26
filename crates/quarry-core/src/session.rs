@@ -64,6 +64,9 @@ pub struct StatementOutcome {
     pub source: String,
     #[serde(flatten)]
     pub outcome: Outcome,
+    /// What the server said meanwhile: notices and warnings.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notices: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -495,12 +498,16 @@ impl Session {
         let start = self.stops.load(Ordering::SeqCst);
         for stmt in sql::split_for(self.kind(), script) {
             let text = sql::apply_auto_limit_for(self.kind(), &stmt.text, limit);
+            if self.kind().is_postgres() {
+                self.driver().take_notices().await;
+            }
             let outcome = match self.execute(&text).await {
                 Ok(r) => Outcome::Result(r),
                 Err(e) => Outcome::Error(format!("{e:#}")),
             };
             let failed = matches!(outcome, Outcome::Error(_)) || self.stopped_since(start);
-            out.push(StatementOutcome { statement: text, source: stmt.text, outcome });
+            let notices = self.driver().take_notices().await;
+            out.push(StatementOutcome { statement: text, source: stmt.text, outcome, notices });
             if failed {
                 break;
             }

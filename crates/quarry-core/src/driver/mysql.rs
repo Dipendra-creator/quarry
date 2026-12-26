@@ -387,6 +387,15 @@ impl Driver for MyDriver {
         Ok(result)
     }
 
+    async fn take_notices(&self) -> Vec<String> {
+        let mut conn = self.conn.lock().await;
+        if conn.get_warnings() == 0 {
+            return vec![];
+        }
+        let rows: Vec<(String, u32, String)> = conn.query("SHOW WARNINGS").await.unwrap_or_default();
+        rows.into_iter().map(|(level, code, text)| format!("{level} {code}: {text}")).collect()
+    }
+
     async fn execute_batch_keys(&self, statements: &[(String, Option<String>)]) -> Result<Vec<Option<Value>>> {
         let mut conn = self.conn.lock().await;
         conn.query_drop("START TRANSACTION").await?;

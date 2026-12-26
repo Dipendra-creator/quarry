@@ -30,6 +30,7 @@ pub mod session;
 pub mod shell_env;
 pub mod sql;
 pub mod ssh;
+pub mod ssh_config;
 pub mod store;
 pub mod tabs;
 pub mod testcopy;

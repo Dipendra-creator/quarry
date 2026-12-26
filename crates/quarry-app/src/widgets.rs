@@ -115,7 +115,7 @@ pub fn footer_button(id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
 /// Segmented control: Data | Structure | Index, Data | Message, ….
 pub fn segmented(
     id: &'static str,
-    labels: &[&'static str],
+    labels: &[&str],
     selected: usize,
     width: f32,
     cx: &App,
@@ -151,7 +151,7 @@ pub fn segmented(
                 .when(i != selected, |d| d.hover(|s| s.bg(p.button_hover)))
                 .when(i == 0, |d| d.rounded_l(px(3.)))
                 .when(i + 1 == n, |d| d.rounded_r(px(3.)))
-                .child(*label)
+                .child(label.to_string())
                 .on_click(move |_, window, cx| cb(i, window, cx)),
         );
     }

@@ -58,6 +58,11 @@ pub trait Driver: Send + Sync {
     }
     /// Runs one statement.
     async fn execute(&self, sql: &str) -> Result<QueryResult>;
+    /// What the server said while statements ran (`RAISE NOTICE`, warnings),
+    /// since this was last asked. May ask the server.
+    async fn take_notices(&self) -> Vec<String> {
+        vec![]
+    }
     /// Runs statements atomically: all succeed or none are applied.
     async fn execute_batch(&self, statements: &[String]) -> Result<()>;
     /// [`Driver::execute_batch`], reporting for each INSERT that names a column

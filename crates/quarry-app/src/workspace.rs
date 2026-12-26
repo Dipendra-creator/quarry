@@ -720,7 +720,14 @@ impl ConnWorkspace {
             let it = item.clone();
             let r = db(async move { session.ddl(&it).await }).await;
             let _ = this.update_in(cx, |this, window, cx| match r {
-                Ok(ddl) => this.open_sql(item.name().to_string(), ddl, None, window, cx),
+                Ok(ddl) => {
+                    // The second click of a double click finds it open.
+                    let open = this.tabs.iter().position(|t| matches!(&t.content, TabContent::Query(q) if q.read(cx).title == item.name() && q.read(cx).sql(cx) == ddl));
+                    match open {
+                        Some(i) => this.activate(i, window, cx),
+                        None => this.open_sql(item.name().to_string(), ddl, None, window, cx),
+                    }
+                }
                 Err(e) => prompt::error("Could not load definition", &format!("{e:#}"), window, cx),
             });
         })

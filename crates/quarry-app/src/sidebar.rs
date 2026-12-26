@@ -576,7 +576,7 @@ impl Sidebar {
                         // A Redis key has a value, not a structure; its "DDL" is commands.
                         let key = item.kind.is_key();
                         let m = menu.item(ev("Open in new tab", SidebarEvent::OpenNewTab));
-                        let m = if key { m } else { m.item(ev("Open structure", SidebarEvent::OpenStructure)) };
+                        let m = if key || !item.kind.has_rows() { m } else { m.item(ev("Open structure", SidebarEvent::OpenStructure)) };
                         let m = m
                             .item(ev(if key { "Show as commands" } else { "Show DDL" }, SidebarEvent::ShowDdl))
                             .item(PopupMenuItem::new("Copy name").on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(name.clone()))));

@@ -676,6 +676,9 @@ Find the cause and give me a corrected query:
             Outcome::Result(r) => (format!("{} ms", r.duration_ms), r.summary(), format!("{}\n\n{}", current.outcome.statement, r.summary())),
             Outcome::Error(e) => ("Error".to_string(), String::new(), format!("{}\n\n{e}", current.outcome.statement)),
         };
+        let notices = &current.outcome.notices;
+        let message = if notices.is_empty() { message } else { format!("{message}\n\n{}", notices.join("\n")) };
+        let message_label = if notices.is_empty() { "Message".to_string() } else { format!("Message · {}", notices.len()) };
         let body = match (&current.table, self.show) {
             (Some(_), Show::Chart) => self.render_chart(current, cx),
             (Some(t), Show::Data) => crate::grid::view(t, cx).into_any_element(),
@@ -709,7 +712,7 @@ Find the cause and give me a corrected query:
                     .bg(p.window_secondary)
                     .border_t_1()
                     .border_color(p.separator)
-                    .child(segmented("q-mode", &["Data", "Chart", "Message"], self.show as usize, 60., cx, move |i, _, cx| {
+                    .child(segmented("q-mode", &["Data", "Chart", &message_label], self.show as usize, if notices.is_empty() { 60. } else { 84. }, cx, move |i, _, cx| {
                         let _ = this.update(cx, |e, cx| {
                             e.show = [Show::Data, Show::Chart, Show::Message][i];
                             e.make_chart(cx);
