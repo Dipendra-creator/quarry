@@ -149,7 +149,12 @@ impl QueryEditor {
     fn ask_ai(&mut self, kind: &str, cx: &mut Context<Self>) {
         let Some(sql) = self.current_sql(cx).filter(|s| !s.trim().is_empty()) else { return };
         let sql = sql.trim();
+        let private = AppState::get(cx).toolbox.current_access(&self.session.config).has_private();
         let error = self.results.iter().find_map(|r| match &r.outcome.outcome {
+            // A database's message can quote the row it failed on.
+            Outcome::Error(_) if private => {
+                Some("(message left out, because this connection has private columns)".to_string())
+            }
             Outcome::Error(e) => Some(e.clone()),
             _ => None,
         });

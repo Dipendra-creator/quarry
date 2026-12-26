@@ -36,7 +36,7 @@ pub fn open_new(driver: DriverKind, cx: &mut App) {
 /// A new connection with a cloud service's defaults (Supabase, Neon, …).
 fn open_preset(preset: &'static Preset, cx: &mut App) {
     let config = ConnectionConfig { name: preset.label.into(), ..preset.config() };
-    let _ = gpui_kit::open_window(window_options(560., 760., cx), cx, move |window, cx| {
+    let _ = gpui_kit::open_window(window_options(560., 800., cx), cx, move |window, cx| {
         cx.new(|cx| {
             let form = ConnectionForm::new(config, true, window, cx);
             form.host.update(cx, |h, cx| h.set_placeholder(preset.host_hint, window, cx));
@@ -92,7 +92,7 @@ pub fn open_editor(id: &str, cx: &mut App) {
 }
 
 fn open_form(config: ConnectionConfig, is_new: bool, cx: &mut App) {
-    let h = if config.driver.is_file_based() { 420. } else { 760. };
+    let h = if config.driver.is_file_based() { 460. } else { 800. };
     let _ = gpui_kit::open_window(window_options(560., h, cx), cx, move |window, cx| {
         cx.new(|cx| ConnectionForm::new(config, is_new, window, cx))
     });
@@ -264,6 +264,7 @@ pub struct ConnectionForm {
     ssh_password: Entity<InputState>,
     ssh_key: Entity<InputState>,
     ssh_passphrase: Entity<InputState>,
+    private_columns: Entity<InputState>,
     test: TestState,
 }
 
@@ -313,6 +314,10 @@ impl ConnectionForm {
             ssh_password: field(window, cx, ssh.password.as_deref().unwrap_or_default(), "ssh password", true),
             ssh_key: field(window, cx, &ssh.key_path, "Private key file (empty = password)", false),
             ssh_passphrase: field(window, cx, ssh.key_passphrase.as_deref().unwrap_or_default(), "key passphrase", true),
+            private_columns: field(window, cx, &config.ai.private_columns.join(", "), match config.driver {
+                DriverKind::MongoDb => "e.g. email, users.phone",
+                _ => "e.g. email, users.phone, public.cards.number",
+            }, false),
             config,
             is_new,
             test: TestState::Idle,
@@ -329,6 +334,7 @@ impl ConnectionForm {
         c.database = v(&self.database);
         c.file_path = v(&self.file_path);
         c.startup_commands = self.startup.read(cx).value().to_string();
+        c.ai.private_columns = if c.driver == DriverKind::Redis { vec![] } else { quarry_core::AiAccess::parse_columns(&self.private_columns.read(cx).value()) };
         let pw = self.password.read(cx).value().to_string();
         c.password = (!pw.is_empty()).then_some(pw);
         let port = v(&self.port);
@@ -387,10 +393,21 @@ impl ConnectionForm {
         self.test = TestState::Running;
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
-            let result = db(async move { Session::connect(config).await.map(|s| s.title()) }).await;
+            let result = db(async move {
+                let access = config.ai.clone();
+                let session = Session::connect(config).await?;
+                let missing = if access.has_private() { session.unmatched_private(&access).await? } else { vec![] };
+                Ok((session.title(), access, missing))
+            })
+            .await;
             let _ = this.update(cx, |this, cx| {
                 this.test = match result {
-                    Ok(title) => TestState::Ok(format!("Connection is OK — {title}")),
+                    Ok((_, _, missing)) if !missing.is_empty() => TestState::Failed(format!(
+                        "Connected, but no column matches this private name, so nothing is hidden by it: {}",
+                        missing.join(", ")
+                    )),
+                    Ok((title, access, _)) if access.has_private() => TestState::Ok(format!("Connection is OK — {title}. Every private column was found.")),
+                    Ok((title, ..)) => TestState::Ok(format!("Connection is OK — {title}")),
                     Err(e) => TestState::Failed(format!("{e:#}")),
                 };
                 cx.notify();
@@ -656,6 +673,36 @@ impl Render for ConnectionForm {
                         Input::new(&self.startup),
                         cx,
                     ))
+                    .child(crate::widgets::hline(cx))
+                    .child(Self::row(
+                        "Visible to AI",
+                        h_flex()
+                            .gap(px(8.))
+                            .child(gpui_kit::component::switch::Switch::new("ai-visible").checked(!self.config.ai.hidden).on_click(cx.listener(
+                                |f, on: &bool, _, cx| {
+                                    f.config.ai.hidden = !*on;
+                                    cx.notify();
+                                },
+                            )))
+                            .child(div().flex_1().min_w(px(0.)).text_size(px(11.)).text_color(p.secondary_text).child(if self.config.ai.hidden {
+                                "The assistant and MCP agents cannot see or open this connection."
+                            } else {
+                                "The assistant and MCP agents can use this connection."
+                            })),
+                        cx,
+                    ))
+                    .when(!self.config.ai.hidden && d != DriverKind::Redis, |el| {
+                        el.child(Self::row(
+                            "Private columns",
+                            v_flex()
+                                .gap(px(4.))
+                                .child(Input::new(&self.private_columns))
+                                .child(div().text_size(px(11.)).text_color(p.secondary_text).child(
+                                    "AI tools never get the values of these columns. While any are set, AI may run only simple SELECTs on their tables. Test checks the names.",
+                                )),
+                            cx,
+                        ))
+                    })
                     .when_some(test_line, |el, (msg, color)| {
                         el.child(div().text_size(UI_TEXT).text_color(color).child(msg))
                     }),

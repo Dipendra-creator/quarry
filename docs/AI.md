@@ -65,6 +65,56 @@ SQL that is not read-only (`EXPLAIN ANALYZE` of a write counts as a write), row 
 connections' safe mode: **Silent** connections accept changes, every other mode makes
 them read-only for tools.
 
+## Limits: what AI tools can see
+
+Each connection's form has two settings, at the bottom. They hold for the assistant, for
+agents attached to the app and for `quarry-mcp` running on its own, and a change takes
+effect on the next tool call.
+
+**Visible to AI.** Off, the connection does not exist for AI tools: it is not listed, and
+naming it gives the same answer as a name that is not there.
+
+**Private columns.** Column names whose values AI tools never get, separated by commas:
+`email` (in any table), `users.email`, or `public.users.email`. In MongoDB, name top-level
+fields (`email` or `users.address`; a whole nested object, not a field inside it). Press
+**Test** to check them: names that match no column are listed, because they protect nothing.
+
+A name-by-name filter on results would be easy to get around (`SELECT upper(email) AS x`),
+so Quarry checks the query before it runs instead:
+
+- `select_rows`, `search_data` and `describe_table` leave the column's values out, and
+  refuse to filter or sort by it.
+- `run_sql` and `explain_query` accept only a plain `SELECT` over tables, built-in functions
+  and columns that Quarry can check, on any table of that connection. A private name
+  anywhere, `*` on a table that has one, views, server-side functions and anything Quarry
+  cannot parse are refused.
+- `alter_table`, `import_csv` of files with a private column, and `query_history` are not
+  available on that connection. Database error messages, which can quote a row, are replaced.
+
+To give one agent less than the others, start its server with `--only`, once for each
+connection it may use (by name or id):
+
+```sh
+claude mcp add quarry -- /path/to/quarry-mcp --only "Staging" --only "Reports"
+```
+
+### What the limits do not cover
+
+They restrict Quarry's tools. They are not a replacement for a database user with fewer
+rights, which is the safer choice for data that must never be read.
+
+- AI tools still see that a private column exists, its name and its type.
+- Only the columns you name are private. The same data in another table, a copy, a partition,
+  a generated column or a column with another name is not, until you name that too.
+- A second connection to the same server, visible to AI and without the private columns,
+  reaches the same data.
+- Views that show the column are refused in `run_sql`, but data that a trigger or a job
+  copied elsewhere is ordinary data.
+- An agent that also has a shell or file access on your computer can read files there,
+  including a SQLite database and Quarry's own settings. Quarry cannot limit that.
+- What you type or paste into the assistant yourself is sent to it as it is.
+- Redis has no columns, so there a connection can only be hidden as a whole.
+
 ## Running the MCP server
 
 ```sh

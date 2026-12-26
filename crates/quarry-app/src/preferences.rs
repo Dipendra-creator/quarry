@@ -351,6 +351,7 @@ impl Preferences {
                 }),
             ))
             .child(row("", hint(policy_about)))
+            .child(row("AI limits", hint("Each connection's form can hide it from AI tools, or keep the values of its private columns from them.")))
             .child(hline(cx))
             .child(row(
                 "Other AI tools",

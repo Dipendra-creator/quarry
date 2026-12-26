@@ -301,6 +301,28 @@ impl Session {
         self.driver().all_columns(schema.or(current.as_deref())).await
     }
 
+    /// The private-column entries of `access` that match no column here, so a
+    /// typo does not pass for protection.
+    pub async fn unmatched_private(&self, access: &crate::model::AiAccess) -> Result<Vec<String>> {
+        let mut left = access.private_columns.clone();
+        let schemas: Vec<Option<String>> = match self.kind().has_schemas() {
+            true => self.driver().list_schemas(false).await?.into_iter().map(Some).collect(),
+            false => vec![None],
+        };
+        for schema in schemas {
+            if left.is_empty() {
+                break;
+            }
+            for t in self.overview(schema.as_deref()).await? {
+                left.retain(|entry| {
+                    let one = crate::model::AiAccess { hidden: false, private_columns: vec![entry.clone()] };
+                    !t.columns.iter().any(|c| one.is_private(&t.table, &c.name))
+                });
+            }
+        }
+        Ok(left)
+    }
+
     pub async fn ddl(&self, item: &Item) -> Result<String> {
         self.driver().ddl(item).await
     }
