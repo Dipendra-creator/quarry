@@ -225,6 +225,8 @@ impl DataView {
             });
             view.sort = look.sort;
         }
+        let has_history = view.item.kind == ItemKind::Table && view.session.no_versions().is_none() && !quarry_core::versions::is_own(&view.item.table);
+        view.table.update(cx, |t, _| t.delegate_mut().has_history = has_history);
         view.load_structure(true, window, cx);
         view
     }
