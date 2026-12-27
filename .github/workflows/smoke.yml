@@ -18,7 +18,7 @@ jobs:
       matrix:
         include:
           - { name: macos-arm64, runner: macos-15 }
-          - { name: windows-arm64, runner: windows-11-arm }
+          - { name: windows-x64, runner: windows-2022 }
     defaults:
       run:
         shell: bash
