@@ -96,6 +96,8 @@ fn open_form(config: ConnectionConfig, is_new: bool, cx: &mut App) {
 pub struct DriverPicker {
     search: Entity<InputState>,
     selected: Choice,
+    /// Docker is installed, so Quarry can make a database to try.
+    docker: bool,
     _sub: Subscription,
 }
 
@@ -115,7 +117,8 @@ impl DriverPicker {
         // Typing filters right away.
         let focus = search.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
-        Self { search, selected: Choice::Driver(DriverKind::Postgres), _sub }
+        crate::testing::if_docker(cx, |this: &mut Self, _| this.docker = true);
+        Self { search, selected: Choice::Driver(DriverKind::Postgres), docker: false, _sub }
     }
 
     /// Databases, then cloud services, that match the search.
@@ -216,6 +219,12 @@ impl Render for DriverPicker {
                             .child(
                                 h_flex()
                                     .gap(px(8.))
+                                    .when(self.docker, |d| {
+                                        d.child(Button::new("testing").label("Just for testing...").small().on_click(|_, window, cx| {
+                                            crate::testing::open(None, cx);
+                                            window.remove_window();
+                                        }))
+                                    })
                                     .child(Button::new("group").label("New group").small().on_click(|_, window, cx| {
                                         prompt::ask("New group", "Group name", "", false, window, cx, |name, _, cx| {
                                             if !name.trim().is_empty() {

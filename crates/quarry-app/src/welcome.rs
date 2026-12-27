@@ -1,6 +1,7 @@
 //! Welcome window: app identity on the left, saved connections on the right.
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{TitleBar, WindowExt as _, h_flex, v_flex};
@@ -11,12 +12,16 @@ use quarry_core::{ConnTag, ConnectionConfig};
 use crate::state::{AppState, db};
 use crate::theme::PaletteExt as _;
 use crate::widgets::{driver_badge, icon};
-use crate::{connection_form, prompt, workspace};
+use crate::{connection_form, prompt, testing, workspace};
 
 pub struct Welcome {
     search: Entity<InputState>,
     selected: Option<String>,
     connecting: Option<String>,
+    /// Docker is installed, so Quarry can make a database to try. Looked for
+    /// once, and only while there are no connections.
+    docker: bool,
+    looked: bool,
     focus: FocusHandle,
     _subs: Vec<Subscription>,
 }
@@ -59,12 +64,24 @@ impl Welcome {
                     cx.notify();
                 }
             }),
-            cx.observe_global::<AppState>(|_, cx| cx.notify()),
+            cx.observe_global::<AppState>(|this: &mut Self, cx| {
+                this.look_for_docker(cx);
+                cx.notify();
+            }),
         ];
         // Focused from the start, so shortcuts (Ctrl+N, Ctrl+,) work before the first click.
         let focus = cx.focus_handle();
         focus.focus(window, cx);
-        Self { search, selected: None, connecting: None, focus, _subs: subs }
+        let mut this = Self { search, selected: None, connecting: None, docker: false, looked: false, focus, _subs: subs };
+        this.look_for_docker(cx);
+        this
+    }
+
+    fn look_for_docker(&mut self, cx: &mut Context<Self>) {
+        if !self.looked && AppState::get(cx).store.list.connections.is_empty() {
+            self.looked = true;
+            testing::if_docker(cx, |this: &mut Self, _| this.docker = true);
+        }
     }
 
     fn connections(&self, cx: &App) -> Vec<ConnectionConfig> {
@@ -80,6 +97,10 @@ impl Welcome {
     }
 
     fn connect(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(kind) = quarry_core::testing::kind_of(&id) {
+            // It may have to be started first.
+            return cx.defer(move |cx| testing::connect(kind, cx));
+        }
         let Some(config) = AppState::get(cx).store.resolve(&id) else {
             return;
         };
@@ -125,6 +146,9 @@ impl Welcome {
     }
 
     fn delete(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(kind) = quarry_core::testing::kind_of(&id) {
+            return testing::ask_remove(kind, window, cx);
+        }
         let name = AppState::get(cx).store.find(&id).map(|c| c.display_name()).unwrap_or_default();
         prompt::confirm(
             "Delete connection",
@@ -238,6 +262,33 @@ impl Welcome {
             )
     }
 
+    /// What a first start offers when Docker is there.
+    fn render_offer(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = cx.palette().clone();
+        v_flex()
+            .size_full()
+            .items_center()
+            .justify_center()
+            .gap(px(20.))
+            .px(px(40.))
+            .child(
+                v_flex()
+                    .w_full()
+                    .p(px(18.))
+                    .gap(px(10.))
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(p.border)
+                    .bg(p.window_secondary)
+                    .child(h_flex().gap(px(8.)).child(icon(IconName::FlaskConical, 18., p.accent)).child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child("Just for testing?")))
+                    .child(div().text_size(px(13.)).text_color(p.secondary_text).child(
+                        "Docker is on this computer, so Quarry can start a small database with made-up data for you. It only works on this computer, and none of your own data is touched.",
+                    ))
+                    .child(h_flex().child(Button::new("offer-testing").label("Pick a database...").primary().on_click(|_, _, cx| testing::open(None, cx)))),
+            )
+            .child(div().text_size(px(12.)).text_center().text_color(p.secondary_text).child("Or click + or \"Create connection...\" to add your own."))
+    }
+
     fn render_row(&self, c: &ConnectionConfig, cx: &mut Context<Self>) -> impl IntoElement {
         let p = cx.palette().clone();
         let selected = self.selected.as_deref() == Some(c.id.as_str());
@@ -293,11 +344,13 @@ impl Welcome {
                             let _ = this.update(cx, |w, cx| f(w, id.clone(), window, cx));
                         })
                     };
+                    let kind = quarry_core::testing::kind_of(&id);
                     let mut move_menu = menu
                         .item(item("Connect", |w, id, window, cx| w.connect(id, window, cx)))
                         .item(item("Edit...", |_, id, _, cx| connection_form::open_editor(&id, cx)))
                         .item(item("Duplicate", |w, id, _, cx| w.duplicate(id, cx)))
                         .item(item("Delete", |w, id, window, cx| w.delete(id, window, cx)))
+                        .when(kind.is_some(), |m| m.item(PopupMenuItem::new("Start or stop the test database...").on_click(move |_, _, cx| testing::open(kind, cx))))
                         .separator()
                         .item(PopupMenuItem::new("New Group...").on_click(|_, window, cx| Welcome::new_group(window, cx)))
                         .separator()
@@ -379,6 +432,7 @@ impl Render for Welcome {
         }
         let newer = AppState::get(cx).store.list.for_newer();
         let empty = rows.is_empty();
+        let none = AppState::get(cx).store.list.connections.is_empty();
 
         h_flex()
             .id("welcome")
@@ -447,12 +501,13 @@ impl Render for Welcome {
                                 let says = format!("{} saved by a newer version of Quarry, which can open {}.", quarry_core::chart::count(newer as u64, "connection"), if newer == 1 { "it" } else { "them" });
                                 d.child(div().px(px(16.)).py(px(8.)).text_size(px(11.)).text_color(p.secondary_text).child(says))
                             })
-                            .when(empty, |d| {
+                            .when(empty && !(self.docker && none), |d| {
                                 d.child(crate::widgets::placeholder(
                                     "No connections yet. Click + or \"Create connection...\" to add one.",
                                     cx,
                                 ))
-                            }),
+                            })
+                            .when(self.docker && none, |d| d.child(self.render_offer(cx))),
                     ),
             )
     }

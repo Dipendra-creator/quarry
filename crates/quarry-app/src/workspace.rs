@@ -118,6 +118,35 @@ pub fn reload_items(id: &'static str, cx: &mut App) {
     });
 }
 
+/// Closes a connection whose database is going away, if it is open.
+pub fn close_connection(id: String, cx: &mut App) {
+    cx.defer(move |cx| {
+        with_window(cx, |w, window, cx| {
+            if let Some(ws) = w.workspaces.iter().find(|w| w.read(cx).session.config.id == id).cloned() {
+                w.close(ws, window, cx);
+            }
+        });
+    });
+}
+
+/// Shows what a new testing database can be asked: the queries in a tab, and
+/// the same questions in the AI assistant.
+pub fn show_examples(id: String, kind: quarry_core::DriverKind, cx: &mut App) {
+    // After the connection has opened, which is later as well.
+    cx.defer(move |cx| {
+        with_window(cx, |w, window, cx| {
+            if let Some(ws) = w.workspaces.iter().find(|w| w.read(cx).session.config.id == id).cloned() {
+                ws.update(cx, |ws, cx| {
+                    if ws.tabs.is_empty() {
+                        ws.open_sql("Examples".into(), quarry_core::testing::script(kind), None, window, cx);
+                    }
+                    ws.set_assistant(true, window, cx);
+                });
+            }
+        });
+    });
+}
+
 /// The width of everything in the title bar but the title, the window's own buttons included.
 const TITLE_BAR_BUTTONS: f32 = 890.;
 

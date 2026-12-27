@@ -143,7 +143,8 @@ impl ConnectionStore {
     pub fn resolve(&self, id_or_name: &str) -> Option<ConnectionConfig> {
         let mut c = self.find(id_or_name)?.clone();
         if c.password.is_none() && c.save_password {
-            c.password = load_password(&c.id);
+            // A testing database's password is no secret, so it works without a keychain.
+            c.password = load_password(&c.id).or_else(|| crate::testing::kind_of(&c.id).map(|_| crate::testing::LOGIN.into()));
         }
         let id = c.id.clone();
         if let Some(ssh) = &mut c.ssh {

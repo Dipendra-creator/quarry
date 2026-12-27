@@ -1,5 +1,18 @@
 Native database client, SQL editor and AI assistant for PostgreSQL, MySQL, MariaDB, Microsoft SQL Server, SQLite, CockroachDB, YugabyteDB, TiDB, ClickHouse, Redis and MongoDB. MIT licensed.
 
+## What's new in 0.8.0
+
+**Just for testing.** With Docker on your computer, Quarry can make a small database for you to try it with, so you need not point a new program at your own data. The first start offers it. Later, it is under Create connection.
+
+- Pick PostgreSQL, MySQL, MariaDB, SQL Server, ClickHouse, CockroachDB, YugabyteDB, TiDB, Redis or MongoDB. SQLite is there too, and needs no Docker.
+- It holds a made-up shop: customers, products and orders that belong together. It opens with queries to run and questions to ask the AI assistant.
+- It works on your computer only, on `127.0.0.1`. User name and password are both `root`.
+- When its usual port is taken, Quarry finds a free one and asks before it uses that.
+- You see how big a download is before it starts, and can stop it half-way. SQL Server starts only after you accept Microsoft's license terms.
+- Stop or remove the database in the same window. Quarry only touches the containers it made.
+
+Checked by running each of them with Docker on Linux.
+
 ## What's new in 0.7.0
 
 **Change history, for PostgreSQL and SQLite.** Turn it on for a table, and the database keeps what every row held before each change, whichever program makes it, even with Quarry closed. Right-click a table and choose Change history. The other databases do not have it yet.

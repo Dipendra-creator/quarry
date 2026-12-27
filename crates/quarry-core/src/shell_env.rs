@@ -64,7 +64,7 @@ fn common_dirs() -> Vec<PathBuf> {
         .map(PathBuf::from)
         .collect();
     if let Some(home) = dirs::home_dir() {
-        for rel in [".local/bin", ".npm-global/bin", ".claude/local", ".bun/bin", ".volta/bin", ".cargo/bin", ".deno/bin", "bin"] {
+        for rel in [".local/bin", ".npm-global/bin", ".claude/local", ".bun/bin", ".volta/bin", ".cargo/bin", ".deno/bin", ".docker/bin", ".orbstack/bin", ".rd/bin", "bin"] {
             dirs.push(home.join(rel));
         }
     }

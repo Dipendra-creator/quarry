@@ -112,6 +112,12 @@ through `quarry-ai`.
   runs one reading query on several databases and puts the answers together. `madeup` fills a
   table with made-up rows that keep its keys, unique indexes and plain checks. `sqlfiles` lists
   and writes `.sql` files.
+- `testing` makes the "Just for testing" databases with the `docker` command, and a file for
+  SQLite. `RECIPES` says how each image is run; ports are published on 127.0.0.1 only. Labels
+  tell which Quarry made a container, and `ps` is asked for them before one is stopped or
+  removed. A container is renamed when it is filled, so an interrupted one is never taken for
+  whole. `testing/data.rs` has the rows, and questions with a query that answers each.
+  Its live tests run with `QUARRY_TEST_DOCKER=postgres,mysql`.
 - `types` translates column types between engines through a common form. `copy` plans and
   runs a copy of tables, `compare` finds differences in structure and rows, and `dump`
   writes a database as an SQL script. `testcopy` builds on `copy`: it picks some rows and
