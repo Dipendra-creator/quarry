@@ -9,6 +9,7 @@
   <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-6366F1?style=flat-square">
   <img alt="Written in Rust with GPUI" src="https://img.shields.io/badge/Rust-GPUI-F74C00?style=flat-square&logo=rust&logoColor=white">
   <img alt="MCP server included" src="https://img.shields.io/badge/MCP-server%20included-A855F7?style=flat-square">
+  <a href="https://x.com/DipendraBhardwa"><img alt="Follow @DipendraBhardwa on X" src="https://img.shields.io/badge/Follow-%40DipendraBhardwa-000000?style=flat-square&logo=x&logoColor=white"></a>
 </p>
 
 <h3>
@@ -44,6 +45,11 @@ paid version.
 <img src="docs/assets/demo.webp" alt="A demo in 67 seconds. Quarry joins orders from PostgreSQL, customers from MySQL and targets from an Excel file, and shows the result as a chart. Then a price is changed in the result of a join, saved and undone, a risky index is stopped, and a change that an AI agent asks for is denied." width="100%">
 
 <p align="center"><sub>Quarry 0.6.0 in 67 seconds, on made-up data.</sub></p>
+
+> [!NOTE]
+> **Why does my system warn me about Quarry?** The Windows packages aren't signed, and the macOS app isn't notarized by Apple. Both need a paid developer certificate, and Quarry is a free project that doesn't earn anything yet. Signing is one of the first things we'll pay for once it does.
+>
+> Until then, you can check what you're installing. All the code is in this repository, GitHub Actions builds every package from it, and `SHA256SUMS.txt` in each release lets you verify your download. The [Download section](#download) below shows how to open Quarry on macOS.
 
 > [!TIP]
 > Quarry is new and looking for its first regular users. If you try it, please
