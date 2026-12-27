@@ -2,6 +2,16 @@ Native database client, SQL editor and AI assistant for PostgreSQL, MySQL, Maria
 
 ## What's new in 0.6.1
 
+**AI tools can only read while Quarry is closed.** Until now, `quarry-mcp` changed data without asking when the app was closed and the connection's safe mode was the default, Silent. Now it refuses every change then, whatever the safe mode, and the agent is told to ask you to open Quarry. Once it is open and the connection has Full access, the same agent can try again, and Quarry asks you. **Please update if you use Quarry's MCP server.**
+
+- **Scripts that write while Quarry is closed need a new option:** name the connection with `quarry-mcp --allow-writes "Test shop"`. Changes on it then run without asking. [More about it](https://github.com/Dipendra-creator/quarry/blob/main/docs/AI.md#write-policy).
+- Read-only mode could be got around by AI tools: with a second statement inside a filter or a query to explain, and on PostgreSQL by switching its read-only setting off. Both are closed.
+- AI tools can save new connections, but no longer change saved ones, their safe mode included.
+- `quarry-mcp` stops at an option it does not know, and has `--help`.
+- Checked by running it on SQLite, PostgreSQL and MariaDB. It was not run on SQL Server or on MySQL itself, which shares its driver with MariaDB.
+
+**Also fixed:**
+
 - After you undo a saved change, open query results show the rows as they are again, without running the query a second time. The same after you roll back a transaction.
 - On Linux with X11 and a screen scaled above 100%, a file can be dropped anywhere on the window. Before, only the top left part took it.
 
