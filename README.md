@@ -369,11 +369,12 @@ SQLite.
   (`quarry_history` on PostgreSQL, tables starting with `_quarry_history_` on SQLite). The SQL
   is shown before you turn it on. Turning it off takes the triggers away, and you can delete
   what was kept, for one row too.
-- **What it costs:** in our tests, less than a tenth of a millisecond for one row, up to two
-  seconds more for a statement that changes 100,000, and a few hundred bytes for each version.
+- **What it costs:** in our tests, less than a tenth of a millisecond more for one changed row,
+  about 2 seconds instead of a quarter of a second for a statement that changes 100,000 rows
+  on PostgreSQL, and a few hundred bytes for each version.
 - **What it is not:** an audit log for an auditor. Someone who may change the database can
-  change its history too. It starts when you turn it on, needs a primary key, and does not
-  keep rows emptied with `TRUNCATE` or replaced with SQLite's `INSERT OR REPLACE`. If a
+  change its history too. It starts when you turn it on and needs a primary key. Rows emptied
+  with `TRUNCATE` or replaced with SQLite's `INSERT OR REPLACE` cannot be brought back. If a
   version cannot be written, PostgreSQL lets the change itself through.
 
 ### Tools for whole databases

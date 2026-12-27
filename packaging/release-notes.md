@@ -1,5 +1,22 @@
 Native database client, SQL editor and AI assistant for PostgreSQL, MySQL, MariaDB, Microsoft SQL Server, SQLite, CockroachDB, YugabyteDB, TiDB, ClickHouse, Redis and MongoDB. MIT licensed.
 
+## What's new in 0.7.0
+
+**Change history, for PostgreSQL and SQLite.** Turn it on for a table, and the database keeps what every row held before each change, whichever program makes it, even with Quarry closed. Right-click a table and choose Change history. The other databases do not have it yet.
+
+- **See** every change of a table, or the versions of one row beside how it is now. PostgreSQL also says which database user and program made it.
+- **Put back** one version, a deleted row, or all rows that one wrong statement changed. What was there becomes a version too, so a restore can be taken back.
+- **You choose** how many versions of each row are kept: 10, 50, 100, any other number, or all. Columns can be left out.
+- **See how it works** opens a demo on a small shop of its own, without touching your database.
+
+Good to know before you turn it on:
+
+- It adds triggers to that table and keeps the old versions in the same database. The SQL is shown first, and Delete history takes all of it out again.
+- Writing gets slower. In our tests one changed row took less than a tenth of a millisecond more. A statement on 100,000 rows took about 2 seconds instead of a quarter of a second on PostgreSQL, and about half a second instead of a twentieth on SQLite.
+- **Rows emptied with TRUNCATE cannot be brought back**, nor rows replaced with SQLite's INSERT OR REPLACE. History starts when you turn it on, and the table needs a primary key.
+- It is not an audit log for an auditor: who may change the database can change its history too.
+- AI tools cannot read the history on a connection that has private columns.
+
 ## What's new in 0.6.1
 
 **AI tools can only read while Quarry is closed.** Until now, `quarry-mcp` changed data without asking when the app was closed and the connection's safe mode was the default, Silent. Now it refuses every change then, whatever the safe mode, and the agent is told to ask you to open Quarry. Once it is open and the connection has Full access, the same agent can try again, and Quarry asks you. **Please update if you use Quarry's MCP server.**

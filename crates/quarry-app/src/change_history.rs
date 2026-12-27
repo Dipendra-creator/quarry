@@ -70,14 +70,15 @@ pub struct ChangeHistory {
 /// Opens the history of `table`, at one row if its `key` is given.
 pub fn open(session: Arc<Session>, workspace: WeakEntity<ConnWorkspace>, table: TableRef, key: Option<ColumnValues>, window: &mut Window, cx: &mut App) {
     let title = SharedString::from(format!("Change history of {}", table.name));
+    let of = table.clone();
     let changed: Changed = Rc::new(move |window, cx| {
-        let ws = workspace.clone();
+        let (ws, table) = (workspace.clone(), of.clone());
         window.defer(cx, move |window, cx| {
-            let _ = ws.update(cx, |w, cx| w.rows_changed(window, cx));
+            let _ = ws.update(cx, |w, cx| w.rows_changed(Some(&table), window, cx));
         });
     });
     let view = cx.new(|cx| ChangeHistory::new(session, table, key, changed, false, window, cx));
-    window.open_dialog(cx, move |dialog, _, _| dialog.title(title.clone()).w(px(900.)).child(view.clone()));
+    window.open_dialog(cx, move |dialog, _, _| dialog.title(title.clone()).w(px(900.)).child(view.clone()).on_ok(|_, _, _| false));
 }
 
 fn when(at: &chrono::DateTime<chrono::Local>) -> String {
@@ -142,11 +143,13 @@ fn bytes(n: u64) -> String {
 impl ChangeHistory {
     fn new(session: Arc<Session>, table: TableRef, wanted: Option<ColumnValues>, changed: Changed, demo: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let number = cx.new(|cx| InputState::new(window, cx).placeholder("Number"));
-        let sub = cx.subscribe(&number, |v: &mut Self, _, ev: &InputEvent, cx| {
-            if matches!(ev, InputEvent::Change) {
+        let sub = cx.subscribe_in(&number, window, |v: &mut Self, _, ev: &InputEvent, window, cx| match ev {
+            InputEvent::Change => {
                 v.sql = None;
                 cx.notify();
             }
+            InputEvent::PressEnter { .. } if v.settings(cx).is_some() && !v.busy && !v.keys.is_empty() && !v.session.read_only() => v.turn_on(window, cx),
+            _ => {}
         });
         let mut v = Self {
             session,
@@ -900,7 +903,7 @@ pub fn open_demo(window: &mut Window, cx: &mut App) {
         .detach();
         Shop { demo: None, history: None, rows: vec![], error: None }
     });
-    window.open_dialog(cx, move |dialog, _, _| dialog.title("How change history works").w(px(1040.)).child(view.clone()));
+    window.open_dialog(cx, move |dialog, _, _| dialog.title("How change history works").w(px(1040.)).child(view.clone()).on_ok(|_, _, _| false));
 }
 
 impl Shop {

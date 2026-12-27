@@ -371,7 +371,7 @@ async fn sqlite_replace_is_shown_as_unknown() {
 /// each must still be put back by itself.
 #[tokio::test]
 async fn sqlite_quick_statements_stay_apart() {
-    let s = fresh(DriverKind::Sqlite, "vset").await.unwrap();
+    let s = fresh(DriverKind::Sqlite, "vquick").await.unwrap();
     run(&s, "CREATE TABLE t (id INTEGER PRIMARY KEY, n int); INSERT INTO t WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 40) SELECT i, i FROM c").await;
     let t: TableRef = s.table_ref(None, "t");
     s.turn_on(&t, &keep(2)).await.unwrap();
