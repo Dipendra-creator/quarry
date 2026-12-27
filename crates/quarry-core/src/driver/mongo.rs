@@ -401,6 +401,9 @@ impl MongoDriver {
         let first = &calls[0];
         let args = &first.args;
         let explain = calls.iter().skip(1).any(|c| c.name == "explain");
+        if explain && !matches!(first.name.as_str(), "find" | "aggregate") {
+            bail!("only find() and aggregate() can be explained, so {}() was not run", first.name);
+        }
         let chained = |name: &str| calls.iter().skip(1).find(|c| c.name == name).map(|c| c.args.clone());
         let st = statement.to_string();
         let Target::Collection(name) = target else { return self.database_call(st, &first.name, args).await };

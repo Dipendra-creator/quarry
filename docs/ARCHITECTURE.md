@@ -178,8 +178,11 @@ Two GPUI rules the code depends on:
 ## quarry-ai
 
 - `Toolbox` turns `Session` methods into JSON tools. Every change passes a `WriteGate`:
-  `SafeModeGate` (standalone `quarry-mcp`) or `ApprovalGate`, whose requests the app
-  shows as dialogs (`assistant::ask_approval`).
+  `ApprovalGate`, whose requests the app shows as dialogs (`assistant::ask_approval`), or
+  `UnattendedGate` (`quarry-mcp` while the app is closed), which refuses them all but on
+  the connections named with `--allow-writes`.
+- `quarry-mcp` looks for the app before each call, so it moves to the app when that opens
+  and back to reading by itself when it closes.
 - `bridge` serves the app's `Toolbox` on localhost (port and token in `bridge.json`), so
   `quarry-mcp` started by any MCP client works on the app's open sessions.
 - `assistant::Chat` is the agent loop behind the assistant pane. The Anthropic and OpenAI

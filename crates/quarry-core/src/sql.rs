@@ -730,6 +730,25 @@ pub fn is_read_only(sql: &str) -> bool {
     only_reads(DriverKind::Postgres, Lex::ANY, sql)
 }
 
+/// Whether `script` is one statement, however the server is set up to read
+/// `\'`. Text put into a query (a condition, a query to explain) could
+/// otherwise end it and start another, which would run unchecked.
+pub fn is_one_statement(kind: DriverKind, script: &str) -> bool {
+    let lex = Lex::of(kind);
+    split(lex, script).len() == 1 && split(Lex { backslash: !lex.backslash, ..lex }, script).len() == 1
+}
+
+/// Whether EXPLAIN can be put before `statement` without running it: one
+/// statement that starts as a statement does, not with an option of EXPLAIN
+/// itself, such as ANALYZE.
+pub fn can_explain(kind: DriverKind, statement: &str) -> bool {
+    is_one_statement(kind, statement)
+        && matches!(
+            keyword(Lex::of(kind), statement).as_str(),
+            "SELECT" | "WITH" | "VALUES" | "TABLE" | "INSERT" | "UPDATE" | "DELETE" | "MERGE" | "REPLACE" | "UPSERT" | "CREATE" | "REFRESH" | "FROM"
+        )
+}
+
 /// True when every statement only reads (SELECT/SHOW/EXPLAIN/…).
 fn only_reads(kind: DriverKind, lex: Lex, sql: &str) -> bool {
     let changes = |w: &String| {
@@ -751,8 +770,13 @@ fn only_reads(kind: DriverKind, lex: Lex, sql: &str) -> bool {
             }
             let kw = keyword(lex, &s.text);
             match kw.as_str() {
-                // EXPLAIN ANALYZE runs the statement it explains.
-                "EXPLAIN" if words(lex, &s.text, false).iter().any(|w| w == "ANALYZE" || w == "ANALYSE") => !words(lex, &s.text, false).iter().any(changes),
+                // EXPLAIN ANALYZE runs the statement it explains, and MySQL
+                // takes DESCRIBE for EXPLAIN.
+                "EXPLAIN" | "DESCRIBE" | "DESC" if words(lex, &s.text, false).iter().any(|w| w == "ANALYZE" || w == "ANALYSE") => {
+                    let w = words(lex, &s.text, false);
+                    // REPLACE is also a function that only reads.
+                    !w.iter().any(changes) && !w.windows(2).any(|p| p[0].starts_with("ANALY") && p[1] == "REPLACE")
+                }
                 "EXISTS" if kind == DriverKind::ClickHouse => true,
                 "SELECT" | "SHOW" | "EXPLAIN" | "DESCRIBE" | "DESC" | "VALUES" | "TABLE" => !words(lex, &s.text, true).iter().any(|w| w == "INTO"),
                 "WITH" => !words(lex, &s.text, false)
@@ -1112,6 +1136,23 @@ mod tests {
     }
 
     #[test]
+    fn text_put_into_a_query_cannot_add_a_statement() {
+        let pg = DriverKind::Postgres;
+        for one in ["select * from t where (a = ';') limit 5", "select 1;", "select $$ ; $$"] {
+            assert!(is_one_statement(pg, one), "{one}");
+        }
+        for more in ["select * from t where (1=1); delete from t; --) limit 5", "", r"select '\'; delete from t; -- '"] {
+            assert!(!is_one_statement(pg, more), "{more}");
+        }
+        for fine in ["select 1", "(select 1) union (select 2)", "/* x */ delete from t", "with a as (select 1) select * from a"] {
+            assert!(can_explain(pg, fine), "{fine}");
+        }
+        for not in ["analyze delete from t", "(analyze) delete from t", "(verbose, analyze) delete from t", "verbose delete from t", "select 1; delete from t", "explain select 1"] {
+            assert!(!can_explain(pg, not), "{not}");
+        }
+    }
+
+    #[test]
     fn read_only_detection() {
         assert!(is_read_only("SELECT * FROM t"));
         assert!(is_read_only("/* hi */ show tables; explain select 1"));
@@ -1123,6 +1164,10 @@ mod tests {
         assert!(is_read_only("explain analyze select * from t"));
         assert!(!is_read_only("EXPLAIN ANALYZE DELETE FROM t"));
         assert!(!is_read_only("explain (analyze, buffers) update t set a = 1"));
+        assert!(!is_read_only("DESC ANALYZE DELETE FROM t"));
+        assert!(!is_read_only("explain analyze replace t select * from u"));
+        assert!(is_read_only("explain analyze select replace(a, 'x', 'y') from t"));
+        assert!(is_read_only("describe t"));
         assert!(!is_read_only(""));
     }
 

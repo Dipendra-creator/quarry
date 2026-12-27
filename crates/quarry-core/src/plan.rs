@@ -133,6 +133,10 @@ impl Session {
         if measure && !crate::sql::is_read_only_for(kind, stmt) {
             bail!("Measuring runs the statement, so only a statement that reads can be measured. \"Show plan\" works for this one without running it.");
         }
+        // A second statement would run, and so would one that brings its own ANALYZE.
+        if kind.is_sql() && kind != DriverKind::SqlServer && !crate::sql::can_explain(kind, stmt) {
+            bail!("Select one statement, such as a SELECT or an UPDATE, to see its plan.");
+        }
         let run = async |sql: String| {
             let driver = self.driver();
             let run = self.stoppable(driver.execute(&sql));

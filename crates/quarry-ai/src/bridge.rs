@@ -86,6 +86,7 @@ pub struct BridgeClient {
     write: OwnedWriteHalf,
     token: String,
     scope: Scope,
+    closed: bool,
 }
 
 impl BridgeClient {
@@ -95,7 +96,7 @@ impl BridgeClient {
         let info: BridgeInfo = serde_json::from_str(&text)?;
         let stream = TcpStream::connect(("127.0.0.1", info.port)).await.context("the Quarry app is not running")?;
         let (read, write) = stream.into_split();
-        Ok(Self { lines: BufReader::new(read).lines(), write, token: info.token, scope: Scope::all() })
+        Ok(Self { lines: BufReader::new(read).lines(), write, token: info.token, scope: Scope::all(), closed: false })
     }
 
     /// Limits every later call to the connections in `scope`.
@@ -103,14 +104,29 @@ impl BridgeClient {
         self.scope = scope;
     }
 
+    /// Whether the app went away, which the last call's error said.
+    pub fn is_closed(&self) -> bool {
+        self.closed
+    }
+
     pub async fn call(&mut self, tool: &str, arguments: Json) -> Result<Json> {
-        let request = json!({"token": self.token, "tool": tool, "arguments": arguments, "only": self.scope.names()});
-        self.write.write_all(format!("{request}\n").as_bytes()).await?;
-        let line = self.lines.next_line().await?.ok_or_else(|| anyhow!("the Quarry app closed the connection"))?;
-        let mut reply: Json = serde_json::from_str(&line)?;
+        let mut reply = match self.ask(tool, arguments).await {
+            Ok(r) => r,
+            Err(e) => {
+                self.closed = true;
+                return Err(e.context("the Quarry app closed, so it is not known whether this ran; look before you try again"));
+            }
+        };
         match reply["error"].as_str() {
             Some(e) => bail!("{e}"),
             None => Ok(reply["ok"].take()),
         }
+    }
+
+    async fn ask(&mut self, tool: &str, arguments: Json) -> Result<Json> {
+        let request = json!({"token": self.token, "tool": tool, "arguments": arguments, "only": self.scope.names()});
+        self.write.write_all(format!("{request}\n").as_bytes()).await?;
+        let line = self.lines.next_line().await?.ok_or_else(|| anyhow!("the connection ended"))?;
+        Ok(serde_json::from_str(&line)?)
     }
 }

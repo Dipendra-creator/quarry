@@ -612,10 +612,11 @@ const READ_COMMANDS: &[&str] = &[
 pub fn is_read(statement: &str) -> bool {
     let Ok(cmd) = parse(statement) else { return false };
     let Command::Calls { target, calls } = &cmd else { return true };
-    if calls.iter().skip(1).any(|c| c.name == "explain") {
+    let first = &calls[0];
+    // Only these two are explained instead of run.
+    if calls.iter().skip(1).any(|c| c.name == "explain") && matches!(first.name.as_str(), "find" | "aggregate") {
         return true;
     }
-    let first = &calls[0];
     let name = first.name.as_str();
     match target {
         Target::Collection(_) => match name {
@@ -744,7 +745,7 @@ mod tests {
         for r in ["db.a.find()", "db.a.aggregate([{$match: {}}])", "db.a.countDocuments({})", "db.runCommand({dbStats: 1})", "show dbs", "db.a.find().explain()", "db.getCollectionNames()"] {
             assert!(is_read(r), "{r}");
         }
-        for w in ["db.a.insertOne({})", "db.a.aggregate([{$out: 'b'}])", "db.a.drop()", "db.runCommand({drop: 'a'})", "db.dropDatabase()", "nonsense"] {
+        for w in ["db.a.insertOne({})", "db.a.aggregate([{$out: 'b'}])", "db.a.drop()", "db.runCommand({drop: 'a'})", "db.dropDatabase()", "nonsense", "db.a.deleteMany({}).explain()", "db.a.aggregate([{$out: 'b'}, {$out: 'c'}])"] {
             assert!(!is_read(w), "{w}");
         }
         assert_eq!(with_limit("db.a.find({x: 1});", Some(100)), "db.a.find({x: 1}).limit(100)");

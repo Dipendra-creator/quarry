@@ -7,9 +7,10 @@
 //! started outside the app reach those live connections.
 //!
 //! Write policy: every statement that changes a database passes a
-//! [`WriteGate`]. The standalone MCP server's gate treats a connection whose
-//! safe mode is anything but `Silent` as read-only; the app's gate
-//! ([`ApprovalGate`]) asks the user.
+//! [`WriteGate`]. The app's gate ([`ApprovalGate`]) asks the user. An MCP
+//! server running without the app has nobody to ask, so its gate
+//! ([`UnattendedGate`]) refuses every change, except on the connections that
+//! whoever started it named with `--allow-writes`.
 //!
 //! Read limits: a connection can be hidden from AI tools or have private
 //! columns ([`quarry_core::AiAccess`]), and a client can be restricted to some
@@ -48,11 +49,30 @@ pub struct Tool {
     pub input_schema: Json,
 }
 
+impl Tool {
+    /// MCP's hints on what a tool can do, by which clients decide when to ask.
+    /// They protect nothing: the [`WriteGate`] does.
+    pub fn annotations(&self) -> Json {
+        let (reads, destroys) = match self.name {
+            "run_sql" | "update_row" | "delete_rows" | "alter_table" => (false, true),
+            "insert_row" | "import_csv" | "save_connection" | "save_query" => (false, false),
+            _ => (true, false),
+        };
+        json!({"readOnlyHint": reads, "destructiveHint": destroys})
+    }
+}
+
 /// Decides whether a tool may run statements that change a database.
 #[async_trait::async_trait]
 pub trait WriteGate: Send + Sync {
     /// `sql` is what would run. An error refuses, with a message for the model.
     async fn allow(&self, session: &Session, sql: &str) -> Result<()>;
+
+    /// Why no change at all can be made on this connection, if so. Asked
+    /// first, so that the reason names what the user can do about it.
+    fn refuses(&self, _session: &Session) -> Option<String> {
+        None
+    }
 
     /// Whether a connection the tools open themselves starts with full
     /// access. Connections otherwise start read-only, and in the app only
@@ -62,28 +82,51 @@ pub trait WriteGate: Send + Sync {
     }
 }
 
-/// Changes only on connections in Silent safe mode: the standalone MCP
-/// server's policy, since nobody is there to ask.
-pub struct SafeModeGate;
+/// The gate where nobody can be asked: the MCP server while the app is closed.
+/// It refuses every change. A saved setting cannot open it, since the tools
+/// themselves can save connections; only the ids given when it is made can.
+#[derive(Default)]
+pub struct UnattendedGate {
+    writable: Vec<String>,
+}
+
+impl UnattendedGate {
+    /// Allows changes on the connections with these ids, without asking.
+    /// See [`Toolbox::writable_ids`].
+    pub fn allowing(writable: Vec<String>) -> Self {
+        Self { writable }
+    }
+}
 
 #[async_trait::async_trait]
-impl WriteGate for SafeModeGate {
-    /// Nobody can flip a toggle for the standalone server, so Silent
-    /// connections keep accepting changes, as documented.
+impl WriteGate for UnattendedGate {
+    fn refuses(&self, s: &Session) -> Option<String> {
+        let name = s.config.display_name();
+        if !self.writable.contains(&s.config.id) {
+            return Some(format!(
+                "Nothing was changed. {name} is read-only for tools now, because the Quarry app is closed and nobody can approve a change. \
+                 Ask the user to open Quarry and switch {name} to Full access; then try again, and Quarry asks them about the change."
+            ));
+        }
+        // Checked at the start too, but the user may have changed it since.
+        (s.safe_mode() != SafeMode::Silent).then(|| unattended_safe_mode(&s.config))
+    }
+
     fn opens_writable(&self, config: &ConnectionConfig) -> bool {
-        config.safe_mode == SafeMode::Silent
+        self.writable.contains(&config.id) && config.safe_mode == SafeMode::Silent
     }
 
     async fn allow(&self, s: &Session, _: &str) -> Result<()> {
-        if s.safe_mode() != SafeMode::Silent {
-            bail!(
-                "connection {:?} is in {:?} safe mode, so tools may only read. Ask the user to switch it to Silent mode to allow changes.",
-                s.config.display_name(),
-                s.safe_mode()
-            );
-        }
-        Ok(())
+        self.refuses(s).map_or(Ok(()), |why| Err(anyhow!(why)))
     }
+}
+
+fn unattended_safe_mode(c: &ConnectionConfig) -> String {
+    format!(
+        "Nothing was changed. {} is set to \"{}\", and with the Quarry app closed nobody can be asked.",
+        c.display_name(),
+        c.safe_mode.label()
+    )
 }
 
 /// What the app's AI settings let agents change.
@@ -197,7 +240,7 @@ fn filters_schema() -> Json {
 
 impl Toolbox {
     pub fn new(store: ConnectionStore, sessions: Arc<SessionManager>) -> Self {
-        Self { store: Mutex::new(store), sessions, gate: Arc::new(SafeModeGate) }
+        Self { store: Mutex::new(store), sessions, gate: Arc::new(UnattendedGate::default()) }
     }
 
     pub fn with_gate(mut self, gate: Arc<dyn WriteGate>) -> Self {
@@ -225,10 +268,9 @@ impl Toolbox {
             },
             Tool {
                 name: "save_connection",
-                description: "Create or update a saved connection. The password goes to the OS keychain.",
+                description: "Save a new connection. The password goes to the OS keychain. Saved connections cannot be changed: only the user can do that, in Quarry.",
                 input_schema: object(
                     json!({
-                        "id": {"type": "string", "description": "Existing id to update; omit to create."},
                         "name": {"type": "string"},
                         "driver": {"type": "string", "enum": ["postgres", "mysql", "mariadb", "sqlserver", "sqlite", "cockroachdb", "yugabytedb", "tidb", "redis", "mongodb"]},
                         "host": {"type": "string"}, "port": {"type": "integer"}, "user": {"type": "string"},
@@ -534,8 +576,7 @@ impl Toolbox {
                 if self.access(&s).has_private() {
                     bail!("this connection has private columns, so tools cannot change its structure. Show the user the statements from dry_run instead");
                 }
-                s.ensure_writable()?;
-                self.gate.allow(&s, &statements.join("\n")).await?;
+                self.permit(&s, &statements.join("\n")).await?;
                 Ok(json!({"executed": s.apply_structure(&table, &changes).await?}))
             }
             "import_csv" => {
@@ -562,8 +603,7 @@ impl Toolbox {
                         ensure_not_private(&access, &table, column.trim())?;
                     }
                 }
-                s.ensure_writable()?;
-                self.gate.allow(&s, &format!("-- insert {rows} CSV rows into {}", table.qualified())).await?;
+                self.permit(&s, &format!("-- insert {rows} CSV rows into {}", table.qualified())).await?;
                 let imported = s.import_csv(&table, &csv, delimiter, true).await.map_err(|e| private_error(&access, e))?;
                 Ok(json!({"imported": imported}))
             }
@@ -672,11 +712,12 @@ impl Toolbox {
             bail!("the user limits what AI tools can see, so tools cannot add or change connections. Ask them to do it in Quarry");
         }
         let driver = DriverKind::parse(a.str("driver")?).ok_or_else(|| anyhow!("unknown driver"))?;
-        let mut c = match a.opt_str("id") {
-            Some(id) => store.resolve(id).ok_or_else(|| anyhow!("no connection {id}"))?,
-            None => ConnectionConfig::new(driver),
-        };
-        c.driver = driver;
+        // Changing one could loosen its safe mode, or point one the user trusts,
+        // with its saved password, somewhere else.
+        if a.opt_str("id").is_some() {
+            bail!("tools can save new connections but not change saved ones. Ask the user to change it in Quarry");
+        }
+        let mut c = ConnectionConfig::new(driver);
         c.name = a.str("name")?.to_string();
         let set = |field: &mut String, key: &str| {
             if let Some(v) = a.opt_str(key) {
@@ -701,6 +742,38 @@ impl Toolbox {
         Ok(json!({"id": id}))
     }
 
+    /// The ids of the connections named for [`UnattendedGate::allowing`].
+    /// Each must be saved and mean one connection, so that a connection that
+    /// a tool saves later cannot take the name over.
+    pub fn writable_ids(&self, names: &[String], scope: &Scope) -> Result<Vec<String>> {
+        let all: Vec<ConnectionConfig> = self.connections(scope).into_iter().map(|(c, _)| c).collect();
+        names
+            .iter()
+            .map(|name| {
+                let found: Vec<_> = match all.iter().find(|c| c.id == *name) {
+                    Some(c) => vec![c],
+                    None => all.iter().filter(|c| c.display_name().eq_ignore_ascii_case(name)).collect(),
+                };
+                match found.as_slice() {
+                    [] => bail!("no saved connection is named {name:?}, or it is hidden from tools"),
+                    [c] if c.safe_mode != SafeMode::Silent => bail!("{}", unattended_safe_mode(c)),
+                    [c] => Ok(c.id.clone()),
+                    _ => bail!("more than one connection is named {name:?}; use its id"),
+                }
+            })
+            .collect()
+    }
+
+    /// Every change passes here, before anything runs.
+    async fn permit(&self, s: &Session, sql: &str) -> Result<()> {
+        if let Some(why) = self.gate.refuses(s) {
+            bail!(why);
+        }
+        // Before the user is asked to approve something that cannot run.
+        s.ensure_writable()?;
+        self.gate.allow(s, sql).await
+    }
+
     fn config(&self, id_or_name: &str, scope: &Scope) -> Result<ConnectionConfig> {
         Ok(self.find(id_or_name, scope)?.0)
     }
@@ -713,6 +786,10 @@ impl Toolbox {
         // With its passwords, from the keychain.
         let config = self.store.lock().unwrap().resolve(&config.id).unwrap_or(config);
         let writable = self.gate.opens_writable(&config);
+        // SQLite would create the file, which is a change too.
+        if !writable && config.driver.is_file_based() && config.ssh.is_none() && !std::path::Path::new(&config.file_path).exists() {
+            bail!("there is no file {:?}, and tools may not create it", config.file_path);
+        }
         let s = self.sessions.connect(config).await?;
         if writable {
             s.set_read_only(false).await?;
@@ -850,9 +927,7 @@ impl Toolbox {
             bail!("the user limits which databases AI tools can see, so ATTACH cannot be used");
         }
         if !sql::is_read_only_for(s.kind(), script) {
-            // Refused here, before the user is asked to approve something that cannot run.
-            s.ensure_writable()?;
-            self.gate.allow(&s, script).await?;
+            self.permit(&s, script).await?;
         }
         let limit = a.opt_u64("limit").map_or(DEFAULT_ROWS, |l| l as usize).min(MAX_ROWS);
         let outcomes = s.run_script(script, Some(limit as u32)).await;
@@ -900,8 +975,7 @@ impl Toolbox {
         if a.json.get("dry_run").and_then(Json::as_bool).unwrap_or(false) {
             return Ok(json!({"sql": statements}));
         }
-        s.ensure_writable()?;
-        self.gate.allow(&s, &statements.join("\n")).await?;
+        self.permit(&s, &statements.join("\n")).await?;
         let executed = s.apply_changes(&table, &changes, key_kind).await.map_err(|e| private_error(&access, e))?;
         Ok(json!({"executed": executed}))
     }
@@ -983,8 +1057,8 @@ mod tests {
         // Keep query history out of the real config dir.
         unsafe { std::env::set_var("QUARRY_CONFIG_DIR", &dir) };
         let db = dir.join("shop.db");
-        let store = ConnectionStore::load_from(dir.join("connections.json")).unwrap();
-        let tb = Toolbox::new(store, Arc::new(SessionManager::default()));
+        let open = || ConnectionStore::load_from(dir.join("connections.json")).unwrap();
+        let tb = Toolbox::new(open(), Arc::new(SessionManager::default()));
 
         let id = tb
             .call("save_connection", json!({"name": "Shop", "driver": "sqlite", "file_path": db.to_string_lossy()}))
@@ -993,6 +1067,8 @@ mod tests {
             .as_str()
             .unwrap()
             .to_string();
+        let gate = UnattendedGate::allowing(tb.writable_ids(&["shop".into()], &Scope::all()).unwrap());
+        let tb = tb.with_gate(Arc::new(gate));
         let r = tb
             .call("run_sql", json!({"connection": "shop", "sql":
                 "create table items (id integer primary key, name text, price real); \
@@ -1046,9 +1122,8 @@ book,12
         let hits = tb.call("search_data", json!({"connection": "Shop", "term": "PEN"})).await.unwrap();
         assert_eq!(hits[0]["rows"][0][2], 2.0);
 
-        // Safe mode makes the connection read-only for tools.
-        tb.call("save_connection", json!({"id": id, "name": "Shop", "driver": "sqlite", "safe_mode": "alert"})).await.unwrap();
-        tb.call("disconnect", json!({"connection": "Shop"})).await.unwrap();
+        // Without that permission the connection is read-only for tools.
+        let tb = Toolbox::new(open(), Arc::new(SessionManager::default()));
         assert!(tb.call("run_sql", json!({"connection": "Shop", "sql": "delete from items"})).await.is_err());
         assert!(tb.call("run_sql", json!({"connection": "Shop", "sql": "select * from items"})).await.is_ok());
         assert!(tb.call("delete_rows", json!({"connection": "Shop", "table": "items", "keys": [{"id": 1}]})).await.is_err());

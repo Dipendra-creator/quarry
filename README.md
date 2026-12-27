@@ -399,7 +399,8 @@ MariaDB, SQL Server and SQLite.
   what this cannot stop.
 - **Five safe-mode levels.** Silent sends queries directly. Alert asks
   before sending. Safe requires typing the connection name. The "except read" variants
-  skip the prompt for `SELECT`/`SHOW`/`EXPLAIN`.
+  skip the prompt for `SELECT`/`SHOW`/`EXPLAIN`. They are about your own queries, and give
+  AI tools no rights.
 - **Workspace:** several connections in one window, preview tabs, tabs that come back with
   their connection, unsaved SQL included, an Items / Queries / History sidebar, a console log, a database switcher (<kbd>Ctrl</kbd>+<kbd>K</kbd>),
   Open Anything (<kbd>Ctrl</kbd>+<kbd>P</kbd>) and a process list (<kbd>Ctrl</kbd>+<kbd>.</kbd>) that says which session
@@ -531,15 +532,17 @@ claude mcp add quarry -- /Applications/Quarry.app/Contents/MacOS/quarry-mcp   # 
 
 Preferences → AI shows the exact command for your install.
 
-<img src="docs/assets/ai-flow.svg" alt="Diagram of how Quarry's AI works. Inside Quarry, you ask, the assistant calls Quarry's 24 tools, reads go straight to your database and changes wait for your approval. From any MCP client, agents reach the same tools through quarry-mcp and a localhost bridge. When Quarry is closed, quarry-mcp opens saved connections itself and only Silent connections accept changes." width="100%">
+<img src="docs/assets/ai-flow.svg" alt="Diagram of how Quarry's AI works. Inside Quarry, you ask, the assistant calls Quarry's 24 tools, reads go straight to your database and changes wait for your approval. From any MCP client, agents reach the same tools through quarry-mcp and a localhost bridge. When Quarry is closed, quarry-mcp opens saved connections itself and agents can only read." width="100%">
 
 - **While Quarry is open,** `quarry-mcp` attaches to the app through a token-protected
   localhost bridge. Agents work on the connections you have open, and their changes wait
   for your approval in the app. Tools that would close or switch a connection under your
   open tabs are not offered.
 - **When Quarry is closed,** it opens your saved connections itself. Nobody is there to
-  approve, so only connections in **Silent** safe mode accept changes; every other mode is
-  read-only for agents.
+  approve, so agents can only read, whatever a connection's safe mode. Open Quarry, and the
+  same agent can ask you.
+- **For scripts and tests,** `--allow-writes "Test shop"` lets one connection be changed
+  without asking. See [Write policy](docs/AI.md#write-policy).
 
 <details>
 <summary><b>The 24 tools</b></summary>
@@ -548,7 +551,7 @@ Preferences → AI shows the exact command for your install.
 | --- | --- |
 | `list_connections` | Saved and open connections, with driver, tag, safe mode and connected state |
 | `connect` / `disconnect` | Open or close a connection |
-| `save_connection` | Create or update a connection; the password goes to the keychain |
+| `save_connection` | Save a new connection; the password goes to the keychain |
 | `list_databases` / `switch_database` | Databases on the server |
 | `list_schemas` | Schemas (PostgreSQL) |
 | `list_tables` | Tables, views, materialized views, functions, procedures and sequences |

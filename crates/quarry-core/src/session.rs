@@ -267,6 +267,16 @@ impl Session {
         Ok(())
     }
 
+    /// An error unless `sql`, a query with a condition someone wrote in it,
+    /// is still one query that reads: a condition such as `1=1); DELETE …`
+    /// would add a statement of its own.
+    fn ensure_one_read(&self, sql: &str) -> Result<()> {
+        if !sql::is_one_statement(self.kind(), sql) || !sql::is_read_only_for(self.kind(), sql) {
+            anyhow::bail!("the filter must be a condition, such as price > 10, and nothing else");
+        }
+        Ok(())
+    }
+
     /// Current safe mode; the UI can change it while connected.
     pub fn safe_mode(&self) -> SafeMode {
         self.state.lock().unwrap().safe_mode
@@ -417,6 +427,7 @@ impl Session {
             }
         }
         let sql = self.dialect().select_query(&req, &columns);
+        self.ensure_one_read(&sql)?;
         self.stoppable(self.driver().execute(&sql)).await
     }
 
@@ -489,6 +500,7 @@ impl Session {
         }
         let columns = self.column_names(table, filters).await?;
         let sql = self.dialect().count_query(table, filters, &columns);
+        self.ensure_one_read(&sql)?;
         let r = self.stoppable(self.driver().execute(&sql)).await?;
         let v = r.rows.first().and_then(|row| row.first()).cloned().unwrap_or(Value::Int(0));
         Ok(v.display().parse().unwrap_or_default())
@@ -671,6 +683,9 @@ impl Session {
         if let Some(plan) = self.driver().explain(stmt, analyze).await? {
             let _ = self.history.append(&self.config.id, &self.database(), &format!("-- plan of: {stmt}"));
             return Ok(plan);
+        }
+        if !sql::can_explain(self.kind(), stmt) {
+            anyhow::bail!("only one statement can be explained at a time, without EXPLAIN or its options");
         }
         let sql = match (self.kind(), analyze) {
             (DriverKind::Postgres | DriverKind::YugabyteDb | DriverKind::CockroachDb | DriverKind::TiDb, false) => {

@@ -61,9 +61,40 @@ This applies to the assistant and to every external agent attached to the app. W
 SQL that is not read-only (`EXPLAIN ANALYZE` of a write counts as a write), row edits,
 `alter_table` and `import_csv`.
 
-`quarry-mcp` started while the app is closed has no one to ask, so it falls back to the
-connections' safe mode: **Silent** connections accept changes, every other mode makes
-them read-only for tools.
+While the app is closed, `quarry-mcp` has no one to ask, so **every connection is read-only
+for tools**, whatever its safe mode. Safe modes say what Quarry asks *you* when you run a
+query. A refused change tells the model to ask you to open Quarry. Once it is open and the
+connection has Full access, the same client can try again, without a restart, and you get
+the usual question.
+
+### Scripts and tests
+
+A script has nobody to ask and may still have to write. Name the connection it may change
+when you start the server:
+
+```sh
+quarry-mcp --standalone --allow-writes "Test shop"
+```
+
+- Changes on that connection then run **without asking**. Repeat the option for more
+  connections; there is no way to name all of them at once.
+- The connection must be saved before the server starts, its name must mean one connection,
+  and its safe mode must be "Run without asking". Otherwise the server stops with an error
+  that says why. A script that saves the connection itself does that in a first run.
+- Without `--standalone`, an open app is used instead, and it asks as always.
+- Do not put the option into the settings of an AI agent for data you care about.
+
+### What read-only covers
+
+Tools refuse statements that are not reads, and conditions or queries to explain that hold
+more than one statement. PostgreSQL, CockroachDB, YugabyteDB, MySQL, MariaDB, SQLite and
+ClickHouse connections are also in the server's own read-only mode, which stops a function
+that writes when a `SELECT` calls it. SQL Server, TiDB, Redis and MongoDB have no such mode,
+so there Quarry's check stands alone.
+
+With Full access in the app, a `SELECT` that calls a function which changes data counts as a
+read, so it runs without a question. For data that must never change, give the connection a
+database user that may only read. That is the one limit no client can get around.
 
 ## Limits: what AI tools can see
 
@@ -131,10 +162,24 @@ speaks newline-delimited JSON-RPC 2.0 over stdio and implements `initialize`, `p
   tools that would close or repoint a connection under your open tabs (`disconnect`,
   `save_connection`, `switch_database`) are not offered then.
 - **Otherwise** it opens saved connections itself, reading the same connections file
-  (`QUARRY_CONFIG_DIR` overrides the folder) and keychain entries as the app.
+  (`QUARRY_CONFIG_DIR` overrides the folder) and keychain entries as the app. Tools can only
+  read then ([why, and what scripts can do](#write-policy)).
 
-`quarry-mcp --attach [bridge.json]` requires the app, and `quarry-mcp --standalone` never
-attaches.
+The server looks for the app before each call, so you can open or close Quarry while an
+agent works. If the app closes during a call, that call is not repeated, because it may
+have run.
+
+| Option | |
+| --- | --- |
+| `--only <connection>` | Use only this connection (name or id; repeat for more) |
+| `--allow-writes <connection>` | While the app is closed, let tools change this one without asking |
+| `--standalone` | Never use the app |
+| `--attach [bridge.json]` | Use only the app, and fail when it is closed |
+
+An option it does not know is an error, so that a mistyped limit does not pass for none.
+
+`tools/list` marks each tool with MCP's `readOnlyHint` and `destructiveHint`. A client may
+use them to decide when to ask you; Quarry's own limits do not depend on that.
 
 ### How attaching works
 
@@ -149,7 +194,7 @@ Calls without the token are refused.
 | --- | --- |
 | `list_connections` | Saved and open connections, with driver, tag, safe mode and connected state |
 | `connect` / `disconnect` | Open or close a connection |
-| `save_connection` | Create or update a connection; the password goes to the keychain |
+| `save_connection` | Save a new connection; the password goes to the keychain. Saved ones cannot be changed by tools |
 | `list_databases` / `switch_database` | Databases on the server |
 | `list_schemas` | Schemas (PostgreSQL) |
 | `list_tables` | Tables, views, materialized views, functions, procedures and sequences |
@@ -173,8 +218,8 @@ numbers (exact decimals are strings) and binary data is a `0x…` string.
 ## Using the toolbox from code
 
 `Toolbox::new(store, sessions)` takes a `SessionManager`; `with_gate` sets the write policy
-(`SafeModeGate`, the default, or `ApprovalGate`, which sends each change to a channel for a
-person to answer). Give a model `Toolbox::tools()` as its tool definitions and send each
+(`UnattendedGate`, the default, which refuses changes but on the connections you give it, or
+`ApprovalGate`, which sends each change to a channel for a person to answer). Give a model `Toolbox::tools()` as its tool definitions and send each
 call to `Toolbox::call(name, args)`. `quarry_ai::assistant::Chat` is the complete agent loop
 the app uses, for all four backends.
 

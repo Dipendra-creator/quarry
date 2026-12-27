@@ -406,7 +406,7 @@ impl Preferences {
                     .w_full()
                     .gap(px(6.))
                     .child(hint(
-                        "Any MCP client (Claude Code, Codex, Cursor, …) can use Quarry's tools. While Quarry is open, they work on its open connections and their changes wait for your approval here.",
+                        "Any MCP client (Claude Code, Codex, Cursor, …) can use Quarry's tools. While Quarry is open, they work on its open connections and their changes wait for your approval here. While Quarry is closed, they can only read.",
                     ))
                     .child(
                         h_flex()

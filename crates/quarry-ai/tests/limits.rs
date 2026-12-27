@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use quarry_ai::bridge::{self, BridgeClient};
-use quarry_ai::{Scope, Toolbox};
+use quarry_ai::{Scope, Toolbox, UnattendedGate};
 use quarry_core::session::SessionManager;
 use quarry_core::store::ConnectionStore;
 use quarry_core::{AiAccess, ConnectionConfig, DriverKind, Session, SslMode};
@@ -298,7 +298,9 @@ async fn private_columns(mut c: ConnectionConfig, file: &str, setup: &str, attac
     session.set_read_only(false).await.unwrap();
     // The user's own statement, which history keeps.
     session.execute(&format!("UPDATE people SET secret = '{SECRET}' WHERE id = 1")).await.unwrap();
-    let tb = Toolbox::new(store(file, &[c]), sessions);
+    // Changes allowed too: private columns are kept from them as well.
+    let gate = UnattendedGate::allowing(vec![id.clone()]);
+    let tb = Toolbox::new(store(file, &[c]), sessions).with_gate(Arc::new(gate));
     let run = |tool: &'static str, mut args: Json| {
         args["connection"] = json!(id);
         tb.call(tool, args)

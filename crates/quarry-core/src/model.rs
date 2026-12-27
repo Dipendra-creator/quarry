@@ -314,7 +314,8 @@ impl Preset {
 }
 
 /// How much a connection asks before it sends queries. Every level except
-/// `Silent` asks the user before sending queries; AI tools treat them as read-only.
+/// `Silent` asks the user before sending queries. It is about the user's own
+/// queries: AI tools have a gate of their own.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SafeMode {

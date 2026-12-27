@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -21,6 +22,7 @@ pub struct PgDriver {
     client: Client,
     notices: Arc<Mutex<Vec<String>>>,
     tls: postgres_native_tls::MakeTlsConnector,
+    read_only: AtomicBool,
 }
 
 /// Kept between two looks; a loop can say something for every row.
@@ -83,7 +85,7 @@ impl PgDriver {
                 }
             }
         });
-        Ok(Self { kind: cfg.driver, client, notices, tls })
+        Ok(Self { kind: cfg.driver, client, notices, tls, read_only: AtomicBool::new(false) })
     }
 
     async fn strings(&self, sql: &str, params: &[&(dyn tokio_postgres::types::ToSql + Sync)]) -> Result<Vec<String>> {
@@ -311,8 +313,13 @@ impl Driver for PgDriver {
     }
 
     async fn set_read_only(&self, on: bool) -> Result<()> {
+        // First, so that no statement slips in between unprotected.
+        if on {
+            self.read_only.store(true, Ordering::SeqCst);
+        }
         let value = if on { "on" } else { "off" };
         self.client.batch_execute(&format!("SET default_transaction_read_only = {value}")).await?;
+        self.read_only.store(on, Ordering::SeqCst);
         Ok(())
     }
 
@@ -502,10 +509,19 @@ impl Driver for PgDriver {
         let start = Instant::now();
         // The text protocol has no column types; a prepare provides them when
         // the statement allows it (single statement without parameters).
-        let types: Option<Vec<Type>> = self
-            .client
-            .prepare(sql)
-            .await
+        //
+        // A query can switch the read-only setting off for the next one
+        // (`SELECT set_config(…)`), so it is set before each. Both go out
+        // together, which costs no extra round trip.
+        let read_only = async {
+            match self.read_only.load(Ordering::SeqCst) {
+                true => self.client.batch_execute("SET default_transaction_read_only = on").await,
+                false => Ok(()),
+            }
+        };
+        let (set, prepared) = futures_util::future::join(read_only, self.client.prepare(sql)).await;
+        set?;
+        let types: Option<Vec<Type>> = prepared
             .ok()
             .map(|st| st.columns().iter().map(|c| c.type_().clone()).collect());
         let messages = self.client.simple_query(sql).await?;
