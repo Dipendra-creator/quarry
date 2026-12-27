@@ -431,6 +431,11 @@ impl GridDelegate {
         }
     }
 
+    /// A value with line breaks, which a cell's one-line field would drop.
+    pub fn has_lines(&self, row: usize, col: usize) -> bool {
+        matches!(self.rows.get(row).map(|r| r.value(col)), Some(Value::Text(t)) if t.contains(['\n', '\r']))
+    }
+
     pub fn copy(&self, format: CopyFormat) -> Option<String> {
         let b = self.block()?;
         let rows: Vec<Vec<Value>> = b.rows().map(|r| self.rows[r].current()).collect();
@@ -480,6 +485,17 @@ impl GridDelegate {
             r.edits.remove(&col);
         } else {
             r.edits.insert(col, value);
+        }
+    }
+
+    /// Stages a value typed beside the grid. In a new row, a field that is left
+    /// as empty as it was is no value, so the database still gives it its default.
+    pub fn type_in(&mut self, row: usize, col: usize, value: Value) {
+        let Some(r) = self.rows.get_mut(row).filter(|r| self.editable && r.state != RowState::Deleted) else { return };
+        if value.is_null() && r.state == RowState::Inserted {
+            r.edits.remove(&col);
+        } else {
+            self.set_cell(row, col, value);
         }
     }
 
@@ -641,7 +657,16 @@ impl TableDelegate for GridDelegate {
         }
         // The library has drawn an arrow of its own choice; ours count.
         let table = cx.entity();
-        cx.defer(move |cx| table.update(cx, |t, cx| t.refresh(cx)));
+        let moved = self.complete;
+        cx.defer(move |cx| {
+            table.update(cx, |t, cx| {
+                // The selected place holds another row now.
+                if moved {
+                    t.clear_selection(cx);
+                }
+                t.refresh(cx)
+            })
+        });
     }
 
     fn render_td(&mut self, row_ix: usize, shown: usize, _: &mut Window, cx: &mut Context<TableState<Self>>) -> impl IntoElement {
@@ -924,7 +949,10 @@ pub fn go_to_found(table: &Grid, back: bool, cx: &mut App) {
 pub fn show_value(table: &Grid, window: &mut Window, cx: &mut App) {
     let d = table.read(cx).delegate();
     let Some((row, col)) = d.current() else { return };
-    let (name, value) = (d.columns[col].name.clone(), d.rows[row].value(col).clone());
+    let name = d.columns[col].name.clone();
+    // What is being typed there counts, though it is not staged yet.
+    let typed = d.editing.as_ref().filter(|ed| (ed.row, ed.col) == (row, col)).and_then(|ed| d.typed(ed, ed.input.read(cx).value().to_string()));
+    let value = typed.unwrap_or_else(|| d.rows[row].value(col).clone());
     let on = d.on_command.clone().filter(|_| d.can_edit(col) && d.rows[row].state != RowState::Deleted);
     let was_null = value.is_null();
     let table = table.clone();

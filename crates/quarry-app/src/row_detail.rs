@@ -1,8 +1,9 @@
 //! Right pane: every field of the selected row, editable for tables.
 //! Fields are multi-line and grow with their value,
 //! so long text, JSON and line breaks are shown whole.
+//! What is typed is staged at once: no click or key can leave it behind.
 
-use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::input::{Enter, IndentInline, Input, InputEvent, InputState, OutdentInline, Textarea, TextareaState};
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -22,9 +23,24 @@ struct Field {
     col: usize,
     name: String,
     type_name: String,
+    /// The value when the row was opened here.
     original: Value,
     editable: bool,
     input: Entity<TextareaState>,
+    _typed: Option<Subscription>,
+}
+
+impl Field {
+    /// What `text` means here: typing back what was there changes nothing,
+    /// and an empty field that was NULL still is.
+    fn value(&self, text: String) -> Value {
+        let same = if self.original.is_null() { text.is_empty() } else { self.original.display() == text };
+        if same { self.original.clone() } else { Value::Text(text) }
+    }
+
+    fn is_null(&self, cx: &App) -> bool {
+        self.original.is_null() && self.input.read(cx).value().is_empty()
+    }
 }
 
 /// Rows of a table that belong to the one shown, to be opened.
@@ -32,11 +48,17 @@ pub struct OpenLinked(pub TableRef, pub Vec<Filter>);
 
 impl EventEmitter<OpenLinked> for RowDetail {}
 
+/// Enter was pressed in a field: its edit is done.
+pub struct Done;
+
+impl EventEmitter<Done> for RowDetail {}
+
 pub struct RowDetail {
     snapshot: Option<RowSnapshot>,
     source: Option<CellSink>,
     fields: Vec<Field>,
     search: Entity<InputState>,
+    scroll: ScrollHandle,
     /// Rows of other tables that point to this one are looked for.
     show_linked: bool,
     /// Found tables, and how many rows each has once they are counted.
@@ -71,29 +93,41 @@ impl RowDetail {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search for field..."));
         let sub = cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify());
-        Self { snapshot: None, source: None, fields: vec![], search, show_linked: false, linked: None, looks: 0, _subs: vec![sub] }
+        Self { snapshot: None, source: None, fields: vec![], search, scroll: ScrollHandle::new(), show_linked: false, linked: None, looks: 0, _subs: vec![sub] }
     }
 
     pub fn set_row(&mut self, snapshot: Option<RowSnapshot>, source: Option<CellSink>, window: &mut Window, cx: &mut Context<Self>) {
-        self._subs.truncate(1);
-        self.fields.clear();
+        let same_row = match (&self.snapshot, &snapshot) {
+            (Some(a), Some(b)) => a.grid == b.grid && a.row == b.row,
+            _ => false,
+        };
+        let mut before = std::mem::take(&mut self.fields);
         if let Some(s) = &snapshot {
             for (col, (c, v)) in s.columns.iter().zip(&s.values).enumerate() {
                 let text = field_text(v, &c.type_name, s.editable);
+                let editable = s.editable && !s.readonly.contains(&col);
+                // A field that shows the value already stays, with its cursor.
+                let shown = |f: &Field| f.col == col && f.name == c.name && f.editable == editable && f.is_null(cx) == v.is_null() && f.input.read(cx).value() == text;
+                if let Some(i) = before.iter().position(shown).filter(|_| same_row) {
+                    self.fields.push(before.swap_remove(i));
+                    continue;
+                }
                 let rows = rows_for(&text);
                 let input = cx.new(|cx| {
-                    TextareaState::new(window, cx).rows(rows).placeholder(if v.is_null() { "NULL" } else { "" }).default_value(text)
+                    TextareaState::new(window, cx)
+                        .auto_grow(rows, MAX_ROWS)
+                        .submit_on_enter(true)
+                        .placeholder(if v.is_null() { "NULL" } else { "" })
+                        .default_value(text)
                 });
-                let editable = s.editable && !s.readonly.contains(&col);
-                if editable {
-                    // Enter makes a new line in a multi-line field; leaving it applies the edit.
-                    self._subs.push(cx.subscribe_in(&input, window, move |this, input, ev: &InputEvent, _, cx| {
-                        if matches!(ev, InputEvent::Blur) {
-                            this.commit_field(col, input.read(cx).value().to_string(), cx);
+                let typed = editable.then(|| {
+                    cx.subscribe(&input, move |this, input, ev: &InputEvent, cx| {
+                        if matches!(ev, InputEvent::Change) {
+                            this.typed(col, input.read(cx).value().to_string(), cx);
                         }
-                    }));
-                }
-                self.fields.push(Field { col, name: c.name.clone(), type_name: c.type_name.clone(), original: v.clone(), editable, input });
+                    })
+                });
+                self.fields.push(Field { col, name: c.name.clone(), type_name: c.type_name.clone(), original: v.clone(), editable, input, _typed: typed });
             }
         }
         self.snapshot = snapshot;
@@ -205,27 +239,53 @@ impl RowDetail {
         )
     }
 
-    fn commit_field(&mut self, col: usize, text: String, cx: &mut Context<Self>) {
+    fn typed(&mut self, col: usize, text: String, cx: &mut Context<Self>) {
         let (Some(snap), Some(source)) = (&self.snapshot, &self.source) else { return };
-        let Some(field) = self.fields.iter().find(|f| f.col == col) else { return };
-        let value = match &field.original {
-            Value::Null if text.is_empty() => return,
-            v if v.display() == text => return,
-            _ => Value::Text(text),
-        };
+        let Some(value) = self.fields.iter().find(|f| f.col == col).map(|f| f.value(text)) else { return };
         let row = snap.row;
         let source = source.clone();
         cx.defer(move |cx| source(row, col, value, cx));
     }
+
+    /// Where a field is, to click it.
+    #[cfg(all(test, feature = "ui-tests"))]
+    pub fn place(&self, col: usize, cx: &App) -> Point<Pixels> {
+        self.fields.iter().find(|f| f.col == col).map(|f| f.input.read(cx).input_bounds().center()).expect("a field of the selected row")
+    }
+
+    #[cfg(all(test, feature = "ui-tests"))]
+    pub fn text(&self, col: usize, cx: &App) -> Option<String> {
+        self.fields.iter().find(|f| f.col == col).map(|f| f.input.read(cx).value().to_string())
+    }
+
+    /// The fields whose names fit what is searched for.
+    fn found(&self, cx: &App) -> Vec<&Field> {
+        let q = self.search.read(cx).value().to_lowercase();
+        self.fields.iter().filter(|f| q.is_empty() || f.name.to_lowercase().contains(&q)).collect()
+    }
+
+    /// Goes to the next field that can be edited, or to the one before.
+    fn next_field(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let found = self.found(cx);
+        let Some(at) = found.iter().position(|f| f.input.read(cx).focus_handle(cx).is_focused(window)) else { return };
+        let n = found.len();
+        let step = if back { n - 1 } else { 1 };
+        let next = (1..=n).map(|i| (at + i * step) % n).find(|i| found[*i].editable);
+        cx.stop_propagation();
+        if let Some(i) = next {
+            window.focus(&found[i].input.read(cx).focus_handle(cx), cx);
+            self.scroll.scroll_to_item(i);
+        }
+    }
 }
 
 impl Render for RowDetail {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = cx.palette().clone();
         if self.snapshot.is_none() {
             return v_flex().size_full().bg(p.window_secondary).child(placeholder("No row selected", cx));
         }
-        let q = self.search.read(cx).value().to_lowercase();
+        let typing = self.fields.iter().any(|f| f.editable && f.input.read(cx).focus_handle(cx).is_focused(window));
         v_flex()
             .size_full()
             .bg(p.window_secondary)
@@ -238,8 +298,14 @@ impl Render for RowDetail {
                     .pb(px(8.))
                     .gap(px(10.))
                     .overflow_y_scroll()
-                    .children(self.fields.iter().filter(|f| q.is_empty() || f.name.to_lowercase().contains(&q)).map(|f| {
-                        let null = f.original.is_null() && f.input.read(cx).value().is_empty();
+                    .track_scroll(&self.scroll)
+                    // Shift+Enter is a new line, which the field makes itself.
+                    .on_action(cx.listener(|_, _: &Enter, _, cx| cx.emit(Done)))
+                    // Tab goes from field to field, as in a form.
+                    .capture_action(cx.listener(|r, _: &IndentInline, window, cx| r.next_field(false, window, cx)))
+                    .capture_action(cx.listener(|r, _: &OutdentInline, window, cx| r.next_field(true, window, cx)))
+                    .children(self.found(cx).into_iter().map(|f| {
+                        let null = f.is_null(cx);
                         v_flex()
                             .gap(px(3.))
                             .child(
@@ -254,6 +320,9 @@ impl Render for RowDetail {
                             .child(Textarea::new(&f.input).xsmall().readonly(!f.editable))
                     })),
             )
+            .when(typing, |d| {
+                d.child(div().px(px(8.)).py(px(5.)).border_t_1().border_color(p.separator).text_size(px(11.)).text_color(p.secondary_text).child("Enter when done, Shift+Enter for a new line"))
+            })
             .children(self.render_linked(cx))
     }
 }

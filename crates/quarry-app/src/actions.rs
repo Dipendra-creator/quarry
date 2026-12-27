@@ -310,10 +310,11 @@ fn everywhere_but(contexts: &[&str]) -> Option<String> {
     (!contexts.is_empty()).then(|| contexts.iter().map(|c| format!("!({c})")).collect::<Vec<_>>().join(" && "))
 }
 
-/// Selecting and copying cells, the same keys as in any spreadsheet.
+/// Selecting and copying cells, the same keys as in any spreadsheet. While a
+/// cell is being typed in, the keys that also write text belong to its field.
 fn grid_keys() -> Vec<KeyBinding> {
     let main = if MAC { "cmd" } else { "ctrl" };
-    let on = Some("DataTable");
+    let on = Some("DataTable && !Input");
     vec![
         KeyBinding::new(&format!("{main}-c"), CopyCells, on),
         KeyBinding::new(&format!("{main}-v"), PasteCells, on),
@@ -322,7 +323,7 @@ fn grid_keys() -> Vec<KeyBinding> {
         KeyBinding::new("shift-down", ExtendDown, on),
         KeyBinding::new("shift-left", ExtendLeft, on),
         KeyBinding::new("shift-right", ExtendRight, on),
-        KeyBinding::new("alt-down", PickValue, on),
+        KeyBinding::new("alt-down", PickValue, Some("DataTable")),
         KeyBinding::new("space", ViewValue, on),
     ]
 }
@@ -518,6 +519,18 @@ mod tests {
         ids.sort();
         ids.dedup();
         assert_eq!(ids.len(), SHORTCUTS.len(), "ids are unique");
+    }
+
+    #[::core::prelude::v1::test]
+    fn grid_keys_leave_typing_alone() {
+        let context = |names: &[&str]| names.iter().map(|n| gpui_kit::KeyContext::parse(n).unwrap()).collect::<Vec<_>>();
+        let keymap = gpui_kit::Keymap::new(grid_keys());
+        let bound = |key: &str, names: &[&str]| !keymap.bindings_for_input(&[Keystroke::parse(key).unwrap()], &context(names)).0.is_empty();
+        let copy = if MAC { "cmd-c" } else { "ctrl-c" };
+        for key in ["space", "shift-left", copy] {
+            assert!(bound(key, &["DataView", "DataTable"]), "{key} on a selected cell");
+            assert!(!bound(key, &["DataView", "DataTable", "Input"]), "{key} while typing in a cell");
+        }
     }
 
     #[::core::prelude::v1::test]

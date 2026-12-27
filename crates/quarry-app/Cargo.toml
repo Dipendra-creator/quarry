@@ -9,6 +9,10 @@ license.workspace = true
 name = "quarry"
 path = "src/main.rs"
 
+[features]
+# Tests that type and click in a window nobody sees; they build GPUI once more.
+ui-tests = ["dep:gpui-pre"]
+
 [build-dependencies]
 embed-resource = "3"
 
@@ -23,4 +27,6 @@ lsp-types = { version = "0.97", features = ["proposed"] }
 gpui-kit = { version = "0.8.0", features = ["tree-sitter-sql"] }
 reqwest = { version = "0.13", default-features = false, features = ["native-tls"] }
 sha2 = "0.10"
+# Only for `ui-tests`: the version gpui-kit uses, with its test window.
+gpui-pre = { version = "0.3.9", optional = true, features = ["test-support"] }
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }

@@ -17,6 +17,13 @@ python3 packaging/verify.py --platform macos --arch arm64
 python3 packaging/release.py package --platform macos --arch arm64
 ```
 
+After a change to editing in tables or in the row detail pane, also run the tests that
+type and click in the app's window. They need no screen, and build GPUI once more:
+
+```sh
+cargo test -p quarry-app --features ui-tests
+```
+
 Use `--platform linux` on Linux, `--arch x64` for Intel/AMD, and `python` instead
 of `python3` on Windows. On Windows, use
 `packaging/windows/build-installer.ps1` for the build: it links the static C runtime

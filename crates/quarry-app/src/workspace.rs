@@ -481,6 +481,11 @@ impl ConnWorkspace {
                 let item = Item { table: table.clone(), kind: quarry_core::ItemKind::Table, comment: None };
                 w.open_item(item, filters.clone(), true, window, cx);
             }),
+            cx.subscribe_in(&row_detail, window, |w, _, _: &crate::row_detail::Done, window, cx| match w.active_tab.and_then(|i| w.tabs.get(i)).map(|t| &t.content) {
+                Some(TabContent::Data(d)) => d.clone().update(cx, |d, cx| d.focus_rows(window, cx)),
+                Some(TabContent::Query(q)) => q.clone().update(cx, |q, cx| q.focus_rows(window, cx)),
+                _ => {}
+            }),
         ];
         Self {
             session,
@@ -669,7 +674,7 @@ impl ConnWorkspace {
             DataViewEvent::Log(sql) => this.log(sql.clone(), cx),
             DataViewEvent::RowSelected(snap) => {
                 let view = view.downgrade();
-                let sink: crate::data_view::CellSink = std::rc::Rc::new(move |r, c, v, cx| _ = view.update(cx, |d, cx| d.set_cell(crate::data_view::Grid::Data, r, c, v, cx)));
+                let sink: crate::data_view::CellSink = std::rc::Rc::new(move |r, c, v, cx| _ = view.update(cx, |d, cx| d.type_in(r, c, v, cx)));
                 this.show_row(snap.clone(), Some(sink), window, cx)
             }
             DataViewEvent::OpenTable(item, filters) => this.open_item(item.clone(), filters.clone(), true, window, cx),
@@ -753,7 +758,7 @@ impl ConnWorkspace {
             }
             QueryEvent::RowSelected(snap) => {
                 let editor = editor.downgrade();
-                let sink: crate::data_view::CellSink = std::rc::Rc::new(move |r, c, v, cx| _ = editor.update(cx, |e, cx| e.stage(vec![(r, c, v)], cx)));
+                let sink: crate::data_view::CellSink = std::rc::Rc::new(move |r, c, v, cx| _ = editor.update(cx, |e, cx| e.type_in(r, c, v, cx)));
                 this.show_row(snap.clone(), Some(sink), window, cx)
             }
             QueryEvent::Changed => cx.notify(),
@@ -1638,6 +1643,9 @@ fn outside(at: Point<Pixels>, window: Size<Pixels>) -> bool {
 
 #[allow(dead_code)]
 fn _kind(_: ItemKind) {}
+
+#[cfg(all(test, feature = "ui-tests"))]
+mod editing_tests;
 
 #[cfg(test)]
 mod tests {

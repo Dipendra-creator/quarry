@@ -72,6 +72,8 @@ pub fn operators(driver: quarry_core::DriverKind) -> Vec<FilterOp> {
 /// The selected row, for the right-hand detail pane.
 #[derive(Clone)]
 pub struct RowSnapshot {
+    /// The grid it is a row of.
+    pub grid: EntityId,
     pub row: usize,
     pub columns: Vec<ResultColumn>,
     pub values: Vec<Value>,
@@ -82,7 +84,7 @@ pub struct RowSnapshot {
     pub of: Option<(Arc<Session>, TableRef)>,
 }
 
-/// Takes a value typed in the pane at the right: its row, column and text.
+/// Takes a value while it is typed in the pane at the right: its row, column and text.
 pub type CellSink = std::rc::Rc<dyn Fn(usize, usize, Value, &mut App)>;
 
 pub enum DataViewEvent {
@@ -303,7 +305,7 @@ impl DataView {
     pub fn snapshot(&self, row: usize, cx: &App) -> Option<RowSnapshot> {
         let d = self.table.read(cx).delegate();
         let r = d.rows.get(row)?;
-        Some(RowSnapshot { row, columns: d.columns.clone(), values: r.current(), editable: d.editable && r.state != RowState::Deleted, readonly: vec![], of: (self.session.kind().is_relational() && r.state != RowState::Inserted).then(|| (self.session.clone(), self.table_ref())) })
+        Some(RowSnapshot { grid: self.table.entity_id(), row, columns: d.columns.clone(), values: r.current(), editable: d.editable && r.state != RowState::Deleted, readonly: vec![], of: (self.session.kind().is_relational() && r.state != RowState::Inserted).then(|| (self.session.clone(), self.table_ref())) })
     }
 
     fn selected_row(&self, grid: Grid, cx: &App) -> Option<usize> {
@@ -730,9 +732,29 @@ impl DataView {
         });
         cx.emit(DataViewEvent::Changed);
         if grid == Grid::Data {
-            let snap = self.snapshot(row, cx);
-            cx.emit(DataViewEvent::RowSelected(snap));
+            self.show_selected(cx);
         }
+    }
+
+    /// Stages what is being typed in the pane at the right, which shows it already.
+    pub fn type_in(&mut self, row: usize, col: usize, value: Value, cx: &mut Context<Self>) {
+        self.table.update(cx, |t, cx| {
+            t.delegate_mut().type_in(row, col, value);
+            cx.notify();
+        });
+        cx.emit(DataViewEvent::Changed);
+    }
+
+    /// Where the arrow keys go from cell to cell.
+    pub fn focus_rows(&self, window: &mut Window, cx: &mut App) {
+        window.focus(&self.table.focus_handle(cx), cx);
+    }
+
+    /// Shows the selected row in the pane at the right as it is now. A click on
+    /// another row ends an edit too, so it need not be the row that was edited.
+    fn show_selected(&self, cx: &mut Context<Self>) {
+        let snap = self.selected_row(Grid::Data, cx).and_then(|r| self.snapshot(r, cx));
+        cx.emit(DataViewEvent::RowSelected(snap));
     }
 
     fn edit_cell(&mut self, grid: Grid, row: usize, col: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -742,6 +764,9 @@ impl DataView {
         }
         if self.editing.is_some() {
             self.finish_edit(true, window, cx);
+        }
+        if t.read(cx).delegate().has_lines(row, col) {
+            return crate::grid::show_value(&t, window, cx);
         }
         let current = t.read(cx).delegate().rows.get(row).map(|r| r.value(col).as_edit_text().unwrap_or_default());
         let Some(current) = current else { return };
@@ -768,6 +793,10 @@ impl DataView {
         }) else {
             return;
         };
+        // A click elsewhere has moved the focus already.
+        if ed.input.read(cx).focus_handle(cx).is_focused(window) {
+            window.focus(&self.focus, cx);
+        }
         if commit {
             let text = ed.input.read(cx).value().to_string();
             let value = t.read(cx).delegate().typed(&ed, text);
@@ -775,7 +804,6 @@ impl DataView {
                 self.set_cell(grid, ed.row, ed.col, value, cx);
             }
         }
-        window.focus(&self.focus, cx);
     }
 
     /// "+ Row" / "+ Column" / "+ Index".
@@ -890,6 +918,9 @@ impl DataView {
             cx.notify();
         });
         cx.emit(DataViewEvent::Changed);
+        if grid == Grid::Data {
+            self.show_selected(cx);
+        }
     }
 
     pub fn delete_selected(&mut self, _: &mut Window, cx: &mut Context<Self>) {
@@ -910,6 +941,7 @@ impl DataView {
             });
         }
         cx.emit(DataViewEvent::Changed);
+        self.show_selected(cx);
     }
 
     /// Staged structure edits as changes the core turns into ALTER statements.

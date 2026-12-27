@@ -145,9 +145,39 @@ impl QueryEditor {
     /// Stages new values in the result in view. Cells that have no row of
     /// their table, as after an outer join, are left alone.
     pub fn stage(&mut self, cells: Vec<(usize, usize, Value)>, cx: &mut Context<Self>) {
+        self.type_all(cells, cx);
+        self.show_selected(cx);
+    }
+
+    #[cfg(all(test, feature = "ui-tests"))]
+    pub fn table_in_view(&self) -> Option<Entity<gpui_kit::component::table::TableState<crate::grid::GridDelegate>>> {
+        self.results.get(self.active)?.table.clone()
+    }
+
+    /// Where the arrow keys go from cell to cell.
+    pub fn focus_rows(&self, window: &mut Window, cx: &mut App) {
+        if let Some(table) = self.results.get(self.active).and_then(|t| t.table.as_ref()) {
+            window.focus(&table.focus_handle(cx), cx);
+        }
+    }
+
+    /// Shows the selected row in the pane at the right as it is now. A click on
+    /// another row ends an edit too, so it need not be the row that was edited.
+    fn show_selected(&self, cx: &mut Context<Self>) {
+        let table = self.results.get(self.active).and_then(|t| t.table.as_ref()).map(|t| t.read(cx));
+        let row = table.and_then(|t| t.selected_cell().map(|c| c.0).or(t.selected_row()));
+        let snap = row.and_then(|r| self.snapshot(r, cx));
+        cx.emit(QueryEvent::RowSelected(snap));
+    }
+
+    /// Stages what is being typed in the pane at the right, which shows it already.
+    pub fn type_in(&mut self, row: usize, col: usize, value: Value, cx: &mut Context<Self>) {
+        self.type_all(vec![(row, col, value)], cx);
+    }
+
+    fn type_all(&mut self, cells: Vec<(usize, usize, Value)>, cx: &mut Context<Self>) {
         let Some(tab) = self.results.get(self.active) else { return };
         let (Some(table), Editing::Yes(origins)) = (&tab.table, &tab.editing) else { return };
-        let row = cells.first().map(|c| c.0);
         table.update(cx, |t, cx| {
             let d = t.delegate_mut();
             let fits: Vec<_> = cells.into_iter().filter(|(r, c, v)| d.rows.get(*r).is_some_and(|row| origins.changes(&row.original, &[(*c, v.clone())]).is_ok())).collect();
@@ -155,10 +185,6 @@ impl QueryEditor {
             cx.notify();
         });
         cx.emit(QueryEvent::Changed);
-        if let Some(row) = row {
-            let snap = self.snapshot(row, cx);
-            cx.emit(QueryEvent::RowSelected(snap));
-        }
         cx.notify();
     }
 
@@ -172,6 +198,9 @@ impl QueryEditor {
         let Some(r) = d.rows.get(row).filter(|r| d.can_edit(col) && r.state != RowState::Deleted) else { return };
         if let Err(why) = origins.changes(&r.original, &[(col, Value::Null)]) {
             return prompt::info("Nothing to edit", &why, window, cx);
+        }
+        if d.has_lines(row, col) {
+            return crate::grid::show_value(&table, window, cx);
         }
         let current = r.value(col).as_edit_text().unwrap_or_default();
         let input = cx.new(|cx| InputState::new(window, cx).default_value(current));
@@ -193,6 +222,10 @@ impl QueryEditor {
         for table in self.results.iter().filter_map(|t| t.table.clone()) {
             table.update(cx, |t, cx| {
                 if let Some(ed) = t.delegate_mut().editing.take() {
+                    // A click elsewhere has moved the focus already.
+                    if ed.input.read(cx).focus_handle(cx).is_focused(window) {
+                        window.focus(&self.focus, cx);
+                    }
                     let text = ed.input.read(cx).value().to_string();
                     typed = t.delegate().typed(&ed, text).map(|v| (ed.row, ed.col, v));
                     cx.notify();
@@ -201,7 +234,6 @@ impl QueryEditor {
         }
         if let Some(cell) = typed {
             self.stage(vec![cell], cx);
-            window.focus(&self.focus, cx);
         }
     }
 
@@ -254,6 +286,7 @@ impl QueryEditor {
             });
         }
         cx.emit(QueryEvent::Changed);
+        self.show_selected(cx);
         cx.notify();
     }
 

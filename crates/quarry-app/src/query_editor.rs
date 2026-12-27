@@ -263,6 +263,7 @@ impl QueryEditor {
                 if this.show != Show::Chart {
                     this.show = Show::Message;
                 }
+                cx.emit(QueryEvent::RowSelected(None));
                 cx.notify();
             });
         })
@@ -505,6 +506,7 @@ Find the cause and give me a corrected query:
                                     let widths: Vec<Pixels> = widths.iter().map(|w| *w / scale).collect();
                                     t.update(cx, |t, _| t.delegate_mut().keep_widths(&widths));
                                 }
+                                TableEvent::ClearSelection => cx.emit(QueryEvent::RowSelected(None)),
                                 _ => {}
                             }
                         }));
@@ -542,10 +544,11 @@ Find the cause and give me a corrected query:
     /// A row of the result in view, for the pane at the right.
     pub(crate) fn snapshot(&self, row: usize, cx: &App) -> Option<RowSnapshot> {
         let tab = self.results.get(self.active)?;
-        let d = tab.table.as_ref()?.read(cx).delegate();
+        let table = tab.table.as_ref()?;
+        let d = table.read(cx).delegate();
         let r = d.rows.get(row)?;
         let readonly = if d.editable { d.readonly_cols.clone() } else { (0..d.columns.len()).collect() };
-        Some(RowSnapshot { row, columns: d.columns.clone(), values: r.current(), editable: d.editable && r.state != crate::grid::RowState::Deleted, readonly, of: None })
+        Some(RowSnapshot { grid: table.entity_id(), row, columns: d.columns.clone(), values: r.current(), editable: d.editable && r.state != crate::grid::RowState::Deleted, readonly, of: None })
     }
 
     /// Opens the field that looks for a text in the result, or goes to it.
@@ -1094,6 +1097,8 @@ Find the cause and give me a corrected query:
                         };
                         e.make_chart(cx);
                         e.look_for_origins(cx);
+                        // The pane at the right shows a row of the result that was in view.
+                        cx.emit(QueryEvent::RowSelected(None));
                         cx.notify();
                     }))
                     .context_menu({
