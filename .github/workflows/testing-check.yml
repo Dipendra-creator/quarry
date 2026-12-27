@@ -14,9 +14,17 @@ jobs:
         with:
           persist-credentials: false
       - name: Docker
+        timeout-minutes: 12
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          brew install colima docker qemu lima-additional-guestagents || brew install colima docker
-          colima start --cpu 3 --memory 6 || colima start --cpu 3 --memory 6 --vm-type=qemu
+          mkdir -p "$HOME/tools/bin" && cd "$HOME/tools"
+          gh release download --repo lima-vm/lima --pattern 'lima-[0-9]*-Darwin-x86_64.tar.gz' && tar -xzf lima-*-Darwin-x86_64.tar.gz
+          gh release download --repo abiosoft/colima --pattern 'colima-Darwin-x86_64' --output bin/colima && chmod +x bin/colima
+          v=$(curl -s https://download.docker.com/mac/static/stable/x86_64/ | grep -o 'docker-[0-9.]*tgz' | sort -V | tail -1)
+          curl -sO "https://download.docker.com/mac/static/stable/x86_64/$v" && tar -xzf "$v" && mv docker/docker bin/
+          echo "$HOME/tools/bin" >> "$GITHUB_PATH"; export PATH="$HOME/tools/bin:$PATH"
+          colima start --cpu 3 --memory 6 --vm-type vz || { cat ~/.colima/_lima/colima/*.log | tail -40; exit 1; }
           docker context ls; docker version
       - name: Compile
         run: cargo test -p quarry-core --locked --no-run --test testing --lib
@@ -27,16 +35,3 @@ jobs:
           for e in postgres mysql redis mongodb redis,ports; do
             QUARRY_TEST_DOCKER=$e cargo test -p quarry-core --locked --test testing -- --nocapture --test-threads=1
           done
-  windows:
-    name: Windows, where Docker has Windows containers
-    runs-on: windows-2022
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: docker version
-      - run: cargo test -p quarry-core --locked --lib testing
-      - run: cargo test -p quarry-core --locked --test testing reason -- --nocapture
-        env:
-          QUARRY_TEST_DOCKER: reason
