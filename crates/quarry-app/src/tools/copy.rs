@@ -109,7 +109,7 @@ impl Copy {
             let r = db(async move { session.list_items(schema.as_deref()).await }).await;
             let _ = this.update(cx, |v, cx| {
                 match r {
-                    Ok(items) => v.tables = items.into_iter().filter(|i| i.kind == ItemKind::Table).map(|i| i.table).collect(),
+                    Ok(items) => v.tables = items.into_iter().filter(|i| i.kind == ItemKind::Table && !quarry_core::versions::is_own(&i.table)).map(|i| i.table).collect(),
                     Err(e) => v.error = Some(format!("{e:#}")),
                 }
                 cx.notify();

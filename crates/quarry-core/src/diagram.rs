@@ -68,7 +68,7 @@ pub struct Diagram {
 pub async fn load(session: &Session, schema: Option<&str>) -> Result<Diagram> {
     let mut tables = vec![];
     for item in session.list_items(schema).await? {
-        if item.kind == ItemKind::Table {
+        if item.kind == ItemKind::Table && !crate::versions::is_own(&item.table) {
             tables.push(session.structure(&item.table).await?);
         }
     }

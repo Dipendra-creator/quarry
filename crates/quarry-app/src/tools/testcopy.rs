@@ -66,7 +66,7 @@ impl TestCopy {
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let r = db(async move {
-                let tables: Vec<_> = session.list_items(schema.as_deref()).await?.into_iter().filter(|i| i.kind == ItemKind::Table).map(|i| i.table).collect();
+                let tables: Vec<_> = session.list_items(schema.as_deref()).await?.into_iter().filter(|i| i.kind == ItemKind::Table && !quarry_core::versions::is_own(&i.table)).map(|i| i.table).collect();
                 testcopy::suggest(&session, &tables).await
             })
             .await;

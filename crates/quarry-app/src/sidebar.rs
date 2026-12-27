@@ -32,6 +32,8 @@ pub enum SidebarEvent {
     /// A file of the folder of SQL files.
     OpenPath(std::path::PathBuf),
     ShowDdl(Item),
+    /// Earlier versions of a table's rows.
+    History(Item),
     Log(String),
     /// The current schema changed: title bar and editors follow it.
     SchemaChanged,
@@ -578,6 +580,7 @@ impl Sidebar {
                 let read_only = self.session.read_only();
                 let can_clone = self.session.kind().is_relational();
                 let can_fill = can_clone;
+                let has_history = self.session.no_versions().is_none();
                 let can_rename = can_clone && self.session.rename_sql(&item, "another name").is_ok();
                 h_flex()
                     .id(SharedString::from(format!("item-{key}-{:?}", item.kind)))
@@ -641,6 +644,7 @@ impl Sidebar {
                         let m = if key || !item.kind.has_rows() { m } else { m.item(ev("Open structure", SidebarEvent::OpenStructure)) };
                         let m = m
                             .item(ev(if key { "Show as commands" } else { "Show DDL" }, SidebarEvent::ShowDdl))
+                            .when(has_history && item.kind == ItemKind::Table && !quarry_core::versions::is_own(&item.table), |m| m.item(ev("Change history...", SidebarEvent::History)))
                             .item(PopupMenuItem::new("Copy name").on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(name.clone()))));
                         // Import, truncate and delete only with full access.
                         if read_only {

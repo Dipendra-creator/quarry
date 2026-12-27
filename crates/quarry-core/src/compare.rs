@@ -88,6 +88,7 @@ fn same_link(a: &ForeignKeyInfo, b: &ForeignKeyInfo) -> bool {
 /// automatic numbers: those come and go with the column.
 async fn items(s: &Session, schema: Option<&str>) -> Result<Vec<Item>> {
     let mut items = s.list_items(schema).await?;
+    items.retain(|i| !crate::versions::is_own(&i.table));
     if s.kind().is_postgres() {
         let sql = "SELECT n.nspname::text, c.relname::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
                    JOIN pg_depend d ON d.objid = c.oid AND d.classid = 'pg_class'::regclass AND d.deptype IN ('a', 'i') WHERE c.relkind = 'S'";

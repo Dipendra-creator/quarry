@@ -93,6 +93,8 @@ pub enum DataViewEvent {
     Log(String),
     RowSelected(Option<RowSnapshot>),
     OpenTable(Item, Vec<Filter>),
+    /// The change history of the table, or of one row by its key.
+    OpenHistory(Option<quarry_core::changes::ColumnValues>),
     OpenSql(String),
     /// Show this item as documents (MongoDB, Redis) instead.
     ShowDocuments,
@@ -672,6 +674,7 @@ impl DataView {
             GridCommand::Duplicate => self.duplicate_rows(grid, cx),
             GridCommand::Delete => self.delete_rows(grid, cx),
             GridCommand::OpenReference(r, c) => self.open_reference(r, c, cx),
+            GridCommand::History(r) => self.row_history(r, cx),
             GridCommand::Summary(c) if grid == Grid::Data => self.summary(c, window, cx),
             GridCommand::Arranged if grid == Grid::Data => self.save_look(cx),
             GridCommand::Summary(_) | GridCommand::Arranged => {}
@@ -820,6 +823,16 @@ impl DataView {
     fn selected_rows(&self, grid: Grid, cx: &App) -> Vec<usize> {
         let block = self.grid(grid).and_then(|t| t.read(cx).delegate().block());
         block.map(|b| b.rows().collect()).unwrap_or_else(|| self.selected_row(grid, cx).into_iter().collect())
+    }
+
+    fn row_history(&mut self, row: usize, cx: &mut Context<Self>) {
+        let pk = self.structure.as_ref().map(|s| s.primary_key()).unwrap_or_default();
+        let d = self.table.read(cx).delegate();
+        let Some(r) = d.rows.get(row) else { return };
+        let columns: Vec<String> = d.columns.iter().map(|c| c.name.clone()).collect();
+        // What is staged is not in the database yet, so by the key it has there.
+        let (key, kind) = quarry_core::changes::row_key(&columns, &r.original, &pk);
+        cx.emit(DataViewEvent::OpenHistory((kind == quarry_core::KeyKind::PrimaryKey).then_some(key)));
     }
 
     fn duplicate_rows(&mut self, grid: Grid, cx: &mut Context<Self>) {

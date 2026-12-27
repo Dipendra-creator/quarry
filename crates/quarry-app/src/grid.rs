@@ -66,6 +66,8 @@ pub enum GridCommand {
     Duplicate,
     Delete,
     OpenReference(usize, usize),
+    /// The earlier versions of a row.
+    History(usize),
     /// What the values of a column are.
     Summary(usize),
     /// Columns were pinned, hidden or shown, or a width was set.
@@ -142,6 +144,8 @@ pub struct GridDelegate {
     /// Rows can be added and deleted too, not only changed.
     pub whole_rows: bool,
     pub can_delete: bool,
+    /// Whether earlier versions of its rows can be looked for.
+    pub has_history: bool,
     pub editing: Option<CellEditor>,
     /// Columns that reference another table (shown with an arrow).
     pub references: Vec<bool>,
@@ -181,6 +185,7 @@ impl GridDelegate {
             editable: false,
             whole_rows: true,
             can_delete: true,
+            has_history: false,
             editing: None,
             references: vec![],
             numeric: vec![],
@@ -764,6 +769,7 @@ fn fill_menu(table: &Grid, menu: PopupMenu, window: &mut Window, cx: &mut Contex
     let sql = d.origin.as_ref().is_some_and(|o| o.kind.is_sql());
     let list = d.lists.get(col) == Some(&true);
     let (whole, delete) = (d.editable && d.whole_rows, d.editable && d.can_delete);
+    let has_history = d.has_history && d.rows.get(row).is_some_and(|r| r.state != RowState::Inserted);
     let (editable, references, on) = (d.can_edit(col), d.references.get(col).copied().unwrap_or(false), d.on_command.clone());
     let copy = |format: CopyFormat, table: Grid| {
         move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
@@ -805,6 +811,9 @@ fn fill_menu(table: &Grid, menu: PopupMenu, window: &mut Window, cx: &mut Contex
     };
     if references {
         menu = menu.item(item("Open referenced row", Rc::new(move || GridCommand::OpenReference(row, col))));
+    }
+    if has_history {
+        menu = menu.item(item("History of this row...", Rc::new(move || GridCommand::History(row))));
     }
     if editable {
         menu = menu

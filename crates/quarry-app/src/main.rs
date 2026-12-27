@@ -28,6 +28,7 @@ mod result_edits;
 mod risk;
 mod row_detail;
 mod saved_changes;
+mod change_history;
 mod shortcuts;
 mod sidebar;
 mod state;

@@ -70,6 +70,10 @@ pub async fn readable_table(s: &Session, table: &TableRef) -> Result<TableStruct
             bail!("this connection has private columns, so tools cannot read the system schema {schema}");
         }
     }
+    // It holds old values of every column, private ones too.
+    if quarry_core::versions::is_own(table) {
+        bail!("this connection has private columns, so tools cannot read the change history kept in {}", table.qualified());
+    }
     let items = s.list_items(table.schema.as_deref()).await?;
     let found: Vec<_> = items.iter().filter(|i| i.kind.has_rows() && i.table.name.eq_ignore_ascii_case(&table.name)).collect();
     match found.as_slice() {

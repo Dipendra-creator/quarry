@@ -596,6 +596,7 @@ impl ConnWorkspace {
             SidebarEvent::OpenSql { title, sql, saved_id } => {
                 self.open_sql(title.clone(), sql.clone(), saved_id.clone(), window, cx)
             }
+            SidebarEvent::History(item) => crate::change_history::open(self.session.clone(), cx.entity().downgrade(), item.table.clone(), None, window, cx),
             SidebarEvent::ShowDdl(item) => self.show_ddl(item.clone(), window, cx),
             SidebarEvent::Log(sql) => self.log(sql.clone(), cx),
             SidebarEvent::SchemaChanged => {
@@ -672,6 +673,10 @@ impl ConnWorkspace {
                 this.show_row(snap.clone(), Some(sink), window, cx)
             }
             DataViewEvent::OpenTable(item, filters) => this.open_item(item.clone(), filters.clone(), true, window, cx),
+            DataViewEvent::OpenHistory(key) => {
+                let table = view.read(cx).item.table.clone();
+                crate::change_history::open(this.session.clone(), cx.entity().downgrade(), table, key.clone(), window, cx);
+            }
             DataViewEvent::OpenSql(sql) => this.open_sql("Query".into(), sql.clone(), None, window, cx),
             DataViewEvent::ShowDocuments => {
                 if view.read(cx).has_changes(cx) {

@@ -50,6 +50,7 @@ pub mod types;
 pub mod undo;
 pub mod users;
 pub mod value;
+pub mod versions;
 pub mod workbench;
 
 pub use changes::{KeyKind, RowChange};
