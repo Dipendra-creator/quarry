@@ -25,6 +25,9 @@ pub struct Source {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Origins {
+    /// Every table the query reads.
+    pub reads: Vec<TableRef>,
+    /// The ones whose rows can be told apart.
     pub sources: Vec<Source>,
     /// Per column of the result, its table in `sources` and its name there.
     /// `None` cannot be edited.
@@ -40,6 +43,12 @@ impl Origins {
             [one] => Some(one),
             _ => None,
         }
+    }
+
+    /// Whether the query reads `table`. Goes by the name alone, as the same
+    /// table can be written with its schema or without.
+    pub fn shows(&self, table: &TableRef) -> bool {
+        self.reads.iter().any(|t| t.name.eq_ignore_ascii_case(&table.name))
     }
 
     pub fn can_edit(&self, column: usize) -> bool {
@@ -214,7 +223,7 @@ pub async fn origins(session: &Session, statement: &str, columns: &[ResultColumn
         return Err("The columns of this result cannot be traced back to a table.".into());
     }
     let computed = |o: &Option<_>| o.is_none().then(|| "This value is computed by the query, so there is nothing to change.".to_string());
-    let mut out = Origins { sources: vec![], columns: vec![None; columns.len()], why: traced.iter().map(computed).collect() };
+    let mut out = Origins { reads: tables.iter().map(|t| t.0.clone()).collect(), sources: vec![], columns: vec![None; columns.len()], why: traced.iter().map(computed).collect() };
     let mut last = String::new();
     for (i, (table, _)) in tables.into_iter().enumerate() {
         let key = known[i].primary_key();
@@ -293,6 +302,7 @@ mod tests {
     fn changes_go_to_their_tables() {
         let t = |n: &str| TableRef::new(None, n);
         let o = Origins {
+            reads: vec![t("orders"), t("customers"), t("regions")],
             sources: vec![Source { table: t("orders"), key: vec![("id".into(), 0)] }, Source { table: t("customers"), key: vec![("id".into(), 2)] }],
             columns: vec![Some((0, "id".into())), Some((0, "total".into())), Some((1, "id".into())), Some((1, "name".into())), None],
             why: vec![],
@@ -301,6 +311,8 @@ mod tests {
         let changes = o.changes(&row(Value::Int(3)), &[(1, Value::Int(5)), (3, "Bea".into())]).unwrap();
         assert_eq!(changes[0], (t("orders"), RowChange::Update { key: vec![("id".into(), Value::Int(7))], values: vec![("total".into(), Value::Int(5))] }));
         assert_eq!(changes[1], (t("customers"), RowChange::Update { key: vec![("id".into(), Value::Int(3))], values: vec![("name".into(), "Bea".into())] }));
+        // An undo names the table as it was saved, with its schema or without.
+        assert!(o.shows(&TableRef::new(Some("public".into()), "Orders")) && o.shows(&t("regions")) && !o.shows(&t("items")));
         // The order had no customer.
         assert!(o.changes(&row(Value::Null), &[(3, "Bea".into())]).is_err());
         assert_eq!(o.changes(&row(Value::Null), &[(1, Value::Int(5))]).unwrap().len(), 1);

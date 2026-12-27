@@ -49,8 +49,9 @@ impl SavedChanges {
                         });
                         cx.notify();
                         let ws = v.workspace.clone();
+                        let table = c.table.clone();
                         window.defer(cx, move |window, cx| {
-                            let _ = ws.update(cx, |w, cx| w.rows_changed(window, cx));
+                            let _ = ws.update(cx, |w, cx| w.rows_changed(table.as_ref(), window, cx));
                         });
                     });
                 })

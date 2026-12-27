@@ -293,7 +293,7 @@ impl QueryEditor {
                             cx.emit(QueryEvent::Log(s));
                         }
                         match failed {
-                            None => this.run_again(window, cx),
+                            None => this.run_again(this.active, window, cx),
                             Some(e) if done.is_empty() => prompt::error("Could not save", &e, window, cx),
                             // Each table is a transaction of its own.
                             Some(e) => prompt::error("Not everything was saved", &format!("Saved: {} of {total} tables ({}).\nNot saved: {e}", done.len(), done.join(", ")), window, cx),
@@ -305,13 +305,32 @@ impl QueryEditor {
         });
     }
 
-    /// Reads the result in view anew, in its place.
-    fn run_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(tab) = self.results.get(self.active) else { return };
-        let Some(table) = tab.table.clone() else { return };
+    /// Reads the results anew that show rows of `table` (of any, when `None`),
+    /// after something outside them changed those. Results with unsaved edits
+    /// stay, and so do those kept to compare with.
+    pub fn rows_changed(&mut self, table: Option<&TableRef>, window: &mut Window, cx: &mut Context<Self>) {
+        for i in 0..self.results.len() {
+            let tab = &self.results[i];
+            let shows = matches!(&tab.editing, Editing::Yes(o) if table.is_none_or(|t| o.shows(t)));
+            let edited = tab.table.as_ref().is_some_and(|t| t.read(cx).delegate().has_changes());
+            if shows && !edited && !tab.kept {
+                self.run_again(i, window, cx);
+            }
+        }
+    }
+
+    /// Reads a result anew, in its place.
+    fn run_again(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.results.get(index) else { return };
+        let (Some(table), Some(at)) = (tab.table.clone(), tab.at.clone()) else { return };
         let (session, sql, limit) = (self.session.clone(), tab.outcome.source.clone(), self.limit);
         cx.spawn_in(window, async move |this, cx| {
-            let r = db(async move { Ok(session.run_script(&sql, limit).await) }).await;
+            let r = db(async move {
+                // The same query elsewhere would show other rows.
+                same_place(&session, &at).await.map_err(anyhow::Error::msg)?;
+                Ok(session.run_script(&sql, limit).await)
+            })
+            .await;
             let _ = this.update_in(cx, |this, _, cx| {
                 let Some(tab) = this.results.iter_mut().find(|t| t.table.as_ref() == Some(&table)) else { return };
                 let Some(new) = r.ok().and_then(|mut all| all.pop()) else { return };
@@ -324,7 +343,9 @@ impl QueryEditor {
                     tab.outcome = new;
                     tab.chart = None;
                     this.make_chart(cx);
-                    cx.emit(QueryEvent::RowSelected(None));
+                    if this.results.get(this.active).is_some_and(|t| t.table.as_ref() == Some(&table)) {
+                        cx.emit(QueryEvent::RowSelected(None));
+                    }
                     cx.emit(QueryEvent::Changed);
                     cx.notify();
                 }
