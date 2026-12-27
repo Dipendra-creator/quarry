@@ -41,6 +41,10 @@ paid version.
   plans and, unless you turn that off, asks before it changes anything. A connection can be
   hidden from AI tools, and the included MCP server can be held to the connections you name.
 
+<img src="docs/assets/demo.webp" alt="A demo in 67 seconds. Quarry joins orders from PostgreSQL, customers from MySQL and targets from an Excel file, and shows the result as a chart. Then a price is changed in the result of a join, saved and undone, a risky index is stopped, and a change that an AI agent asks for is denied." width="100%">
+
+<p align="center"><sub>Quarry 0.6.0 in 67 seconds, on made-up data.</sub></p>
+
 > [!TIP]
 > Quarry is new and looking for its first regular users. If you try it, please
 > [say how it went](https://github.com/Dipendra-creator/quarry/issues/new?template=first-try.yml),
