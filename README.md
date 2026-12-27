@@ -349,6 +349,33 @@ connection has limits for AI, AI tools do not see the workbench that holds its r
   it says that it does not know. **Check what it would do**, in the Run menu, looks without
   running. Turn the check off in Preferences.
 
+### Change history: earlier versions of every row
+
+<img src="docs/assets/screenshots/change-history.png" alt="The demo of change history. On the left, a small shop changes prices as another program. On the right, Quarry lists each change with the old and the new price, and a button puts all rows of one wrong statement back." width="100%">
+
+Turn it on for a table (right-click it, then **Change history…**), and the database keeps
+what a row held before each change, **whichever program makes it, even with Quarry closed**.
+Then see a row's versions side by side with how it is now, restore one of them, bring a
+deleted row back, or put back every row that one wrong `UPDATE` changed. For PostgreSQL and
+SQLite.
+
+- **See how it works** opens a demo on a small shop of its own. Your database is not touched.
+- **You choose how much is kept:** the last 10, 50 or 100 versions of each row, any other
+  number, or all of them. Columns can be left out, such as passwords.
+- **Who made it:** on PostgreSQL the database user, the program and its address. Your app's
+  own users all look the same to a database, so an app that wants its user in there runs
+  `SET quarry.app_user = 'priya'` first. SQLite knows none of this.
+- **What it adds:** triggers on the table, and a place of its own in the same database
+  (`quarry_history` on PostgreSQL, tables starting with `_quarry_history_` on SQLite). The SQL
+  is shown before you turn it on. Turning it off takes the triggers away, and you can delete
+  what was kept, for one row too.
+- **What it costs:** in our tests, less than a tenth of a millisecond for one row, up to two
+  seconds more for a statement that changes 100,000, and a few hundred bytes for each version.
+- **What it is not:** an audit log for an auditor. Someone who may change the database can
+  change its history too. It starts when you turn it on, needs a primary key, and does not
+  keep rows emptied with `TRUNCATE` or replaced with SQLite's `INSERT OR REPLACE`. If a
+  version cannot be written, PostgreSQL lets the change itself through.
+
 ### Tools for whole databases
 
 Open **Tools…** from the connections window or the menu. These work with PostgreSQL, MySQL,
@@ -722,6 +749,7 @@ Not there yet:
 
 - [ ] Drivers: DuckDB, Oracle, Redshift, Greenplum, Vertica, Cassandra,
       Snowflake, BigQuery, libSQL/Turso, Cloudflare D1, DynamoDB, Elasticsearch
+- [ ] Change history for MySQL, MariaDB and SQL Server
 - [ ] Redis Cluster and Sentinel
 - [ ] Map view
 - [ ] Plugins, more UI languages

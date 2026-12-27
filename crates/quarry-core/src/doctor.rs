@@ -52,7 +52,7 @@ struct Exam<'a> {
 pub async fn examine(s: &Session, schema: Option<&str>) -> Result<Report> {
     let mut e = Exam { s, r: Report::default() };
     let mut tables = Vec::new();
-    for item in s.list_items(schema).await?.into_iter().filter(|i| i.kind == ItemKind::Table) {
+    for item in s.list_items(schema).await?.into_iter().filter(|i| i.kind == ItemKind::Table && !crate::versions::is_own(&i.table)) {
         tables.push(s.structure(&item.table).await?);
     }
     e.r.tables = tables.len();

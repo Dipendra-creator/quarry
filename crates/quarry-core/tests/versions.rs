@@ -269,6 +269,33 @@ async fn says_when_it_no_longer_works() {
     }
 }
 
+/// A backup of a database with history restores, and brings the old versions along.
+/// It has no triggers, so history says that it is off until it is turned on again.
+#[tokio::test]
+async fn a_backup_restores_with_its_history() {
+    for kind in BOTH {
+        let Some(s) = fresh(kind, "vdump").await else { continue };
+        let b = fresh(kind, "vdumpb").await.unwrap();
+        run(&s, "CREATE TABLE t (id int NOT NULL PRIMARY KEY, name text); INSERT INTO t VALUES (1, 'one')").await;
+        let t = s.table_ref(None, "t");
+        s.turn_on(&t, &keep(50)).await.unwrap();
+        run(&s, "UPDATE t SET name = 'two'").await;
+        let path = std::env::temp_dir().join(format!("quarry-vdump-{}-{}.sql", std::process::id(), kind.badge()));
+        quarry_core::dump::write(&s, &path, &|_| {}).await.unwrap();
+        run(&b, &std::fs::read_to_string(&path).unwrap()).await;
+        let _ = std::fs::remove_file(&path);
+        let k = b.kept(&t).await.unwrap().unwrap();
+        assert_ne!(k.health, Health::On, "{kind:?}");
+        b.turn_on(&t, &keep(50)).await.unwrap();
+        run(&b, "UPDATE t SET name = 'three'").await;
+        let key = b.version_key(&t, &id(1)).await.unwrap().unwrap();
+        let v = b.row_versions(&t, &key).await.unwrap();
+        assert_eq!(v.iter().map(|v| cell(&v.state, "name").unwrap()).collect::<Vec<_>>(), ["three", "two", "one"], "{kind:?}");
+        drop_db(kind, s).await;
+        drop_db(kind, b).await;
+    }
+}
+
 /// What only PostgreSQL has: other users, transactions, TRUNCATE.
 #[tokio::test]
 async fn postgres_other_users_and_failures() {

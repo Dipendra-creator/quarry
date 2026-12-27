@@ -296,6 +296,14 @@ async fn private_columns(mut c: ConnectionConfig, file: &str, setup: &str, attac
     // Opened by the app, with its password; full access, as the worst case.
     let session = sessions.connect(c.clone()).await.unwrap();
     session.set_read_only(false).await.unwrap();
+    // The change history of the table holds the old values of every column.
+    let kept = matches!(kind, DriverKind::Sqlite | DriverKind::Postgres);
+    if kept {
+        let settings = quarry_core::versions::Settings { keep: None, left_out: vec![] };
+        session.turn_on(&session.table_ref(None, "people"), &settings).await.unwrap();
+        session.execute("UPDATE people SET age = age + 1").await.unwrap();
+        session.execute("UPDATE people SET age = age - 1").await.unwrap();
+    }
     // The user's own statement, which history keeps.
     session.execute(&format!("UPDATE people SET secret = '{SECRET}' WHERE id = 1")).await.unwrap();
     // Changes allowed too: private columns are kept from them as well.
@@ -313,6 +321,17 @@ async fn private_columns(mut c: ConnectionConfig, file: &str, setup: &str, attac
                 Err(e) => assert!(!e.to_string().contains(SECRET), "{kind:?}: {q}: {e}"),
                 Ok(r) => panic!("{kind:?}: {tool} ran {q}\n{r}"),
             }
+        }
+    }
+    if kept {
+        let (schema, table) = if kind == DriverKind::Postgres { ("quarry_history", "changes") } else { ("main", "_quarry_history_changes") };
+        for q in [format!("SELECT before FROM {schema}.{table}"), format!("SELECT count(*) FROM {schema}.{table} WHERE before LIKE 's%'")] {
+            assert!(run("run_sql", json!({"sql": q})).await.is_err(), "{kind:?}: {q}");
+        }
+        for tool in ["select_rows", "count_rows", "describe_table"] {
+            let r = run(tool, json!({"schema": schema, "table": table})).await;
+            assert!(!format!("{r:?}").contains(SECRET), "{kind:?}: {tool}: {r:?}");
+            assert!(r.is_err() || tool == "describe_table", "{kind:?}: {tool}: {r:?}");
         }
     }
     for q in ALLOWED {

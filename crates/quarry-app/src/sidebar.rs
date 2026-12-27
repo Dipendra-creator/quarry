@@ -144,6 +144,8 @@ impl Sidebar {
                     kind: ItemKind::Trigger,
                     comment: Some(if t.off { format!("on {}, off", t.table.name) } else { format!("on {}", t.table.name) }),
                 }));
+                // What keeps the change history comes after the user's own things.
+                items.sort_by_key(|i| quarry_core::versions::is_own(&i.table) || i.kind == ItemKind::Trigger && i.name().starts_with(quarry_core::versions::SCHEMA));
                 let schemas = s.list_schemas().await.unwrap_or_default();
                 Ok((items, schemas))
             })

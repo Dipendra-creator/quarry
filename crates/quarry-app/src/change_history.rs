@@ -531,7 +531,7 @@ impl ChangeHistory {
                     .child(c.clone())
             })))
             .child(section("GOOD TO KNOW", cx))
-            .child(hint("Quarry adds triggers to this table, and a place of its own in this database for the old versions. Every change then takes a little longer: in our tests, a quarter to a half more writing time for single rows, and several times as long for a statement that changes very many.", cx))
+            .child(hint("Quarry adds triggers to this table, and a place of its own in this database for the old versions. Every change then takes a little longer: in our tests, less than a tenth of a millisecond for one row, and up to two seconds more for 100,000 rows at once.", cx))
             .children(notes.into_iter().map(|n| hint(n, cx)))
             .child(
                 h_flex()

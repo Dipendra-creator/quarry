@@ -91,6 +91,10 @@ through `quarry-ai`.
   key that changed.
 - `undo` keeps the rows of each save as they were, in memory, and puts them back in one
   transaction after checking that nobody changed them since.
+- `versions` is change history. It writes triggers that keep each row as it was before a
+  change, in the database itself, so changes of other programs are kept too. A version after
+  a change is the next change's row before, or the row as it is now. A restore checks that
+  nobody changed the row since, runs in one transaction and is itself kept.
 - `transaction` holds a transaction open while a connection commits by hand, gives every
   save in it a savepoint, and stops running statements.
 - `plan` turns each engine's plan into one tree of steps with their share of the work, and
@@ -151,6 +155,7 @@ segmented footers, pill tabs and driver badges.
 | `preferences.rs`, `shortcuts.rs` | Preferences and keyboard shortcuts |
 | `backup.rs` | Backup and restore |
 | `saved_changes.rs` | What was saved, with undo |
+| `change_history.rs` | Change history of a table and of a row, and its demo |
 | `risk.rs` | The question before a risky change |
 | `charts.rs`, `dashboards.rs` | The chart view and its menus, and the Dashboards window |
 | `tools/` | The Tools window: a file per page, and `endpoint.rs`, the "which database?" picker |

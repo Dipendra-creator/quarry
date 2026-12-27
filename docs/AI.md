@@ -119,6 +119,7 @@ so Quarry checks the query before it runs instead:
   and columns that Quarry can check, on any table of that connection. A private name
   anywhere, `*` on a table that has one, views, server-side functions and anything Quarry
   cannot parse are refused.
+- The change history of tables, which holds old values of every column, cannot be read.
 - `alter_table`, `import_csv` of files with a private column, and `query_history` are not
   available on that connection. Database error messages, which can quote a row, are replaced.
 

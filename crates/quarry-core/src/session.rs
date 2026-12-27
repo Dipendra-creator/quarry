@@ -842,7 +842,7 @@ impl Session {
     pub async fn search(&self, term: &str, schema: Option<&str>, max_tables: usize, rows_per_table: u32) -> Result<Vec<SearchHit>> {
         let mut hits = Vec::new();
         let items = self.list_items(schema).await?;
-        for item in items.iter().filter(|i| matches!(i.kind, ItemKind::Table | ItemKind::Collection)).take(max_tables) {
+        for item in items.iter().filter(|i| matches!(i.kind, ItemKind::Table | ItemKind::Collection) && !crate::versions::is_own(&i.table)).take(max_tables) {
             if let Ok(Some(hit)) = self.search_in(&item.table, term, rows_per_table).await {
                 hits.push(hit);
             }

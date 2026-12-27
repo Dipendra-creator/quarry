@@ -845,7 +845,7 @@ impl Toolbox {
             bail!("this connection has private columns, so tools cannot search every field; use select_rows with a filter");
         }
         let mut hits = Vec::new();
-        for item in s.list_items(schema).await?.into_iter().filter(|i| i.kind == ItemKind::Table).take(max_tables) {
+        for item in s.list_items(schema).await?.into_iter().filter(|i| i.kind == ItemKind::Table && !quarry_core::versions::is_own(&i.table)).take(max_tables) {
             let structure = s.structure(&item.table).await?;
             let columns = visible_columns(access, &structure);
             if columns.is_empty() {

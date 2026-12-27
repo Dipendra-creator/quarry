@@ -84,7 +84,7 @@ impl FindValue {
             let s = session.clone();
             let items = db(async move { s.list_items(None).await }).await;
             let items: Vec<Item> = match items {
-                Ok(i) => i.into_iter().filter(|i| matches!(i.kind, ItemKind::Table | ItemKind::Collection)).collect(),
+                Ok(i) => i.into_iter().filter(|i| matches!(i.kind, ItemKind::Table | ItemKind::Collection) && !quarry_core::versions::is_own(&i.table)).collect(),
                 Err(e) => {
                     let _ = this.update(cx, |v, cx| {
                         v.failed.push(format!("{e:#}"));
