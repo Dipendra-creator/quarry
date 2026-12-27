@@ -33,6 +33,7 @@ mod shortcuts;
 mod sidebar;
 mod state;
 mod summary;
+mod testing;
 mod theme;
 mod tools;
 mod update;

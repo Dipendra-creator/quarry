@@ -60,6 +60,8 @@ pub struct AssistantPanel {
     chat: Arc<tokio::sync::Mutex<Chat>>,
     session: Arc<Session>,
     entries: Vec<Entry>,
+    /// Offered while the chat is empty.
+    suggestions: Vec<&'static str>,
     input: Entity<TextareaState>,
     running: Option<tokio::task::AbortHandle>,
     scroll: ScrollHandle,
@@ -102,7 +104,13 @@ impl AssistantPanel {
             }
         })
         .detach();
+        // A testing database comes with questions that its data can answer.
+        let suggestions = match quarry_core::testing::kind_of(&session.config.id) {
+            Some(kind) => quarry_core::testing::examples(kind).into_iter().map(|e| e.question).chain([SUGGESTIONS[0]]).collect(),
+            None => SUGGESTIONS.to_vec(),
+        };
         Self {
+            suggestions,
             chat: Arc::new(tokio::sync::Mutex::new(Chat::new(session.clone()))),
             session,
             entries: vec![],
@@ -344,7 +352,7 @@ impl AssistantPanel {
                 .gap(px(8.))
                 .justify_center()
                 .child(placeholder(format!("Ask anything about {}.", self.session.config.display_name()), cx).size_auto())
-                .children(SUGGESTIONS.iter().enumerate().map(|(i, s)| {
+                .children(self.suggestions.iter().copied().enumerate().map(|(i, s)| {
                     div()
                         .id(("ai-suggest", i))
                         .p(px(8.))
@@ -353,8 +361,8 @@ impl AssistantPanel {
                         .border_color(p.border)
                         .text_size(UI_TEXT)
                         .hover(|st| st.bg(p.hover))
-                        .child(*s)
-                        .on_click(cx.listener(move |this, _, window, cx| this.send(SUGGESTIONS[i].to_string(), window, cx)))
+                        .child(s)
+                        .on_click(cx.listener(move |this, _, window, cx| this.send(s.to_string(), window, cx)))
                 }))
                 .into_any_element();
         }

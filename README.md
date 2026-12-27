@@ -192,7 +192,20 @@ Credential Manager, the macOS Keychain or the Linux kernel keyring, under the se
 
 ## Try it in two minutes
 
-[`examples/demo.sql`](examples/demo.sql) creates a small, fictional shop in SQLite, so no
+**With Docker on your computer,** Quarry makes a database for you to try:
+
+1. Open Quarry and click **Pick a database…** under *Just for testing?* Later, find it under
+   **Create connection…** → **Just for testing…**
+2. Choose an engine. Quarry shows how big the download is, starts the server and fills a small,
+   made-up shop: customers, products and orders, linked to each other.
+3. It opens with a few queries to run, and with questions to ask the AI assistant.
+
+It works on this computer only: the server listens on `127.0.0.1`, where the user name and
+password are both `root`. If its port is taken, Quarry finds a free one and asks before it uses
+that. Stop or remove the database in the same window. Quarry only ever touches the containers
+it made. SQL Server needs you to accept Microsoft's terms first.
+
+**Without Docker,** [`examples/demo.sql`](examples/demo.sql) creates a small, fictional shop in SQLite, so no
 database server is needed.
 
 1. Open Quarry, click **Create connection…**, choose **SQLite** and type a path for a new

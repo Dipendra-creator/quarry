@@ -43,6 +43,7 @@ pub mod ssh_config;
 pub mod store;
 pub mod tabs;
 pub mod testcopy;
+pub mod testing;
 pub mod transaction;
 pub mod transfer;
 pub mod triggers;
