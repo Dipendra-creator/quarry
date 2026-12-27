@@ -152,27 +152,31 @@ try:
     top = 0 if h < 590 else h - 572
     click(x + 500, y + top + 96, 2); front()
     _, x, y, w, h = wait_for("Shop")
-    click(x + w // 2 + (283 if w > 1200 else 254), y + (30 if MAC else 34)); shot("02-full-access"); say(windows())
+    click(x + w // 2 + (254 if MAC else 166), y + (30 if MAC else 27)); shot("02-full-access"); say(windows())
     # Places in the dialog, from its top left corner.
     left, dtop = x + (w - 900) // 2, y + 10 + h // 10
     click(x + 70, y + 150, button="right"); shot("03-menu")
     click(x + 128, y + 250); time.sleep(1); shot("04-setup")
-    click(left + 57, dtop + (413 if MAC else 423)); time.sleep(2); shot("05-on")
+    for d in (413, 405, 421, 429):
+        if sql("select name from sqlite_master where type = 'trigger'"): break
+        click(left + 57, dtop + d); time.sleep(1)
+    shot("05-on")
     say("triggers:", sql("select name from sqlite_master where type = 'trigger'"))
     sql("update categories set name = 'Oops'"); sql("delete from categories where id = 5")
     say("now:", sql("select * from categories"))
-    click(left + 838, dtop + 130); shot("06-changes")
-    click(left + 834, dtop + 165); time.sleep(1); shot("07-first-button")
+    for d in (109, 115, 121, 129): click(left + 838, dtop + d)
+    time.sleep(1); shot("06-changes")
+    click(left + 834, dtop + 151); time.sleep(1); shot("07-first-button")
     say("after the first button:", sql("select * from categories"))
     alive("a restore"); press("escape"); time.sleep(1); press("escape"); time.sleep(1); shot("08-closed")
     # The demo, which makes and deletes a database of its own.
     click(x + 70, y + 150 + 24, button="right"); click(x + 128, y + 274); time.sleep(1)
     click(left + 78, dtop + 97); time.sleep(3); shot("09-demo")
     dl, dt = x + (w - min(1040, w - 40)) // 2, dtop + 16
-    up = 8 if MAC else 0
+    up = 8 if MAC else 11
     click(dl + 254, dt + 292 - up); click(dl + 254, dt + 292 - up); click(dl + 293, dt + 365 - up - (1 if MAC else 0)); time.sleep(1); shot("10-demo-changes")
     click(dl + 171, dt + 370 - up); time.sleep(1); shot("11-demo-oops")
-    click(dl + (953 if w > 1080 else 912), dt + (132 if MAC else 136)); time.sleep(1); shot("12-demo-confirm"); press("enter"); time.sleep(2); shot("13-demo-back")
+    click(dl + (953 if w > 1080 else 912), dt + (132 if MAC else 125)); time.sleep(1); shot("12-demo-confirm"); press("enter"); time.sleep(2); shot("13-demo-back")
     import tempfile, glob
     say("demo files while open:", glob.glob(os.path.join(tempfile.gettempdir(), "*quarry*")))
     press("escape"); time.sleep(2); press("escape"); time.sleep(2)
