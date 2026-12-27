@@ -1,0 +1,25 @@
+screen Size(width=1024, height=768)
+picture 01-welcome
+[('Quarry', 132, 80, 760, 573)]
+alive after start
+picture 02-full-access
+[('Shop', 0, 25, 1024, 684)]
+picture 03-menu
+picture 04-setup
+picture 05-on
+triggers: [('_quarry_history_1_insert',), ('_quarry_history_1_update',), ('_quarry_history_1_delete',)]
+now: [(1, 'Oops'), (2, 'Oops'), (3, 'Oops'), (4, 'Oops')]
+picture 06-changes
+picture 07-first-button
+after the first button: [(1, 'Oops'), (2, 'Oops'), (3, 'Oops'), (4, 'Oops'), (5, 'Oops')]
+alive after a restore
+picture 08-closed
+picture 09-demo
+picture 10-demo-changes
+picture 11-demo-oops
+picture 12-demo-confirm
+picture 13-demo-back
+demo files while open: ['/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/quarry-history-demo-0eec5bf7-d27f-4d63-849a-9f09a7917f74.db']
+demo files after: []
+picture 14-after-demo
+alive after everything
