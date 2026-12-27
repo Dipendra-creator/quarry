@@ -1,5 +1,16 @@
 Native database client, SQL editor and AI assistant for PostgreSQL, MySQL, MariaDB, Microsoft SQL Server, SQLite, CockroachDB, YugabyteDB, TiDB, ClickHouse, Redis and MongoDB. MIT licensed.
 
+## What's new in 0.7.1
+
+**Typing in tables, fixed.** Four mistakes could cut off or lose what you typed, and two more could change data you did not mean to change. **Please update if you edit rows in Quarry.**
+
+- A space is typed into the cell. Before, it cut the text off and opened the value window, which still showed the old value.
+- The row pane at the right keeps every edit as you type it. Before, a click on another row dropped it.
+- Enter in the row pane ends the edit. Before, it added a line break that was hard to see. Shift+Enter adds one now, and Tab goes to the next field.
+- Double-clicking a value with line breaks opens it in the value window. Before, Enter joined its lines.
+- After you sort a query's result, an edit in the row pane can no longer land in another row.
+- Discard also takes the text out of the row pane.
+
 ## What's new in 0.7.0
 
 **Change history, for PostgreSQL and SQLite.** Turn it on for a table, and the database keeps what every row held before each change, whichever program makes it, even with Quarry closed. Right-click a table and choose Change history. The other databases do not have it yet.
