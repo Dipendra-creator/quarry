@@ -371,7 +371,7 @@ async fn sqlite_replace_is_shown_as_unknown() {
 /// each must still be put back by itself.
 #[tokio::test]
 async fn sqlite_quick_statements_stay_apart() {
-    let s = fresh(DriverKind::Sqlite, "vset").await.unwrap();
+    let s = fresh(DriverKind::Sqlite, "vquick").await.unwrap();
     run(&s, "CREATE TABLE t (id INTEGER PRIMARY KEY, n int); INSERT INTO t WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 40) SELECT i, i FROM c").await;
     let t: TableRef = s.table_ref(None, "t");
     s.turn_on(&t, &keep(2)).await.unwrap();
@@ -407,4 +407,15 @@ async fn the_demo_works() {
     assert_eq!(e.iter().map(|e| e.change.op).collect::<Vec<_>>(), [Op::Deleted, Op::Changed]);
     d.quarry.restore_version(&d.table, e[0].change.id, None).await.unwrap();
     assert_eq!(all(&d.quarry, "products").await.len(), 3);
+    // It leaves nothing behind, also on Windows, where an open file cannot be deleted.
+    let file = std::path::PathBuf::from(&d.quarry.config.file_path);
+    assert!(file.exists());
+    drop(d);
+    for _ in 0..80 {
+        if !file.exists() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    panic!("{} is still there", file.display());
 }

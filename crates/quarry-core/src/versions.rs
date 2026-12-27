@@ -1195,9 +1195,13 @@ pub struct Demo {
     pub table: TableRef,
 }
 
+/// How the name of a demo's file starts, in the folder for temporary files.
+const DEMO: &str = "quarry-history-demo-";
+
 impl Demo {
     pub async fn open() -> Result<Demo> {
-        let path = std::env::temp_dir().join(format!("quarry-history-demo-{}.db", uuid::Uuid::new_v4()));
+        clear_old_demos();
+        let path = std::env::temp_dir().join(format!("{DEMO}{}.db", uuid::Uuid::new_v4()));
         let mut config = ConnectionConfig::new(DriverKind::Sqlite);
         config.name = "Demo shop".into();
         config.file_path = path.to_string_lossy().into_owned();
@@ -1220,7 +1224,30 @@ impl Demo {
 
 impl Drop for Demo {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.quarry.config.file_path);
+        let path = self.quarry.config.file_path.clone();
+        // Windows deletes no file that is open, and the connections close after this.
+        if std::fs::remove_file(&path).is_err() {
+            std::thread::spawn(move || {
+                for _ in 0..100 {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                    if std::fs::remove_file(&path).is_ok() || !std::path::Path::new(&path).exists() {
+                        break;
+                    }
+                }
+            });
+        }
+    }
+}
+
+/// Removes the demos of a Quarry that was closed in the middle of one.
+fn clear_old_demos() {
+    let day = std::time::Duration::from_secs(24 * 60 * 60);
+    for f in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten() {
+        let name = f.file_name().to_string_lossy().into_owned();
+        let old = f.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e > day));
+        if old && name.starts_with(DEMO) && name.ends_with(".db") {
+            let _ = std::fs::remove_file(f.path());
+        }
     }
 }
 
