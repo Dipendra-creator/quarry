@@ -110,7 +110,7 @@ pub struct Change {
     pub op: Op,
     pub who: Who,
     /// The same for changes made together: by one transaction, or on SQLite
-    /// by one statement.
+    /// by one statement (or by a few of a kind within the same millisecond).
     pub set: String,
     /// The row, before the change. Opaque: how the engine keeps it.
     pub key: String,
@@ -162,7 +162,7 @@ impl Restored {
             out.push(if self.same > 0 { "It already is like that.".into() } else { "Nothing was changed.".to_string() });
         }
         if self.skipped > 0 {
-            out.push(format!("{} changed again later and stayed as they are.", rows(self.skipped)));
+            out.push(format!("{} changed again later and stayed as {}.", rows(self.skipped), if self.skipped == 1 { "it is" } else { "they are" }));
         }
         out.extend(self.notes.iter().cloned());
         out.join(" ")
@@ -625,15 +625,26 @@ END $quarry$",
             })
         };
         const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
+        // SQLite has no number for a statement. Its clock stands still during one,
+        // though, and one statement changes a row once and in one way.
+        // Two of the same kind within a millisecond, on other rows, count as one.
+        let part_of = |op: &str, key: &str| {
+            format!(
+                "coalesce(\n    (SELECT l.part_of FROM {changes} l WHERE l.id = (SELECT max(id) FROM {changes} WHERE table_id = {id}) AND l.op = '{op}' AND l.at = {NOW}\n      \
+                 AND NOT EXISTS (SELECT 1 FROM {changes} e WHERE e.table_id = {id} AND e.\"key\" = {key} AND e.id >= l.part_of)),\n    \
+                 (SELECT coalesce(max(id), 0) + 1 FROM {changes}))"
+            )
+        };
         let trigger = |what: &str| format!("{PREFIX}{id}_{what}");
         let mut sql = vec![
             format!(
                 "CREATE TABLE IF NOT EXISTS {tables} (\n  id INTEGER PRIMARY KEY, table_name TEXT NOT NULL, key_columns TEXT NOT NULL, columns TEXT NOT NULL,\n  left_out TEXT NOT NULL, keep INTEGER, since TEXT NOT NULL, stopped INTEGER NOT NULL DEFAULT 0\n)"
             ),
             format!(
-                "CREATE TABLE IF NOT EXISTS {changes} (\n  id INTEGER PRIMARY KEY AUTOINCREMENT, table_id INTEGER NOT NULL, \"key\" TEXT, new_key TEXT,\n  op TEXT NOT NULL, at TEXT NOT NULL, before TEXT\n)"
+                "CREATE TABLE IF NOT EXISTS {changes} (\n  id INTEGER PRIMARY KEY AUTOINCREMENT, table_id INTEGER NOT NULL, \"key\" TEXT, new_key TEXT,\n  op TEXT NOT NULL, at TEXT NOT NULL, part_of INTEGER NOT NULL, before TEXT\n)"
             ),
             format!("CREATE INDEX IF NOT EXISTS \"{PREFIX}key\" ON {changes} (table_id, \"key\", id)"),
+            format!("CREATE INDEX IF NOT EXISTS \"{PREFIX}table\" ON {changes} (table_id)"),
             format!("CREATE INDEX IF NOT EXISTS \"{PREFIX}new_key\" ON {changes} (table_id, new_key) WHERE new_key IS NOT NULL"),
             format!(
                 "INSERT INTO {tables} (id, table_name, key_columns, columns, left_out, keep, since)\nVALUES ({id}, {}, {}, {}, {}, {}, {NOW})\n\
@@ -648,23 +659,26 @@ END $quarry$",
         ];
         sql.extend(["insert", "update", "delete"].map(|w| format!("DROP TRIGGER IF EXISTS \"{}\"", trigger(w))));
         sql.push(format!(
-            "CREATE TRIGGER \"{}\" AFTER INSERT ON {t}\nBEGIN\n  INSERT INTO {changes} (table_id, \"key\", op, at) VALUES ({id}, {}, 'I', {NOW});{}\nEND",
+            "CREATE TRIGGER \"{}\" AFTER INSERT ON {t}\nBEGIN\n  INSERT INTO {changes} (table_id, \"key\", op, at, part_of) VALUES ({id}, {new}, 'I', {NOW},\n    {});{}\nEND",
             trigger("insert"),
-            key("NEW"),
-            trim("NEW")
+            part_of("I", &key("NEW")),
+            trim("NEW"),
+            new = key("NEW")
         ));
         sql.push(format!(
-            "CREATE TRIGGER \"{}\" AFTER UPDATE ON {t} WHEN {differs}\nBEGIN\n  INSERT INTO {changes} (table_id, \"key\", new_key, op, at, before)\n  VALUES ({id}, {old}, nullif({new}, {old}), 'U', {NOW},\n    {row});{}\nEND",
+            "CREATE TRIGGER \"{}\" AFTER UPDATE ON {t} WHEN {differs}\nBEGIN\n  INSERT INTO {changes} (table_id, \"key\", new_key, op, at, part_of, before)\n  VALUES ({id}, {old}, nullif({new}, {old}), 'U', {NOW},\n    {},\n    {row});{}\nEND",
             trigger("update"),
+            part_of("U", &key("OLD")),
             trim("OLD"),
             old = key("OLD"),
             new = key("NEW"),
         ));
         sql.push(format!(
-            "CREATE TRIGGER \"{}\" AFTER DELETE ON {t}\nBEGIN\n  INSERT INTO {changes} (table_id, \"key\", op, at, before)\n  VALUES ({id}, {}, 'D', {NOW},\n    {row});{}\nEND",
+            "CREATE TRIGGER \"{}\" AFTER DELETE ON {t}\nBEGIN\n  INSERT INTO {changes} (table_id, \"key\", op, at, part_of, before)\n  VALUES ({id}, {old}, 'D', {NOW},\n    {},\n    {row});{}\nEND",
             trigger("delete"),
-            key("OLD"),
-            trim("OLD")
+            part_of("D", &key("OLD")),
+            trim("OLD"),
+            old = key("OLD")
         ));
         sql.extend(self.trim_sql(id, settings.keep));
         sql
@@ -755,7 +769,7 @@ END $quarry$",
                 pg_pairs("c.before")
             )
         } else {
-            "c.id, c.at, c.op, c.\"key\", c.new_key, c.at, NULL, NULL, NULL, NULL, c.before, NULL".into()
+            "c.id, c.at, c.op, c.\"key\", c.new_key, c.part_of, NULL, NULL, NULL, NULL, c.before, NULL".into()
         }
     }
 
@@ -965,7 +979,7 @@ END $quarry$",
         let c = self.changes_where(kept.id, &format!("c.id = {change}")).await?.pop().ok_or_else(|| anyhow!("that version is no longer kept"))?;
         if let Some(seen) = seen {
             if self.latest(kept.id, &c).await?.0 > seen {
-                bail!("the row was changed again just now. Look at its history once more first");
+                bail!("The row was changed again just now, so nothing was put back. Pick a version once more.");
             }
         }
         self.put_back(table, vec![c]).await
@@ -1018,7 +1032,7 @@ END $quarry$",
             // Numbers of transactions start over when a database is moved.
             format!("c.tx = {set}::bigint AND c.at BETWEEN {0}::timestamptz - interval '1 day' AND {0}::timestamptz + interval '1 day'", self.dialect().string_literal(&c.at.to_rfc3339()))
         } else {
-            format!("c.at = {set}")
+            format!("c.part_of = {}", c.set.parse::<i64>().unwrap_or(-1))
         }
     }
 

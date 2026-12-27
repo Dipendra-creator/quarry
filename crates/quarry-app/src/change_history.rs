@@ -104,9 +104,9 @@ fn short(v: &Option<String>) -> String {
 }
 
 /// "price 250 → 300, stock 4 → 3".
-fn summary(before: Option<&[(String, Option<String>)]>, after: &State) -> String {
+fn summary(before: Option<&[(String, Option<String>)]>, after: &State, keys: &[String]) -> String {
     let value = |row: &[(String, Option<String>)], c: &str| row.iter().find(|(n, _)| n == c).map(|(_, v)| short(v)).unwrap_or_default();
-    let first = |row: &[(String, Option<String>)]| row.iter().take(4).map(|(_, v)| short(v)).collect::<Vec<_>>().join(", ");
+    let first = |row: &[(String, Option<String>)]| row.iter().filter(|(c, _)| !keys.contains(c)).take(4).map(|(_, v)| short(v)).collect::<Vec<_>>().join(", ");
     match (before, after) {
         (Some(b), State::Row(a)) => {
             let changed = differing(&b.to_vec(), a);
@@ -391,7 +391,13 @@ impl ChangeHistory {
                         v.busy = false;
                         match r {
                             Ok(t) => then(v, t, window, cx),
-                            Err(e) => v.note = Some(Err(format!("{e:#}"))),
+                            Err(e) => {
+                                v.note = Some(Err(format!("{e:#}")));
+                                // Another program may have been first: show how it is now.
+                                if matches!(v.view, View::Row { .. } | View::Table) {
+                                    v.refresh(window, cx);
+                                }
+                            }
                         }
                         cx.notify();
                     });
@@ -473,10 +479,7 @@ impl ChangeHistory {
         let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
         let no_key = self.keys.is_empty() && !self.columns.is_empty();
         let ready = self.settings(cx).is_some() && !no_key;
-        let mut notes = vec!["Private values are kept too, also after a row is deleted. Leave such columns out below."];
-        if self.limit == LIMITS.len() + 1 {
-            notes.push("With all versions kept, the history only ever grows. Its size is shown here, so look at it now and then.");
-        }
+        let mut notes = vec!["Private values are kept too, also after a row is deleted. Leave such columns out above."];
         notes.push(if sqlite {
             "SQLite does not know who made a change. Rows replaced with INSERT OR REPLACE are not kept, and a kept column cannot be dropped until history is off."
         } else {
@@ -508,7 +511,7 @@ impl ChangeHistory {
                     }))
                     .when(self.limit == LIMITS.len(), |d| d.child(div().w(px(110.)).child(Input::new(&self.number).small()))),
             )
-            .child(hint("When a row has more, its oldest version is dropped by itself.", cx))
+            .child(hint(if self.limit > LIMITS.len() { "Nothing is dropped. The history only ever grows, so look at its size here now and then." } else { "When a row has more, its oldest version is dropped by itself." }, cx))
             .child(section("COLUMNS TO KEEP", cx))
             .child(h_flex().flex_wrap().gap(px(14.)).children(self.columns.iter().enumerate().map(|(i, c)| {
                 let key = self.keys.contains(c);
@@ -530,9 +533,6 @@ impl ChangeHistory {
             .child(section("GOOD TO KNOW", cx))
             .child(hint("Quarry adds triggers to this table, and a place of its own in this database for the old versions. Every change then takes a little longer: in our tests, a quarter to a half more writing time for single rows, and several times as long for a statement that changes very many.", cx))
             .children(notes.into_iter().map(|n| hint(n, cx)))
-            .children(self.sql.clone().map(|sql| {
-                div().id("sql").max_h(px(220.)).flex_shrink_0().overflow_y_scroll().p(px(8.)).rounded(px(4.)).border_1().border_color(p.border).bg(p.window_secondary).font_family(MONO).text_size(px(11.)).child(sql)
-            }))
             .child(
                 h_flex()
                     .gap(px(8.))
@@ -541,6 +541,9 @@ impl ChangeHistory {
                     .when(!new, |d| d.child(Button::new("cancel").label("Cancel").small().outline().on_click(cx.listener(|v, _, window, cx| v.back(window, cx)))))
                     .when(read_only, |d| d.child(hint("Switch to Full access first.", cx))),
             )
+            .children(self.sql.clone().map(|sql| {
+                div().id("sql").flex_shrink_0().p(px(8.)).rounded(px(4.)).border_1().border_color(p.border).bg(p.window_secondary).font_family(MONO).text_size(px(11.)).child(sql)
+            }))
             .into_any_element()
     }
 
@@ -554,7 +557,7 @@ impl ChangeHistory {
             Health::Stopped => (p.secondary_text, "Stopped. New changes are not kept".to_string()),
             Health::Broken(why) => (p.danger, why.clone()),
         };
-        let what = if self.session.kind() == quarry_core::DriverKind::Sqlite { "here" } else { "for all tables together" };
+        let what = if self.session.kind() == quarry_core::DriverKind::Sqlite { "" } else { ", for all tables together" };
         v_flex()
             .gap(px(4.))
             .flex_shrink_0()
@@ -573,7 +576,7 @@ impl ChangeHistory {
                     }),
             )
             .child(hint(
-                format!("{} since {}. History takes {} in this database, {what}.", quarry_core::chart::count(k.versions, "version"), k.since.format("%-d %B %Y"), bytes(k.bytes)),
+                format!("{} since {}. History takes {} in this database{what}.", quarry_core::chart::count(k.versions, "version"), k.since.format("%-d %B %Y"), bytes(k.bytes)),
                 cx,
             ))
             .into_any_element()
@@ -642,7 +645,7 @@ impl ChangeHistory {
                         v_flex()
                             .flex_1()
                             .min_w(px(0.))
-                            .child(h_flex().gap(px(8.)).child(div().flex_shrink_0().font_weight(FontWeight::MEDIUM).child(name)).child(div().flex_1().min_w(px(0.)).truncate().child(summary(c.before.as_deref(), &e.after))))
+                            .child(h_flex().gap(px(8.)).child(div().flex_shrink_0().font_weight(FontWeight::MEDIUM).child(name)).child(div().flex_1().min_w(px(0.)).truncate().child(summary(c.before.as_deref(), &e.after, &self.keys))))
                             .children(Some(who(&c.who)).filter(|w| !w.is_empty()).map(|w| div().text_size(px(10.)).text_color(p.secondary_text).child(w))),
                     )
                     .when(c.op == Op::Deleted, |d| {
@@ -716,8 +719,8 @@ impl ChangeHistory {
                 (State::Unknown, ..) => "Not kept".to_string(),
                 (State::Gone, None, _) => "Not there yet".into(),
                 (State::Gone, Some(_), _) => String::new(),
-                (s, _, Some(State::Row(o))) => summary(Some(o), s),
-                (s, ..) => summary(None, s),
+                (s, _, Some(State::Row(o))) => summary(Some(o), s, &[]),
+                (s, ..) => summary(None, s, &self.keys),
             };
             let fg = if on { p.selection_text } else { p.text };
             let soft = if on { p.selection_text } else { p.secondary_text };
@@ -1012,8 +1015,8 @@ mod tests {
     #[::core::prelude::v1::test]
     fn changes_in_one_line() {
         let (a, b) = (row(&[("id", Some("1")), ("price", Some("250")), ("note", None)]), row(&[("id", Some("1")), ("price", Some("300")), ("note", Some("x\ny"))]));
-        assert_eq!(summary(Some(&a), &State::Row(b)), "price 250 → 300, note NULL → x y");
-        assert_eq!(summary(Some(&a), &State::Gone), "1, 250, NULL");
+        assert_eq!(summary(Some(&a), &State::Row(b), &[]), "price 250 → 300, note NULL → x y");
+        assert_eq!(summary(Some(&a), &State::Gone, &["id".into()]), "250, NULL");
         assert_eq!(short(&Some("x".repeat(60))).chars().count(), 28);
     }
 

@@ -340,6 +340,36 @@ async fn sqlite_replace_is_shown_as_unknown() {
     assert_eq!((v[1].state.clone(), cell(&v[2].state, "n")), (State::Unknown, Some("1".into())));
 }
 
+/// SQLite does not number its statements. Many of them fit in a millisecond, and
+/// each must still be put back by itself.
+#[tokio::test]
+async fn sqlite_quick_statements_stay_apart() {
+    let s = fresh(DriverKind::Sqlite, "vset").await.unwrap();
+    run(&s, "CREATE TABLE t (id INTEGER PRIMARY KEY, n int); INSERT INTO t WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 40) SELECT i, i FROM c").await;
+    let t: TableRef = s.table_ref(None, "t");
+    s.turn_on(&t, &keep(2)).await.unwrap();
+    let one: Vec<String> = (0..30)
+        .flat_map(|i| {
+            [
+                format!("UPDATE t SET n = n + 1 WHERE id = {}", i % 3 + 1),
+                format!("DELETE FROM t WHERE id = {}", i + 4),
+                "UPDATE t SET n = -n WHERE id > 30".into(),
+                format!("INSERT INTO t VALUES (-{i}, 0)"),
+            ]
+        })
+        .collect();
+    s.driver().execute_batch(&one).await.unwrap();
+    // The last statement but one changed the rows 34 to 40, and nothing else was with it.
+    let events = s.table_changes(&t, None, None, 500).await.unwrap();
+    let last = events.iter().find(|e| e.change.op == Op::Changed && e.change.key.contains("40")).unwrap().change.clone();
+    assert_eq!(events.iter().filter(|e| e.change.set == last.set).count(), 7);
+    assert_eq!(s.set_size(&t, &last).await.unwrap(), 7);
+    let r = s.restore_set(&t, last.id).await.unwrap();
+    assert_eq!((r.changed, r.added, r.skipped), (7, 0, 0));
+    let rows = all(&s, "t").await;
+    assert_eq!(rows.iter().filter(|r| r[1].display().starts_with('-')).count(), 7, "{rows:?}");
+}
+
 #[tokio::test]
 async fn the_demo_works() {
     unsafe { std::env::set_var("QUARRY_CONFIG_DIR", std::env::temp_dir().join("quarry-copy")) };
