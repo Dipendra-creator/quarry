@@ -1,0 +1,2 @@
+GSAP 3.13.0 and ScrollTrigger: copyright GreenSock, https://gsap.com/standard-license
+Archivo, IBM Plex Sans, IBM Plex Mono: SIL Open Font License 1.1, https://openfontlicense.org
