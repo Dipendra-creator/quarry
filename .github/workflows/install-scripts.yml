@@ -1,0 +1,66 @@
+name: Install scripts
+
+# Runs install.sh and install.ps1 against the latest release, on every system it has packages for.
+on:
+  push:
+    paths: [install.sh, install.ps1, .github/workflows/install-scripts.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unix:
+    name: ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel, ubuntu-22.04, ubuntu-22.04-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install twice, the second time over the first
+        run: |
+          sh install.sh
+          sh install.sh
+      - name: What was installed runs
+        run: |
+          if [ "$(uname -s)" = Darwin ]; then
+            app=/Applications/Quarry.app
+            [ -d "$app" ] || app="$HOME/Applications/Quarry.app"
+            codesign --verify --deep --strict "$app"
+            "$app/Contents/MacOS/quarry-mcp" --help
+            open "$app"
+            sleep 8
+            pgrep -f "$app/Contents/MacOS/quarry\$"
+            if sh install.sh; then echo "It replaced a running app"; exit 1; fi
+          else
+            "$HOME/.local/bin/quarry-mcp" --help
+            test -f "$HOME/.local/share/applications/io.github.dipendra-creator.quarry.desktop"
+          fi
+
+  windows:
+    name: ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2022, windows-11-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install with Windows PowerShell
+        shell: powershell
+        run: Get-Content -Raw install.ps1 | Invoke-Expression
+      - name: What was installed runs
+        shell: powershell
+        run: |
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\Quarry'
+          Get-ChildItem $dir
+          & (Join-Path $dir 'quarry-mcp.exe') --help
+          if ($LASTEXITCODE -ne 0) { exit 1 }
