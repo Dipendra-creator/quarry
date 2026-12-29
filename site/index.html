@@ -5,7 +5,7 @@
 <title>Quarry, a free open-source database client</title>
 <meta name="description" content="Quarry is a free, open-source database client for Windows, macOS and Linux. It opens PostgreSQL, MySQL, SQL Server, SQLite, MongoDB, Redis and more, starts read-only, and asks before AI changes anything.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#8fbcc3">
+<meta name="theme-color" content="#fdfcf8">
 <link rel="icon" href="img/logo.svg" type="image/svg+xml">
 <link rel="canonical" href="https://quarry.revvlabs.tech/">
 <meta property="og:type" content="website">
@@ -16,17 +16,14 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta property="og:title" content="Quarry, a free and open-source database client">
 <meta property="og:description" content="PostgreSQL, MySQL, SQL Server, SQLite, MongoDB, Redis and five more in one native app for Windows, macOS and Linux.">
-<link rel="preload" href="img/poster.webp" as="image" media="(min-aspect-ratio: 3/4)">
-<link rel="preload" href="img/poster-tall.webp" as="image" media="(max-aspect-ratio: 3/4)">
-<link rel="preload" href="fonts/archivo-display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/shantell-800.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/site.css">
 </head>
 <body>
 <a class="skip" href="#join">Skip to what it does</a>
-<canvas id="pit" aria-hidden="true"></canvas>
 
 <header id="nav">
-  <a class="brand" href="#top"><img src="img/logo.svg" width="30" height="30" alt="">Quarry</a>
+  <a class="brand" href="#top"><img src="img/wax/mark.webp" width="30" height="30" alt="">Quarry</a>
   <nav aria-label="Main"><a href="#edit">Try it</a><a href="#engines">Databases</a><a href="#install">Install</a></nav>
   <a class="btn ink" href="https://github.com/Dipendra-creator/quarry"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 .9l2.1 4.5 4.9.6-3.6 3.4.9 4.9L8 11.9l-4.3 2.4.9-4.9L1 6l4.9-.6z"/></svg>Star on GitHub</a>
 </header>
@@ -34,15 +31,16 @@
 <main>
 <section id="top" class="hero">
   <div class="stick">
+    <canvas id="scrap" aria-hidden="true"></canvas>
     <div class="intro">
-      <h1>Open every database from one app</h1>
-      <p>Quarry is a free, open-source database client for Windows, macOS and Linux. It opens PostgreSQL, MySQL, SQL Server, SQLite, MongoDB, Redis and five more.</p>
+      <h1>Open every database from <span id="word">one app<canvas id="ul" aria-hidden="true"></canvas></span></h1>
+      <p>Quarry is a free, open-source database client for Windows, macOS and Linux. It is native, written in Rust, and needs no account.</p>
       <div class="cta"><a class="btn teal big" href="#install">Install Quarry</a><a class="btn stone big" href="https://github.com/Dipendra-creator/quarry">See the code</a></div>
+      <p class="note">Pick a crayon and draw on this page.</p>
     </div>
-    <p class="hint">Scroll down into the quarry. The stones and the lake react to you.</p>
-    <div class="rise"><figure class="win"><img src="img/hero-dark.webp" srcset="img/hero-dark-800.webp 800w, img/hero-dark.webp 1440w" sizes="(max-width:700px) 94vw, 900px" width="1440" height="900" alt="Quarry with a query that adds up revenue by month and category, and its result as a line chart with a line per category."></figure></div>
-    <p class="under"><b>This is the real app.</b> Native, written in Rust, no Electron. No account and no paid version.</p>
-    <div id="tag" role="status"></div>
+    <div class="win" id="win"><canvas id="sheet" aria-hidden="true"></canvas><div id="panes"></div></div>
+    <p class="under" id="under"><b>Try it.</b> Press Run, or tap the number in the query. Drawn from the real app, on made-up data.</p>
+    <div id="kit" role="group" aria-label="Eleven crayons, one for each database"></div>
   </div>
 </section>
 
@@ -75,17 +73,17 @@
   <div class="wrap">
     <div class="head">
       <h2>It stops the statement that would lock your table</h2>
-      <p>This slab has 400,000 specks, one for every row. A plain <code>CREATE INDEX</code> blocks all writes to it until the index is built. Quarry looks first, tells you, and shows a safer way.</p>
+      <p>This drawing has 400,000 dots, one for every row. A plain <code>CREATE INDEX</code> blocks all writes to it until the index is built. Quarry looks first, tells you, and shows a safer way.</p>
     </div>
     <div class="slabrow">
-      <div class="slab"><canvas id="slab" width="800" height="500" role="img" aria-label="A slab of 400,000 specks, one for each row of the table"></canvas><canvas id="flow" aria-hidden="true"></canvas><div class="scan"></div><div class="lock">Locked for writes</div></div>
+      <div class="slab"><div class="slabin"><canvas id="slab" width="800" height="500" role="img" aria-label="A crayon drawing of 400,000 dots, one for each row of the table"></canvas><canvas id="flow" aria-hidden="true"></canvas><div class="scan"></div></div><div class="lock">Locked for writes</div></div>
       <div class="ask" id="riskask">
         <pre class="stmt"><i>create index</i> page_views_path <i>on</i> page_views (path);</pre>
         <h3>This can do harm</h3>
         <p><b class="risky">Risky</b> Reads the whole table to build the index. The table can be read but not written until that is done, which takes a while: it has about 400,000 rows, 30 MB.</p>
         <p class="lbl">Safer</p><pre class="stmt ok"><i>create index concurrently</i> page_views_path <i>on</i> page_views (path);</pre>
         <div class="btns"><button class="btn red" id="runany">Run it anyway</button><button class="btn teal" id="runsafe">Run the safer one</button></div>
-        <p id="riskout" role="status">Nothing has run yet. Try both on this simulation and watch the orange writes.</p>
+        <p id="riskout" role="status">Nothing has run yet. Try both on this simulation and watch the yellow writes.</p>
       </div>
     </div>
     <p class="small">Quarry knows the locking rules of PostgreSQL, MySQL, MariaDB, SQL Server and SQLite. For the others it says that it does not know.</p>
@@ -114,7 +112,7 @@
       <h2>See every earlier version of a row</h2>
       <p>Turn on change history for a table, and the database keeps what a row held before each change. It does not matter which program made the change, or whether Quarry was open. For PostgreSQL and SQLite.</p>
     </div>
-    <div class="core"><div class="rod" id="rod"></div><div class="ring" id="ring"></div><input type="range" id="ver" min="0" max="3" step="1" value="3" aria-label="Version of the row"></div>
+    <div class="core"><div class="rod" id="rod"></div><canvas id="nib" aria-hidden="true"></canvas><div class="ring" id="ring"></div><input type="range" id="ver" min="0" max="3" step="1" value="3" aria-label="Version of the row"></div>
     <div class="ends"><span>Oldest</span><span>Drag the ring</span><span>Now</span></div>
     <div class="vcard" id="vcard"></div>
   </div>
@@ -129,16 +127,18 @@
 <section id="more" class="band deep">
   <div class="wrap morehead"><h2>More of what it does</h2><div class="arrows"><button type="button" class="btn line" id="prev" aria-label="Previous picture">←</button><button type="button" class="btn line" id="next" aria-label="Next picture">→</button></div></div>
   <div id="reel" tabindex="0" aria-label="Screenshots of Quarry">
-    <figure><div class="shot" style="--x:-28%;--y:-40%"><img loading="lazy" src="img/plan.webp" srcset="img/plan-800.webp 800w, img/plan.webp 1440w" sizes="(max-width:700px) 150vw, 760px" width="1440" height="900" alt="A query plan as nine steps, from sort to table scan."></div><figcaption><b>Query plans in plain words.</b> Which step did the work, and when an index would save most of it.</figcaption></figure>
-    <figure><div class="shot" style="--x:0%;--y:-7%"><img loading="lazy" src="img/dashboard.webp" srcset="img/dashboard-800.webp 800w, img/dashboard.webp 1156w" sizes="(max-width:700px) 150vw, 760px" width="1156" height="720" alt="A dashboard with revenue by month, orders by city and orders by status."></div><figcaption><b>Charts and dashboards from any result.</b> A dashboard keeps the query, never its rows.</figcaption></figure>
-    <figure><div class="shot" style="--x:-40%;--y:-8%"><img loading="lazy" src="img/diagram.webp" srcset="img/diagram-800.webp 800w, img/diagram.webp 1250w" sizes="(max-width:700px) 150vw, 760px" width="1250" height="700" alt="A diagram of six tables with lines for their foreign keys."></div><figcaption><b>Diagrams of a schema.</b> Click a table to see only its links, and save the drawing as SVG.</figcaption></figure>
-    <figure><div class="shot" style="--x:-26%;--y:0%"><img loading="lazy" src="img/data-grid.webp" srcset="img/data-grid-800.webp 800w, img/data-grid.webp 1440w" sizes="(max-width:700px) 150vw, 760px" width="1440" height="900" alt="The orders table in the data grid with the selected row's fields beside it."></div><figcaption><b>A fast grid.</b> Filters, foreign keys to follow, and cells to copy as CSV, JSON, Markdown or SQL.</figcaption></figure>
-    <figure><div class="shot" style="--x:-52%;--y:-24%"><img loading="lazy" src="img/ask-ai.webp" srcset="img/ask-ai-800.webp 800w, img/ask-ai.webp 1440w" sizes="(max-width:700px) 150vw, 760px" width="1440" height="900" alt="The SQL editor with the Ask AI menu open."></div><figcaption><b>An editor that knows your schema.</b> After JOIN it writes the ON for you. Ask AI explains, optimizes or fixes.</figcaption></figure>
+    <figure><div class="shot" style="--x:-14%;--y:-6%"><div><img loading="lazy" src="img/hero-dark.webp" srcset="img/hero-dark-800.webp 800w, img/hero-dark.webp 1440w" sizes="(max-width:700px) 150vw, 760px" width="1440" height="900" alt="Quarry in its dark theme with a query and its result as a line chart."></div></div><figcaption><b>The real app, in its dark theme.</b> It follows your system, and each theme has a light and a dark side.</figcaption></figure>
+    <figure><div class="shot" style="--x:-28%;--y:-40%"><div><img loading="lazy" src="img/plan.webp" srcset="img/plan-800.webp 800w, img/plan.webp 1440w" sizes="(max-width:700px) 150vw, 760px" width="1440" height="900" alt="A query plan as nine steps, from sort to table scan."></div></div><figcaption><b>Query plans in plain words.</b> Which step did the work, and when an index would save most of it.</figcaption></figure>
+    <figure><div class="shot" style="--x:0%;--y:-7%"><div><img loading="lazy" src="img/dashboard.webp" srcset="img/dashboard-800.webp 800w, img/dashboard.webp 1156w" sizes="(max-width:700px) 150vw, 760px" width="1156" height="720" alt="A dashboard with revenue by month, orders by city and orders by status."></div></div><figcaption><b>Charts and dashboards from any result.</b> A dashboard keeps the query, never its rows.</figcaption></figure>
+    <figure><div class="shot" style="--x:-40%;--y:-8%"><div><img loading="lazy" src="img/diagram.webp" srcset="img/diagram-800.webp 800w, img/diagram.webp 1250w" sizes="(max-width:700px) 150vw, 760px" width="1250" height="700" alt="A diagram of six tables with lines for their foreign keys."></div></div><figcaption><b>Diagrams of a schema.</b> Click a table to see only its links, and save the drawing as SVG.</figcaption></figure>
+    <figure><div class="shot" style="--x:-26%;--y:0%"><div><img loading="lazy" src="img/data-grid.webp" srcset="img/data-grid-800.webp 800w, img/data-grid.webp 1440w" sizes="(max-width:700px) 150vw, 760px" width="1440" height="900" alt="The orders table in the data grid with the selected row's fields beside it."></div></div><figcaption><b>A fast grid.</b> Filters, foreign keys to follow, and cells to copy as CSV, JSON, Markdown or SQL.</figcaption></figure>
+    <figure><div class="shot" style="--x:-52%;--y:-24%"><div><img loading="lazy" src="img/ask-ai.webp" srcset="img/ask-ai-800.webp 800w, img/ask-ai.webp 1440w" sizes="(max-width:700px) 150vw, 760px" width="1440" height="900" alt="The SQL editor with the Ask AI menu open."></div></div><figcaption><b>An editor that knows your schema.</b> After JOIN it writes the ON for you. Ask AI explains, optimizes or fixes.</figcaption></figure>
   </div>
   <p class="wrap rest">Also inside: comparing and copying databases between engines, masked test copies, a database doctor, users and permissions, automatic backups, and Redis and MongoDB as readable JSON. <a href="https://github.com/Dipendra-creator/quarry/blob/main/docs/FEATURES.md">Read every feature in detail</a>.</p>
 </section>
 
 <section id="install" class="finale">
+  <div class="bench" id="bench" aria-hidden="true"></div>
   <div class="wrap">
     <div class="block">
       <h2>Install Quarry</h2>
@@ -154,13 +154,14 @@
 </main>
 
 <footer>
-  <div class="wrap"><a class="brand" href="#top"><img src="img/logo.svg" width="26" height="26" alt="">Quarry</a>
+  <div class="wrap"><a class="brand" href="#top"><img src="img/wax/mark.webp" width="26" height="26" alt="">Quarry</a>
   <nav aria-label="More"><a href="https://github.com/Dipendra-creator/quarry">GitHub</a><a href="https://github.com/Dipendra-creator/quarry/blob/main/docs/FEATURES.md">Features</a><a href="https://github.com/Dipendra-creator/quarry/blob/main/docs/AI.md">AI and MCP</a><a href="https://github.com/Dipendra-creator/quarry/blob/main/docs/ARCHITECTURE.md">Architecture</a><a href="https://github.com/Dipendra-creator/quarry/blob/main/README.zh-CN.md">简体中文</a><a href="https://x.com/DipendraBhardwa">X</a></nav>
   <p>Made by Dipendra Bhardwaj. This page has no tracking and loads nothing from other sites. All data shown is made up.</p></div>
 </footer>
 <script src="vendor/gsap.min.js"></script>
 <script src="vendor/ScrollTrigger.min.js"></script>
-<script src="js/quarry3d.js"></script>
+<script src="js/wax.js"></script>
+<script src="js/hero.js"></script>
 <script src="js/site.js"></script>
 </body>
 </html>
