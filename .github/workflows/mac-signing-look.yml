@@ -15,19 +15,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - name: The whole path, up to Apple's answer
+      - name: As today, with the final code
         run: |
           arch=arm64; [ "$(uname -m)" = x86_64 ] && arch=x64
           curl -fsSL -o old.zip https://github.com/Dipendra-creator/quarry/releases/download/v0.8.0/Quarry-0.8.0-macos-$arch.zip
           ditto -x -k old.zip .; mkdir -p target/dist/release; cp Quarry.app/Contents/MacOS/* target/dist/release/
-          mkdir -m 700 /tmp/c
-          printf '[req]\ndistinguished_name=d\nx509_extensions=e\nprompt=no\n[d]\nCN=Developer ID Application: Not Real (TESTTEST00)\n[e]\nbasicConstraints=critical,CA:false\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\n' > /tmp/c/c.cnf
-          /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 2 -config /tmp/c/c.cnf -keyout /tmp/c/k.pem -out /tmp/c/c.pem 2>/dev/null
-          /usr/bin/openssl pkcs12 -export -inkey /tmp/c/k.pem -in /tmp/c/c.pem -out /tmp/c/c.p12 -passout pass:test-password
-          export APPLE_CERTIFICATE="$(base64 -i /tmp/c/c.p12)" APPLE_CERTIFICATE_PASSWORD=test-password APPLE_API_KEY_ID=2X9R4HXF34 APPLE_API_ISSUER=69a6de70-03db-47e3-e053-5b8c7c11a4d1
-          export APPLE_API_KEY="$(openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt)"
-          echo "OUT unchanged code:"; python3 packaging/release.py package --platform macos --arch $arch > o.txt 2>&1 && exit 1; tail -1 o.txt | sed 's/^/OUT /'
-          sed -i '' 's/^mac_signing.DeveloperId.notarize = .*//' check/package_test_cert.py
-          echo "OUT certificate check left out:"; python3 check/package_test_cert.py $arch > o.txt 2>&1 && exit 1; tail -1 o.txt | sed 's/^/OUT /'
-          ls target/downloads | sed 's/^/OUT left in downloads: /'
-          security list-keychains -d user | sed 's/^/OUT /'
+          python3 packaging/release.py package --platform macos --arch $arch > o.txt 2>&1; grep -E "Apple cred|verified; MCP" o.txt | sed 's/^/OUT /'
+          mkdir n; ditto -x -k target/downloads/*.zip n; codesign -dvv n/Quarry.app 2>&1 | grep -E "flags|Signature" | sed 's/^/OUT /'
+          ls target/downloads | sed 's/^/OUT /'
+          other=x64; [ $arch = x64 ] && other=arm64
+          curl -fsSL -o target/downloads/Quarry-0.8.0-macos-$other.zip https://github.com/Dipendra-creator/quarry/releases/download/v0.8.0/Quarry-0.8.0-macos-$other.zip
+          python3 packaging/release.py notes; cmp target/release-notes.md packaging/release-notes.md && echo "OUT notes are as today"
