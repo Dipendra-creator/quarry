@@ -6,6 +6,7 @@ import base64
 import contextlib
 import io
 import json
+import plistlib
 import subprocess
 import tempfile
 import unittest
@@ -121,6 +122,24 @@ class Signing(unittest.TestCase):
             with mac_signing.signer(FULL):
                 pass
         self.assertEqual(str(caught.exception), "security import failed (1): it did not work")
+
+    def test_uses_the_newest_xcode(self):
+        self.assertIsNone(mac_signing.newest_xcode(Path("/nowhere")))
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            for name, version in (("Xcode", "16.4"), ("Xcode_9", "9.4.1"), ("Xcode_26.3", "26.3"), ("Xcode_27_beta", "27.0")):
+                (folder / f"{name}.app/Contents").mkdir(parents=True)
+                (folder / f"{name}.app/Contents/version.plist").write_bytes(
+                    plistlib.dumps({"CFBundleShortVersionString": version}))
+            (folder / "Xcode_broken.app").mkdir()
+            self.assertEqual(mac_signing.newest_xcode(folder)["DEVELOPER_DIR"],
+                             str(folder / "Xcode_26.3.app/Contents/Developer"))
+
+    def test_a_crash_is_called_one(self):
+        with mock.patch.object(mac_signing.subprocess, "run",
+                               lambda args, **_: subprocess.CompletedProcess(args, -5, "", "")):
+            with self.assertRaisesRegex(RuntimeError, r"^xcrun notarytool failed \(-5\): it crashed$"):
+                mac_signing.call("xcrun", "notarytool", "submit")
 
     def test_notarizes(self):
         mac = self.use(stapler=[1, "", "", "", ""])  # The ticket is not there at once.

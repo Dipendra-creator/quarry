@@ -16,6 +16,7 @@ import binascii
 import contextlib
 import json
 import os
+import plistlib
 import re
 import secrets
 import subprocess
@@ -31,16 +32,33 @@ DEVELOPER_ID = ("=anchor apple generic and certificate 1[field.1.2.840.113635.10
                 "and certificate leaf[field.1.2.840.113635.100.6.1.13] exists")
 
 
-def call(*args, attempts=1, wait=15):
+def call(*args, attempts=1, wait=15, env=None):
     """Runs a tool and returns its output. Errors name the tool, never its arguments."""
     for attempt in range(1, attempts + 1):
-        result = subprocess.run([str(arg) for arg in args], capture_output=True, text=True)
+        result = subprocess.run([str(arg) for arg in args], capture_output=True, text=True, env=env)
         if result.returncode == 0:
             return result.stdout
         if attempt < attempts:
             time.sleep(wait)
     name = " ".join(str(arg) for arg in args[:2])
-    raise RuntimeError(f"{name} failed ({result.returncode}): {(result.stderr or result.stdout).strip()}")
+    said = (result.stderr or result.stdout).strip() or ("it crashed" if result.returncode < 0 else "it did not say why")
+    raise RuntimeError(f"{name} failed ({result.returncode}): {said}")
+
+
+def newest_xcode(applications=Path("/Applications")):
+    """The environment for xcrun to use the newest Xcode on this Mac, or the usual one.
+
+    GitHub's macOS 15 machines have several and start with 16.4, whose notarytool
+    crashed on every API key we tried.
+    """
+    found = []
+    for app in applications.glob("Xcode*.app"):
+        with contextlib.suppress(OSError, KeyError, ValueError, plistlib.InvalidFileException):
+            info = plistlib.loads((app / "Contents/version.plist").read_bytes())
+            if "beta" not in app.name.lower():
+                version = tuple(int(part) for part in info["CFBundleShortVersionString"].split("."))
+                found.append((version, str(app / "Contents/Developer")))
+    return {**os.environ, "DEVELOPER_DIR": max(found)[1]} if found else None
 
 
 class AdHoc:
@@ -63,6 +81,7 @@ class DeveloperId:
     def __init__(self, identity, keychain, api_key, key_id, issuer):
         self.identity = identity
         self.keychain = keychain
+        self.xcode = newest_xcode()
         self.credentials = ("--key", api_key, "--key-id", key_id, "--issuer", issuer)
 
     def sign(self, path):
@@ -93,19 +112,19 @@ class DeveloperId:
                 call("ditto", "-c", "-k", "--keepParent", path, upload)
             print(f"Sending {path.name} to Apple", flush=True)
             answer = json.loads(call("xcrun", "notarytool", "submit", upload, *self.credentials,
-                                     "--wait", "--timeout", "40m", "--output-format", "json"))
+                                     "--wait", "--timeout", "40m", "--output-format", "json", env=self.xcode))
         # notarytool ends without an error when Apple says no, so the status is what counts.
         status = answer.get("status")
         print(f"Apple's answer for {path.name}: {status} ({answer.get('id')})", flush=True)
         if status != "Accepted":
             try:
-                reasons = call("xcrun", "notarytool", "log", answer["id"], *self.credentials)
+                reasons = call("xcrun", "notarytool", "log", answer["id"], *self.credentials, env=self.xcode)
             except (KeyError, RuntimeError) as error:
                 reasons = f"No log: {error}"
             raise RuntimeError(f"Apple did not notarize {path.name}: {status}\n{reasons}")
         # The ticket can take a moment to reach the server that stapler asks.
-        call("xcrun", "stapler", "staple", path, attempts=6, wait=20)
-        call("xcrun", "stapler", "validate", path)
+        call("xcrun", "stapler", "staple", path, attempts=6, wait=20, env=self.xcode)
+        call("xcrun", "stapler", "validate", path, env=self.xcode)
         self.assess(path)
 
     def assess(self, path):
