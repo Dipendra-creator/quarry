@@ -8,14 +8,14 @@ const seg = (p, a, b) => clamp((p-a)/(b-a)), ez = t => t*t*(3-2*t);
 
 /* ---------- eleven crayons ---------- */
 const DB = window.QDB = [['PostgreSQL','#0f8f7e'],['MySQL','#f2711c'],['SQL Server','#4a58c9'],['SQLite','#f0b400'],['MongoDB','#57a639'],['Redis','#e23b3b'],['MariaDB','#8a5a3c'],['CockroachDB','#7b4bb3'],['TiDB','#e0559a'],['ClickHouse','#2c8fd6'],['YugabyteDB','#4a4c55']];
-const CR = DB.map(([name, col], i) => ({ name, col, i, b: 0, on: 0, up: 0, pop: still ? 1 : 0, tx: 0, ty: 0, x: 0, y: 0, el: null }));
-const PEN = { name: 'pencil', b: 0, on: 0, up: 0, pop: 1, tx: 0, ty: 0, x: 0, y: 0, el: null };
+const CR = DB.map(([name, col], i) => ({ name, col, i, b: 0, up: 0, pop: still ? 1 : 0, tx: 0, ty: 0, x: 0, y: 0, el: null }));
+const PEN = { name: 'pencil', b: 0, up: 0, pop: 1, tx: 0, ty: 0, x: 0, y: 0, el: null };
 const back = document.createElement('canvas'), front = document.createElement('canvas'); back.className = 'bx0'; front.className = 'bx1'; kit.append(back, front);
 CR.forEach(c => { const b = document.createElement('button'); b.type = 'button'; b.className = 'cr'; b.setAttribute('aria-label', `Draw with the ${c.name} crayon`); b.append(c.cv = document.createElement('canvas')); kit.append(b); c.el = b; });
 { const d = document.createElement('div'); d.className = 'cr pen'; d.append(PEN.cv = document.createElement('canvas')); kit.append(d); PEN.el = d; }
 
 /* ---------- made-up data ---------- */
-const CAT = ['Books', 'Garden', 'Kitchen', 'Toys'], WHO = [0, 1, 2, 3], COL = WHO.map(i => DB[i][1]);
+const CAT = ['Books', 'Garden', 'Kitchen', 'Toys'], COL = CAT.map((_, i) => DB[i][1]);
 const RAW = [[208,195,217,241,206,197,229,219,239,227,165,183,202,226,253,190],[110,94,117,111,158,103,115,92,98,96,115,156,152,101,123,140],[97,119,124,111,136,131,113,124,131,119,144,132,163,81,147,117],[175,185,208,180,207,186,202,246,208,184,231,222,204,218,196,216]];
 const month = i => `${2025+(i/12|0)}-${String(i%12+1).padStart(2, '0')}`, rows = [];
 for (let i = 0; i < 16; i++) CAT.forEach((c, k) => rows.push([month(i), c, RAW[k][i]*100 + (i*37+k*53) % 97, i, k]));
@@ -28,7 +28,7 @@ $('#panes').innerHTML = `<div class="pt p-title"><span class="db">PostgreSQL : s
 <div class="pt p-grid"></div>
 <div class="pt p-chart"><div class="key">${CAT.map((c, i) => `<span style="--c:${COL[i]}">${c}</span>`).join('')}</div><canvas id="plot" role="img" aria-label="Line chart of revenue by month for four categories"></canvas></div>`;
 const P = Object.fromEntries(['title', 'side', 'sql', 'grid', 'chart'].map(n => [n, $('.p-'+n, win)])), plot = $('#plot');
-let ww, wh, vw, vh, small, tall, bw, bh, cw, cl, box = {}, G = {}, A, B, chart = [], cp = 1, top0 = 0, E = 14;
+let ww, wh, vw, vh, small, tall, bw, bh, cw, cl, box = {}, G = {}, A, chart = [], E = 14;
 const size = () => { vw = innerWidth; vh = still ? innerHeight : stick.clientHeight; small = vw < 800; tall = vw <= 900;
   ww = Math.round(small ? Math.min(vw-28, 600) : Math.min(980, vw*.9, vh*1.24)); wh = Math.round(small ? Math.min(vh-196, 570) : Math.min(ww*.66, vh-190)); const T = 48;
   const put = (n, x, y, w, h) => { G[n] = [x, y, w, h]; Object.assign(P[n].style, { left: x+'px', top: y+'px', width: w+'px', height: h+'px' }); };
@@ -42,6 +42,7 @@ const size = () => { vw = innerWidth; vh = still ? innerHeight : stick.clientHei
   const cols = [W.colour('#ffd95e', 2, 2, ww-4, T-4, 13, -.9, 3, .92), W.colour('#ffc08f', g[0]+3, g[1]+3, g[2]-6, 25, 11, -.8, 1, .92)]; if (G.side) cols.push(W.colour('#aedcf4', 3, T+4, G.side[2]-6, wh-T-8, 17, -.95, 9, .85)); else cols.push(W.colour('#d4efe4', 3, T+4, ww-6, G.sql[3]-8, 17, -.95, 0, .7));
   const paper = [{ f: x => { x.fillStyle = '#fffefb'; x.fillRect(0, 0, ww, wh); }, x: 0, y: 0, who: 'pencil' }];
   A = W.play(sheet, [...paper, ...lines, ...W.weave(...cols)], 1, Math.ceil((lines.length+1+cols.reduce((a, q) => a+q.length, 0))/8)); A.cut = (lines.length+1)/A.ops.length;
+  A.starts = Object.fromEntries(cols.filter(col => col.length).map(col => [col[0].who, col[0]]));
   /* the box and its crayons */
   bw = Math.round(tall ? Math.max(110, Math.min(vw*.62, 360, (vh-$('.cta').offsetTop-$('.cta').offsetHeight+4)/1.44)) : Math.min(430, vw*.32, vh*.56)); bh = Math.round(bw*.62); cw = Math.round((bw-22)/6.25); cl = Math.round(bw*1.12);
   W.carton(bw, bh+bw*.07, 1, back); W.carton(bw, bh, 0, front); CR.forEach(c => W.crayon(c.col, c.name, cw, cl, c.cv)); PEN.w = Math.round(cw*.5); W.pencil(PEN.w, Math.round(cl*1.05), PEN.cv);
@@ -60,30 +61,69 @@ const draw = () => { const hit = rows.filter(r => r[2] > LIMITS[lim]); $('.num',
   chart.ink = (k, a, b) => { for (let i = a; i < b; i++) { W.seed(k*100+i+3); W.mark(c, COL[k], small ? 4.6 : 5.6, ...chart[k][i], 0, 1.15); } };
   chart.done = [0, 0, 0, 0]; chart.base(); };
 const chartTo = p => { chart.forEach((ops, k) => { const n = Math.round(p*ops.length); if (n > chart.done[k]) { chart.ink(k, chart.done[k], n); chart.done[k] = n; } }); };
-let busy = null, open = false;
-const run = () => { draw(); if (still) return chartTo(1); busy && busy.kill(); cp = 0; WHO.forEach(i => CR[i].on = 1);
-  busy = gsap.timeline({ onComplete: () => { WHO.forEach(i => CR[i].on = 0); } }).to({}, { duration: .55 }).to({ p: 0 }, { p: 1, duration: 1.7, ease: 'power1.inOut', onUpdate() { cp = this.targets()[0].p; chartTo(cp); } }).to({}, { duration: .1 });
-  gsap.from([...P.grid.children].slice(1), { opacity: 0, x: -10, duration: .22, stagger: .06, delay: .5 }); };
+let busy = null;
+const run = () => {
+  busy?.kill();
+  draw();
+  if (still) return chartTo(1);
+  const trace = { p: 0 };
+  busy = gsap.timeline({ onComplete: () => { busy = null; } })
+    .to(trace, { p: 1, duration: 1.3, ease: 'power1.inOut', onUpdate: () => chartTo(trace.p) }, .2)
+    .from([...P.grid.children].slice(1), { opacity: 0, x: -10, duration: .22, stagger: .045 }, .18);
+};
 
 /* ---------- where everything is, every frame ---------- */
 const S = { p: 0 };
+const sketch = .075, colour = .315, finish = .565;
+const liftAt = (p, start, end) => seg(p, start-.045, start) * (1-seg(p, end, end+.04));
 const home = c => { const k = c.i, f = k < 6, n = f ? k : k-6, x = f ? 11+cw*.02+n*(bw-22)/6 : 11+cw*.55+n*(bw-22)/5.35, tilt = [-2.2, 1.2, -.8, 1.4, -1, 2.4, -3, 1.8, -1.4, 2, 3.2][k]; return [box.x+x, box.y+(f ? -cl*.545 : -cl*.73)+[0, 8, -5, 4, -7, 3, 2, -8, 5, -3, 4][k]*bw/400, tilt]; };
 const place = (el, x, y, r) => { el.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0) rotate(${r.toFixed(2)}deg)`; };
-const frame = (t, dt) => { const p = S.p, wx = vw/2-ww/2, wy = vh/2-wh/2-(small ? 14 : 12), sink = ez(seg(p, .03, .24))*(vh-box.y+cl), k = Math.min(1, dt/16.7), beat = Math.floor(t*6);
-  A.to(seg(p, .10, .36)*A.cut+seg(p, .36, .62)*(1-A.cut)); sheet.style.opacity = p > .085 ? 1 : 0;
+const frame = (t, dt) => { const p = S.p, wx = vw/2-ww/2, wy = vh/2-wh/2-(small ? 14 : 12), sink = ez(seg(p, .015, .2))*(vh-box.y+cl), beat = Math.floor(t*6);
+  // The drawing and its tools share one playhead, including when reversing.
+  A.to(seg(p, sketch, colour)*A.cut + seg(p, colour, finish)*(1-A.cut));
+  sheet.style.opacity = p >= sketch ? 1 : 0;
   place(back, box.x-W.M, box.y-bw*.07-W.M+sink, 0); place(front, box.x-W.M, box.y-W.M+sink, 0);
-  const cr = p > .30 && p < .635, pr = p > .055 && p < .385; [3, 1, 9, 0].forEach(i => { const has = A.ops.length && (i === 9 ? G.side : i === 0 ? !G.side : 1); if (!busy || !busy.isActive()) CR[i].on = cr && has ? 1 : 0; }); PEN.on = pr ? 1 : 0;
-  const active = busy && busy.isActive(); const resting = p < .06;
+  const lift = liftAt(p, colour, finish);
+  const tilt = mix(-24, 18, seg(p, colour, finish));
+  const resting = p < .06;
   if (kit.classList.contains('rest') !== resting) {
     kit.inert = !resting;
     kit.classList.toggle('rest', resting);
     if (!resting && flying) underline(pick, false);
   }
-  CR.forEach(c => { let gx, gy, a = 34; const o = A.tip[c.i]; if (active && c.i < 4) { const ops = chart[c.i], q = ops[Math.min(ops.length-1, Math.floor(cp*ops.length))]; if (q) { gx = wx+G.chart[0]+4+q[2]; gy = wy+G.chart[1]+38+q[3]; } a = 30+c.i*7; } else if (c === flying?.crayon) { gx = c.tx; gy = c.ty; } else { gx = wx+(o ? o.x : ww*(.2+.2*(c.i % 4))); gy = wy+(o ? o.y : wh*.4); a = 28+c.i*3; } step(c, gx, gy, a, sink, k, t, beat); });
-  { const o = A.tip.pencil; step(PEN, wx+(o ? o.x : 0), wy+(o ? o.y : 0), 30, sink, k, t, beat); } };
-const step = (c, gx, gy, a, sink, k, t, beat) => { const moving = c.on || c === flying?.crayon; c.b += ((moving ? 1 : 0)-c.b)*Math.min(1, .13*k); if (c.b < .002) c.b = 0; if (c.b > .998) c.b = 1; const f = moving ? (c.b > .9 ? .5 : 1) : 0; if (moving) { c.x += (gx-c.x)*Math.min(1, (c.b < .1 ? 1 : f)*k); c.y += (gy-c.y)*Math.min(1, (c.b < .1 ? 1 : f)*k); }
-  const pen = c === PEN, [hx, hy, hr] = pen ? [vw+260, vh*.7, 20] : home(c), b = ez(c.b), w = pen ? PEN.w : cw, hy1 = hy+sink-c.up*cl*.13+(1-c.pop)*cl*.8, boil = still || c.b > .05 ? 0 : ((beat*7+(c.i || 0)*5) % 5-2)*.16;
-  const wob = c.b > .9 ? Math.sin(t*23+(c.i || 0))*1.6 : 0, X = mix(hx, c.x-w/2, b), Y = mix(hy1, c.y, b)-Math.sin(Math.PI*b)*vh*.10; place(c.el, X-W.M, Y-W.M, mix(hr+boil, a+wob, b)); c.el.style.zIndex = c.b > .45 ? 6 : pen ? 6 : c.i < 6 ? 2 : 1; };
+  CR.forEach(c => {
+    if (busy && c.i < 4) {
+      const ops = chart[c.i], q = ops[Math.max(0, chart.done[c.i]-1)];
+      if (q) {
+        const x = wx+G.chart[0]+4, y = wy+G.chart[1]+38;
+        const offset = chart.done[c.i] ? 2 : 0;
+        return step(c, x+q[offset], y+q[offset+1], 30+c.i*7, sink, dt, t, beat);
+      }
+    }
+    if (c === flying?.crayon) return step(c, c.tx, c.ty, 34, sink, dt, t, beat);
+    const o = A.tip[c.i] || A.starts[c.i];
+    const angle = c.i === 3 ? tilt : c.i === 9 ? -12 : small ? tilt+6 : 31;
+    step(c, wx+(o?.x || 0), wy+(o?.y || 0), angle, sink, dt, t, beat, o ? lift : 0);
+  });
+  const o = A.tip.pencil;
+  step(PEN, wx+(o?.x || 0), wy+(o?.y || 0), 30, sink, dt, t, beat, liftAt(p, sketch, colour));
+};
+const step = (c, gx, gy, a, sink, dt, t, beat, lift = 0) => {
+  // Only timed actions (underline and chart) need a separate flight animation.
+  const moving = (busy && chart[c.i]?.length) || c === flying?.crayon;
+  c.b += ((moving ? 1 : 0)-c.b)*(1-Math.exp(-dt/70));
+  if (c.b < .002) c.b = 0;
+  if (c.b > .998) c.b = 1;
+  if (moving || lift) { c.x = gx; c.y = gy; }
+  const pen = c === PEN, [hx, hy, hr] = pen ? [vw+260, vh*.7, 20] : home(c);
+  const b = ez(Math.max(lift, c.b)), w = pen ? PEN.w : cw;
+  const hy1 = hy+sink-c.up*cl*.13+(1-c.pop)*cl*.8;
+  const boil = still || b > .05 ? 0 : ((beat*7+(c.i || 0)*5) % 5-2)*.16;
+  const wob = b > .9 ? Math.sin(t*23+(c.i || 0))*1.6 : 0;
+  const X = mix(hx, c.x-w/2, b), Y = mix(hy1, c.y, b)-Math.sin(Math.PI*b)*vh*.10;
+  place(c.el, X-W.M, Y-W.M, mix(hr+boil, a+wob, b));
+  c.el.style.zIndex = b > .45 || pen ? 6 : c.i < 6 ? 2 : 1;
+};
 
 /* ---------- drawing on the page ---------- */
 let pick = 0;
@@ -167,8 +207,33 @@ const words = v => gsap.set($$('.pt', win), { opacity: v });
 const begin = () => { size(); pen(0); if (still) { kit.classList.add('rest'); win.classList.add('live'); A.to(1); chartTo(1); S.p = 0; sheet.style.opacity = 1; frameStill(); underline(0); return; }
   hero.classList.add('on'); kit.classList.add('rest'); win.inert = true; gsap.ticker.add((t, dt) => { if (seen && !document.hidden) frame(t, dt); });
   gsap.from([back, front], { opacity: 0, duration: .35 }); CR.forEach((c, i) => gsap.to(c, { pop: 1, duration: .8, ease: 'back.out(1.7)', delay: .15+[0, 5, 2, 7, 1, 8, 3, 9, 4, 6, 10][i]*.055 })); gsap.delayedCall(1.25, () => !chosen && underline(0, S.p < .05));
-  words(0); let ran = false; const tl = gsap.timeline({ defaults: { ease: 'none' }, scrollTrigger: { trigger: hero, start: 'top top', end: 'bottom bottom', scrub: .4, onUpdate: s => { win.inert = s.progress <= .64; win.classList.toggle('live', !win.inert); if (s.progress > .665 && !ran) { ran = true; run(); } if (s.progress < .5 && ran) { ran = false; busy && busy.kill(); WHO.forEach(i => CR[i].on = 0); } } } });
-  tl.to(S, { p: 1, duration: 1 }, 0).fromTo('.intro', { y: 0, opacity: 1 }, { y: () => -vh*.5, opacity: 0, duration: .16 }, .02).to(scrap, { opacity: 0, duration: .06 }, .03).set('.intro', { visibility: 'hidden' }, .19).to($$('.pt', win), { opacity: 1, duration: .05, stagger: .012 }, .585).to('#under', { opacity: 1, duration: .05 }, .67); };
+  words(0);
+  let ran = false;
+  const tl = gsap.timeline({
+    defaults: { ease: 'none' },
+    scrollTrigger: { trigger: hero, start: 'top top', end: 'bottom bottom', scrub: .1 },
+    onUpdate() {
+      const hidden = S.p <= finish + .04;
+      if (win.inert !== hidden) {
+        win.inert = hidden;
+        win.classList.toggle('live', !hidden);
+      }
+      if (S.p > finish + .05 && !ran) { ran = true; run(); }
+      if (S.p < finish && ran) {
+        ran = false;
+        busy?.kill();
+        busy = null;
+        draw();
+      }
+    }
+  });
+  tl.to(S, { p: 1, duration: 1 }, 0)
+    .fromTo('.intro', { y: 0, opacity: 1 }, { y: () => -vh*.5, opacity: 0, duration: .125 }, 0)
+    .to(scrap, { opacity: 0, duration: .06 }, .03)
+    .set('.intro', { visibility: 'hidden' }, .13)
+    .to($$('.pt', win), { opacity: 1, duration: .05, stagger: .012 }, finish-.035)
+    .to('#under', { opacity: 1, duration: .05 }, finish+.055);
+};
 const frameStill = () => { place(back, box.x-W.M, box.y-bw*.07-W.M, 0); place(front, box.x-W.M, box.y-W.M, 0); CR.forEach(c => { const [x, y, r] = home(c); place(c.el, x-W.M, y-W.M, r); c.el.style.zIndex = c.i < 6 ? 2 : 1; }); PEN.el.hidden = true; };
 let seen = true; new IntersectionObserver(e => { seen = e[0].isIntersecting; }).observe(hero);
 let lw = innerWidth, lh = innerHeight; addEventListener('resize', () => { if (innerWidth === lw && (touch || innerHeight === lh)) return; lw = innerWidth; lh = innerHeight; size(); underline(pick, false); if (still) { A.to(1); frameStill(); } chartTo(1); });
