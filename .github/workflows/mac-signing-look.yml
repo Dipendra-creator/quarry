@@ -27,7 +27,7 @@ jobs:
           cp $M adhoc-next; codesign --force -i quarry-mcp2 -s - adhoc-next
           cp $M cert-1; codesign --force -i quarry-mcp --options runtime --timestamp=none -s $id cert-1
           strip -x $M -o cert-2 2>/dev/null; codesign --force -i quarry-mcp --options runtime --timestamp=none -s $id cert-2
-          for f in adhoc-now adhoc-next cert-1 cert-2; do codesign -dvv $f 2>&1 | grep -E "CDHash="; done
+          for f in adhoc-now adhoc-next cert-1 cert-2; do codesign -dvvv $f 2>&1 | grep -E "CDHash="; done
           security default-keychain
           export QUARRY_CONFIG_DIR=$PWD/a; mkdir a b
           echo "=== saved by today's kind of build"; python3 check/keychain.py ./adhoc-now ./adhoc-next ./cert-1
