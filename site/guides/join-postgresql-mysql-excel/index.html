@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Join PostgreSQL, MySQL and Excel with SQL | Quarry</title>
+<meta name="description" content="Combine PostgreSQL orders, MySQL customers and Excel sales targets in Quarry’s local SQLite workbench. Run one SQL query to compare sales by city.">
+<meta name="robots" content="index,follow,max-image-preview:large">
+<meta name="theme-color" content="#fdfcf8">
+<link rel="canonical" href="https://quarry.revvlabs.tech/guides/join-postgresql-mysql-excel/">
+<link rel="icon" href="/img/logo.svg" type="image/svg+xml" sizes="any">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Quarry">
+<meta property="og:url" content="https://quarry.revvlabs.tech/guides/join-postgresql-mysql-excel/">
+<meta property="og:title" content="Join PostgreSQL, MySQL and Excel with SQL | Quarry">
+<meta property="og:description" content="Combine PostgreSQL orders, MySQL customers and Excel sales targets in Quarry’s local SQLite workbench. Run one SQL query to compare sales by city.">
+<meta property="og:image" content="https://quarry.revvlabs.tech/img/workbench.png">
+<meta property="og:image:width" content="1440">
+<meta property="og:image:height" content="900">
+<meta property="og:image:alt" content="Quarry workbench showing the SQL join and sales by city against each target.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:creator" content="@DipendraBhardwa">
+<meta name="twitter:title" content="Join PostgreSQL, MySQL and Excel with SQL | Quarry">
+<meta name="twitter:description" content="Combine PostgreSQL orders, MySQL customers and Excel sales targets in Quarry’s local SQLite workbench. Run one SQL query to compare sales by city.">
+<meta name="twitter:image" content="https://quarry.revvlabs.tech/img/workbench.png">
+<meta name="twitter:image:alt" content="Quarry workbench showing the SQL join and sales by city against each target.">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "headline": "Join PostgreSQL, MySQL and Excel with SQL",
+      "description": "Combine PostgreSQL orders, MySQL customers and Excel sales targets in Quarry’s local SQLite workbench. Run one SQL query to compare sales by city.",
+      "url": "https://quarry.revvlabs.tech/guides/join-postgresql-mysql-excel/",
+      "mainEntityOfPage": "https://quarry.revvlabs.tech/guides/join-postgresql-mysql-excel/",
+      "inLanguage": "en",
+      "image": "https://quarry.revvlabs.tech/img/workbench.png",
+      "isPartOf": {
+        "@id": "https://quarry.revvlabs.tech/#website"
+      },
+      "about": {
+        "@id": "https://quarry.revvlabs.tech/#app"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Quarry",
+          "item": "https://quarry.revvlabs.tech/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Cross-database SQL guide",
+          "item": "https://quarry.revvlabs.tech/guides/join-postgresql-mysql-excel/"
+        }
+      ]
+    }
+  ]
+}
+</script>
+<link rel="preload" href="/fonts/shantell-800.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/site.css?v=46ac8552ea">
+<link rel="stylesheet" href="/css/guide.css?v=3a62f7e67c">
+</head>
+<body class="guide">
+<header class="wrap">
+  <a class="brand" href="/"><img src="/img/wax/mark.webp" width="30" height="30" alt="">Quarry</a>
+  <a class="btn ink" href="/#install">Install Quarry</a>
+</header>
+<main>
+  <article>
+    <nav aria-label="Breadcrumb"><a href="/">Quarry</a> / Cross-database SQL guide</nav>
+    <h1>Join PostgreSQL, MySQL and Excel with SQL</h1>
+    <p>Which cities beat their sales targets? The orders are in PostgreSQL, the customer addresses are in MySQL, and the targets are in a spreadsheet. Quarry’s workbench lets you answer that question with one query on your computer.</p>
+    <figure>
+      <a href="/img/workbench.png"><img src="/img/workbench.png" width="1440" height="900" fetchpriority="high" alt="Quarry workbench with orders, customers and sales_targets tables and seven cities ranked by sales as a percentage of target."></a>
+      <figcaption>In this sample, Pune reached 117% of its target. <a href="/img/workbench.png">Open the full screenshot</a>.</figcaption>
+    </figure>
+    <h2>Bring the three sources into Quarry</h2>
+    <p>Quarry copies rows into a local SQLite database. The query runs against those copies, so the two servers don’t need to connect to each other.</p>
+    <ol>
+      <li>In your PostgreSQL connection, open the <code>orders</code> table. Choose <strong>Export → Add to the workbench…</strong> Include <code>customer_id</code>, <code>total</code> and <code>status</code>.</li>
+      <li>In MySQL, add <code>customers</code> the same way. Include the customer’s <code>id</code> and <code>city</code>.</li>
+      <li>In the connections window, choose <strong>Open data files…</strong> and select the Excel workbook. This example uses a table called <code>sales_targets</code> with a <code>city</code>, <code>manager</code> and numeric <code>target</code> for each city.</li>
+    </ol>
+    <p>Use orders and targets for the same period and currency. For monthly targets, for example, export the result of a query filtered to that month. Quarry copies up to 500,000 rows at a time.</p>
+    <h2>Run the join in the workbench</h2>
+    <p>Match each order to a customer by ID, then match that customer’s city to the spreadsheet. Adjust the table and column names to match the ones in your sidebar.</p>
+    <pre tabindex="0" aria-label="SQL to compare city sales with targets"><code>SELECT t.city, t.manager,
+       COUNT(*) AS orders,
+       SUM(o.total) AS sold,
+       t.target,
+       ROUND(100.0 * SUM(o.total)
+             / NULLIF(t.target, 0)) AS percent
+FROM orders AS o
+JOIN customers AS c ON c.id = o.customer_id
+JOIN sales_targets AS t ON t.city = c.city
+WHERE o.status &lt;&gt; 'cancelled'
+GROUP BY t.city, t.manager, t.target
+ORDER BY percent DESC;</code></pre>
+    <h2>Check the totals</h2>
+    <p>In the screenshot, 634 orders in Pune total 105,564.97 against a target of 90,000. Dividing the two and rounding gives 117%. A zero target leaves the percentage blank.</p>
+    <ul>
+      <li><strong>Sales look too high?</strong> Check for duplicate customer IDs or more than one target row for a city. Each extra match repeats an order in the sum.</li>
+      <li><strong>A city is missing?</strong> Both joins require a match. Check the spelling and spaces in the city names and confirm there are orders with a status other than <code>cancelled</code>. The query also skips orders with a missing status.</li>
+      <li><strong>The numbers look old?</strong> Add the source again to refresh the copy, then rerun the query.</li>
+    </ul>
+    <div class="cta"><a class="btn teal" href="/#install">Install Quarry</a><a class="btn stone" href="/#engines">Supported databases</a></div>
+  </article>
+</main>
+<footer><div class="wrap"><nav aria-label="More"><a href="/">Quarry database client</a><a href="/#join">Watch the join demo</a><a href="https://github.com/Dipendra-creator/quarry/blob/main/docs/FEATURES.md">Feature guide on GitHub</a></nav></div></footer>
+</body>
+</html>

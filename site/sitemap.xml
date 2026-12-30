@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+  <url>
+    <loc>https://quarry.revvlabs.tech/</loc>
+    <image:image><image:loc>https://quarry.revvlabs.tech/img/hero-dark.webp</image:loc></image:image>
+    <image:image><image:loc>https://quarry.revvlabs.tech/img/plan.webp</image:loc></image:image>
+    <image:image><image:loc>https://quarry.revvlabs.tech/img/dashboard.webp</image:loc></image:image>
+    <image:image><image:loc>https://quarry.revvlabs.tech/img/diagram.webp</image:loc></image:image>
+    <image:image><image:loc>https://quarry.revvlabs.tech/img/data-grid.webp</image:loc></image:image>
+    <image:image><image:loc>https://quarry.revvlabs.tech/img/ask-ai.webp</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://quarry.revvlabs.tech/guides/join-postgresql-mysql-excel/</loc>
+    <image:image><image:loc>https://quarry.revvlabs.tech/img/workbench.png</image:loc></image:image>
+  </url>
+</urlset>

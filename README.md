@@ -21,7 +21,19 @@ gzip on;
 gzip_types text/css text/javascript application/javascript image/svg+xml;
 ```
 
-The page names its own address, https://quarry.revvlabs.tech/, in the `<head>` of `site/index.html` (canonical link and link previews). Change those lines if you use another address.
+Serve the folder at the domain root, with directory indexes enabled. On nginx, redirect explicit index filenames to the canonical URLs. Match the original request so the internal directory index still works.
+
+```nginx
+if ($request_uri ~ "^(/(?:guides/join-postgresql-mysql-excel/)?)index[.]html(?:[?]|$)") {
+    return 301 https://quarry.revvlabs.tech$1$is_args$args;
+}
+```
+
+## Search and release checks
+
+The homepage and [SQL guide](site/guides/join-postgresql-mysql-excel/index.html) have their own canonical URLs, social previews and JSON-LD. Keep the public URLs in sync with `site/sitemap.xml`, `site/robots.txt` and the base URL in `scripts/check_site.py`. Only add pages that should appear in search. Keep the list of supported databases in the homepage HTML. The illustrations use the matching names in `site/js/hero.js`.
+
+Run `python3 scripts/check_site.py --update` after changing site files to refresh the CSS and JavaScript version strings and file checksums. Run `python3 scripts/check_site.py` to check the sitemap, canonical links, page metadata, local paths, fragments and checksums without writing files. No Python packages are required.
 
 `SHA256SUMS.txt` lists every file: run `sha256sum -c SHA256SUMS.txt` (on macOS, `shasum -a 256 -c SHA256SUMS.txt`).
 

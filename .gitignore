@@ -1,0 +1,20 @@
+# Local build and test output, including files left by the Rust branch
+/target/
+__pycache__/
+*.py[cod]
+node_modules/
+/playwright-report/
+/test-results/
+*.log
+
+# Workstation and editor files
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+
+# Local configuration and deployment credentials
+.env
+.env.*
+!.env.example
+SERVER-DETAILS.md

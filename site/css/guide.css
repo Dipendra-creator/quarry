@@ -1,0 +1,15 @@
+.guide header{display:flex;align-items:center;justify-content:space-between;padding-block:16px}
+.guide article{width:min(90%,760px);margin:clamp(32px,6vw,90px) auto}
+.guide article nav,.guide figcaption{font-size:15px;color:var(--soft)}
+.guide h1{font-size:clamp(32px,5.3vw,60px);margin:18px 0}
+.guide h2{font-size:clamp(26px,3.8vw,38px);margin:1.2em 0 .35em}
+.guide p{max-width:none;line-height:1.65}
+.guide p+p,.guide li+li{margin-top:.65em}
+.guide ol,.guide ul{padding-left:1.4em}
+.guide li::marker{color:var(--teal);font-weight:600}
+.guide :is(p,li) code{overflow-wrap:anywhere;background:#ffedaa;padding:.06em .2em}
+.guide figure{width:min(92vw,1000px);margin:32px 0 32px 50%;transform:translateX(-50%)}
+.guide figure img,.guide pre{border:1px solid transparent;border-image:var(--f1) 32 round;border-image-width:16px;border-image-outset:8px}
+.guide figcaption{margin-top:14px;text-align:center}
+.guide pre{background:var(--fibl),var(--dark);color:#fff;padding:clamp(14px,3vw,28px);font-size:clamp(13px,1.6vw,16px);line-height:1.65}
+.guide .cta{margin-top:36px}
