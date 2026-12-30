@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Database Client Alternatives | Quarry vs. 61 Clients</title>
+<meta name="description" content="Looking for a TablePlus, DBeaver or DataGrip alternative? Compare Quarry with 61 database clients by workflow and check which databases you can connect to.">
+<meta name="robots" content="index,follow,max-image-preview:large">
+<meta name="theme-color" content="#fdfcf8">
+<link rel="canonical" href="https://quarry.revvlabs.tech/database-client-alternatives/">
+<link rel="icon" href="/img/logo.svg" type="image/svg+xml" sizes="any">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Quarry">
+<meta property="og:url" content="https://quarry.revvlabs.tech/database-client-alternatives/">
+<meta property="og:title" content="Database Client Alternatives | Quarry vs. 61 Clients">
+<meta property="og:description" content="Looking for a TablePlus, DBeaver or DataGrip alternative? Compare Quarry with 61 database clients by workflow and check which databases you can connect to.">
+<meta property="og:image" content="https://quarry.revvlabs.tech/img/hero-dark.webp">
+<meta property="og:image:width" content="1440">
+<meta property="og:image:height" content="900">
+<meta property="og:image:alt" content="The Quarry SQL editor with a query and its results plotted by month.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:creator" content="@DipendraBhardwa">
+<meta name="twitter:title" content="Database Client Alternatives | Quarry vs. 61 Clients">
+<meta name="twitter:description" content="Looking for a TablePlus, DBeaver or DataGrip alternative? Compare Quarry with 61 database clients by workflow and check which databases you can connect to.">
+<meta name="twitter:image" content="https://quarry.revvlabs.tech/img/hero-dark.webp">
+<meta name="twitter:image:alt" content="The Quarry SQL editor with a query and its results plotted by month.">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "headline": "Compare Quarry with 61 database clients",
+      "description": "Looking for a TablePlus, DBeaver or DataGrip alternative? Compare Quarry with 61 database clients by workflow and check which databases you can connect to.",
+      "url": "https://quarry.revvlabs.tech/database-client-alternatives/",
+      "mainEntityOfPage": "https://quarry.revvlabs.tech/database-client-alternatives/",
+      "inLanguage": "en",
+      "image": "https://quarry.revvlabs.tech/img/hero-dark.webp",
+      "isPartOf": {
+        "@type": "WebSite",
+        "@id": "https://quarry.revvlabs.tech/#website",
+        "name": "Quarry",
+        "url": "https://quarry.revvlabs.tech/"
+      },
+      "about": {
+        "@type": "Thing",
+        "@id": "https://quarry.revvlabs.tech/#app",
+        "name": "Quarry"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Quarry",
+          "item": "https://quarry.revvlabs.tech/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Database client alternatives",
+          "item": "https://quarry.revvlabs.tech/database-client-alternatives/"
+        }
+      ]
+    }
+  ]
+}
+</script>
+<link rel="preload" href="/fonts/shantell-800.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/site.css?v=0ec2e091d2">
+<link rel="stylesheet" href="/css/guide.css?v=3a62f7e67c">
+<link rel="stylesheet" href="/css/comparisons.css?v=90ef02bd49">
+<script defer src="/js/compatibility.js?v=2a721d3ddc"></script>
+</head>
+<body class="guide">
+<header class="wrap">
+  <a class="brand" href="/"><img src="/img/wax/mark.webp" width="30" height="30" alt="">Quarry</a>
+  <a class="btn ink" href="/#install">Install Quarry</a>
+</header>
+<main>
+  <article>
+    <nav aria-label="Breadcrumb"><a href="/">Quarry</a> / Database client alternatives</nav>
+    <h1>Compare Quarry with 61 database clients</h1>
+    <p>Quarry is a free, open-source desktop client for macOS, Windows and Linux. Find the tool you use today, then compare a task you do often. Each entry links to the other project’s documentation or product page.</p>
+    <details class="compat">
+      <summary>Can Quarry connect to my databases?</summary>
+      <form id="engine-check" hidden>
+        <fieldset>
+          <legend>Which databases do you use?</legend>
+          <div class="engines">
+          <label><input type="checkbox" value="PostgreSQL"> PostgreSQL</label>
+          <label><input type="checkbox" value="MySQL"> MySQL</label>
+          <label><input type="checkbox" value="MariaDB"> MariaDB</label>
+          <label><input type="checkbox" value="SQL Server"> SQL Server</label>
+          <label><input type="checkbox" value="SQLite"> SQLite</label>
+          <label><input type="checkbox" value="CockroachDB"> CockroachDB</label>
+          <label><input type="checkbox" value="YugabyteDB"> YugabyteDB</label>
+          <label><input type="checkbox" value="TiDB"> TiDB</label>
+          <label><input type="checkbox" value="ClickHouse"> ClickHouse</label>
+          <label><input type="checkbox" value="Redis"> Redis</label>
+          <label><input type="checkbox" value="MongoDB"> MongoDB</label>
+          <label><input type="checkbox" value="Oracle" data-unsupported> Oracle</label>
+          <label><input type="checkbox" value="BigQuery" data-unsupported> BigQuery</label>
+          <label><input type="checkbox" value="Redshift" data-unsupported> Redshift</label>
+          <label><input type="checkbox" value="DuckDB" data-unsupported> DuckDB</label>
+          <label><input type="checkbox" value="Snowflake" data-unsupported> Snowflake</label>
+          <label><input type="checkbox" value="Firebird" data-unsupported> Firebird</label>
+          <label><input type="checkbox" value="DynamoDB" data-unsupported> DynamoDB</label>
+          <label><input type="checkbox" value="Neo4j" data-unsupported> Neo4j</label>
+          <label><input type="checkbox" value="Other" data-unsupported> Other</label>
+          </div>
+          <div class="decision"><output aria-live="polite">Select your databases to check support.</output><button type="reset">Reset</button></div>
+        </fieldset>
+      </form>
+      <p>Quarry’s <a href="/#engines">11 built-in connections</a> cover PostgreSQL, MySQL, MariaDB, SQLite, SQL Server, CockroachDB, YugabyteDB, TiDB, ClickHouse, Redis and MongoDB. ClickHouse rows are read-only in the grid.</p>
+    </details>
+    <div id="directory" tabindex="-1">
+      <div class="finder" role="search" aria-label="Database clients" hidden>
+        <label>Find a client or task
+          <input type="search" placeholder="Try Navicat or backups" autocomplete="off">
+        </label>
+        <label>Category
+          <select>
+            <option value="">All categories</option>
+            <option value="popular">Popular comparisons</option>
+            <option value="desktop">Desktop clients for multiple databases</option>
+            <option value="sql">PostgreSQL, MySQL and SQLite tools</option>
+            <option value="ide">SQL Server, Oracle and IDE tools</option>
+            <option value="nosql">Document, key-value and graph clients</option>
+            <option value="web">Browser and cloud clients</option>
+            <option value="cli">Command-line and terminal clients</option>
+          </select>
+        </label>
+        <div class="matches"><span role="status"></span><button type="button">Clear filters</button></div>
+      </div>
+      <nav class="jump" aria-label="Compare your current client">
+        <a href="#tableplus">TablePlus</a> <a href="#dbeaver">DBeaver</a> <a href="#datagrip">DataGrip</a> <a href="#beekeeper">Beekeeper Studio</a> <a href="#pgadmin">pgAdmin</a>
+      </nav>
+      <noscript><nav class="jump" aria-label="Browse by category">
+        <a href="#desktop">Desktop clients for multiple databases</a>
+        <a href="#sql">PostgreSQL, MySQL and SQLite tools</a>
+        <a href="#ide">SQL Server, Oracle and IDE tools</a>
+        <a href="#nosql">Document, key-value and graph clients</a>
+        <a href="#web">Browser and cloud clients</a>
+        <a href="#cli">Command-line and terminal clients</a>
+      </nav></noscript>
+    </div>
+    <section class="group" id="popular">
+      <h2>Popular comparisons</h2>
+      <section class="client" id="tableplus" data-category="desktop">
+        <h3><a href="#tableplus">Moving from TablePlus</a></h3>
+        <p>If the two-tab limit in the <a href="https://tableplus.com/docs/utilities/licensing">free version of TablePlus</a> gets in your way, Quarry lets you keep several queries open alongside your tables. For iPhone or iPad access, <a href="https://tableplus.com/">TablePlus has a mobile app</a>. Quarry runs on desktop.</p>
+        <p><a href="/tableplus-alternative/">Compare Quarry with TablePlus and run the same query in both.</a></p>
+      </section>
+      <section class="client" id="dbeaver" data-category="desktop">
+        <h3><a href="#dbeaver">A DBeaver alternative for a mixed database stack</a></h3>
+        <p>Both Quarry and <a href="https://dbeaver.io/about/">DBeaver Community</a> are free and open source. Choose by driver coverage. DBeaver can load JDBC drivers, including Oracle. Quarry accepts JDBC addresses for supported engines, but pasting an address doesn’t add a driver.</p>
+        <p>If your work spans several sources, try Quarry’s <a href="/guides/join-postgresql-mysql-excel/">local SQLite workbench</a>. It lets you join copies of query results and spreadsheets, up to 500,000 rows at a time. Add a source again to refresh it.</p>
+      </section>
+      <section class="client" id="datagrip" data-category="desktop">
+        <h3><a href="#datagrip">A DataGrip alternative for everyday SQL</a></h3>
+        <p><a href="https://www.jetbrains.com/help/datagrip/faq-about-datagrip.html">DataGrip offers free non-commercial use</a>. Quarry’s MIT license also permits commercial work. If you depend on <a href="https://www.jetbrains.com/datagrip/features/">IDE refactoring and inspections</a>, test those tasks before switching.</p>
+        <p>In Quarry, open a folder of SQL files, type <code>JOIN</code> against a table with foreign keys and check the suggested join condition. Run <strong>Show plan</strong> to see where the database expects to spend time.</p>
+        <figure>
+          <a href="/img/hero-dark.webp"><img src="/img/hero-dark.webp" srcset="/img/hero-dark-800.webp 800w, /img/hero-dark.webp 1440w" sizes="(max-width:1080px) 92vw, 1000px" width="1440" height="900" alt="A monthly revenue query in Quarry with one chart line for each product category." loading="lazy"></a>
+          <figcaption>Quarry can chart a query result and save the query to a dashboard. <a href="/img/hero-dark.webp">View full size</a>.</figcaption>
+        </figure>
+      </section>
+      <section class="client" id="beekeeper" data-category="desktop">
+        <h3><a href="#beekeeper">Switching from Beekeeper Studio</a></h3>
+        <p>Check the <a href="https://www.beekeeperstudio.io/community/">Beekeeper Studio Community Edition database list</a> if you work with BigQuery or Amazon Redshift. Neither has a built-in connection in Quarry.</p>
+        <p>If you work with Redis or MongoDB alongside SQL, try inspecting a Redis hash or a nested MongoDB document in Quarry. Switch between the grid and JSON to see which view works better for your data.</p>
+      </section>
+      <section class="client" id="pgadmin" data-category="sql">
+        <h3><a href="#pgadmin">A pgAdmin alternative for querying PostgreSQL</a></h3>
+        <p>For PostgreSQL administration, <a href="https://www.pgadmin.org/features/">pgAdmin</a> offers dedicated tools for maintenance, backups and debugging stored procedures. Keep it for those jobs if your team relies on them.</p>
+        <p>Quarry is a good fit when you also query MySQL or SQLite, compare results across connections or want to chart a result. For PostgreSQL, try the <a href="/#risk">index creation demo</a> to see how Quarry explains a potential write lock.</p>
+      </section>
+      <a class="back" href="#directory">↑ Find another client</a>
+    </section>
+    <section class="group" id="desktop">
+      <h2>Desktop clients for multiple databases</h2>
+      <section class="client" id="antares">
+        <h3><a href="#antares">Antares SQL</a></h3>
+        <div class="pair">
+          <p>Antares covers Firebird alongside MySQL, PostgreSQL and SQLite. <a class="source" href="https://github.com/antares-sql/antares" aria-label="Source for Antares SQL">Source ↗</a></p>
+          <p>Quarry lacks a Firebird driver. For a mixed SQL and Redis app, look up a customer in PostgreSQL and inspect their cache key in the same window.</p>
+        </div>
+      </section>
+      <section class="client" id="aqua-data-studio">
+        <h3><a href="#aqua-data-studio">Aqua Data Studio</a></h3>
+        <div class="pair">
+          <p>Its visual query builder and ETL tools help prepare data for reports. <a class="source" href="https://aquadatastudio.com/products/" aria-label="Source for Aqua Data Studio">Source ↗</a></p>
+          <p>For a one-off reconciliation in Quarry, add a query result and an Excel sheet to the local workbench. Join the copies by invoice number.</p>
+        </div>
+      </section>
+      <section class="client" id="dataflare">
+        <h3><a href="#dataflare">Dataflare</a></h3>
+        <div class="pair">
+          <p>Dataflare connects to both BigQuery and DuckDB. <a class="source" href="https://dataflare.app/" aria-label="Source for Dataflare">Source ↗</a></p>
+          <p>Neither has a built-in driver in Quarry. You can still open a CSV extract and query it locally with SQLite.</p>
+        </div>
+      </section>
+      <section class="client" id="dbgate">
+        <h3><a href="#dbgate">DbGate</a></h3>
+        <div class="pair">
+          <p>DbGate’s visual designer can join SQL tables with MongoDB collections and Cosmos DB containers. <a class="source" href="https://www.dbgate.io/" aria-label="Source for DbGate">Source ↗</a></p>
+          <p>Quarry’s workbench uses local copies. For a similar analysis, load a JSON export and a SQL result, then join them with SQLite.</p>
+        </div>
+      </section>
+      <section class="client" id="dbvisualizer">
+        <h3><a href="#dbvisualizer">DbVisualizer</a></h3>
+        <div class="pair">
+          <p>DbVisualizer lets you customize graphs made from query results. <a class="source" href="https://www.dbvis.com/" aria-label="Source for DbVisualizer">Source ↗</a></p>
+          <p>To track a metric in Quarry, chart a read-only query and add it to a dashboard. The dashboard saves the query and fetches fresh rows when it refreshes.</p>
+        </div>
+      </section>
+      <section class="client" id="heidisql">
+        <h3><a href="#heidisql">HeidiSQL</a></h3>
+        <div class="pair">
+          <p>HeidiSQL covers Firebird and ClickHouse as well as common relational databases. <a class="source" href="https://www.heidisql.com/" aria-label="Source for HeidiSQL">Source ↗</a></p>
+          <p>Quarry can chart ClickHouse results, but its ClickHouse grid is read-only. Keep HeidiSQL for Firebird.</p>
+        </div>
+      </section>
+      <section class="client" id="navicat">
+        <h3><a href="#navicat">Navicat Premium</a></h3>
+        <div class="pair">
+          <p>Navicat can schedule transfers and synchronize data between databases. <a class="source" href="https://www.navicat.com/en/products/navicat-premium?feature=data-synchronization" aria-label="Source for Navicat Premium">Source ↗</a></p>
+          <p>For a manual check in Quarry, run the same read query on several connections and compare the rows by source. Keep scheduled jobs in Navicat.</p>
+        </div>
+      </section>
+      <section class="client" id="razorsql">
+        <h3><a href="#razorsql">RazorSQL</a></h3>
+        <div class="pair">
+          <p>RazorSQL accepts JDBC and ODBC drivers for a wide range of systems. <a class="source" href="https://www.razorsql.com/" aria-label="Source for RazorSQL">Source ↗</a></p>
+          <p>Check your driver first. Quarry can parse a JDBC address for a supported engine, but it cannot load a custom ODBC driver.</p>
+        </div>
+      </section>
+      <section class="client" id="sql-workbench-j">
+        <h3><a href="#sql-workbench-j">SQL Workbench/J</a></h3>
+        <div class="pair">
+          <p>SQL Workbench/J runs batches of scripts and handles imports and exports. <a class="source" href="https://www.sql-workbench.eu/" aria-label="Source for SQL Workbench/J">Source ↗</a></p>
+          <p>Keep automated batches in place. In Quarry, open the same SQL folder and run one selected statement to investigate a failed step.</p>
+        </div>
+      </section>
+      <section class="client" id="sqlpro">
+        <h3><a href="#sqlpro">SQLPro Studio</a></h3>
+        <div class="pair">
+          <p>SQLPro Studio offers mobile apps for iOS and Android as well as desktop clients. <a class="source" href="https://www.sqlprostudio.com/" aria-label="Source for SQLPro Studio">Source ↗</a></p>
+          <p>Quarry runs on macOS, Windows and Linux. For desktop reviews, pin identifying columns and copy a selection as a Markdown table.</p>
+        </div>
+      </section>
+      <section class="client" id="squirrel">
+        <h3><a href="#squirrel">SQuirreL SQL Client</a></h3>
+        <div class="pair">
+          <p>SQuirreL uses Java and JDBC to browse schemas and query databases. <a class="source" href="https://squirrel-sql.sourceforge.io/" aria-label="Source for SQuirreL SQL Client">Source ↗</a></p>
+          <p>For a supported engine, try opening a table in Quarry and following a foreign key to the referenced row. Keep SQuirreL for JDBC-only sources.</p>
+        </div>
+      </section>
+      <section class="client" id="tablepro">
+        <h3><a href="#tablepro">TablePro</a></h3>
+        <div class="pair">
+          <p>TablePro offers a native client on iPhone and iPad as well as desktop platforms. <a class="source" href="https://tablepro.app/" aria-label="Source for TablePro">Source ↗</a></p>
+          <p>If you work at a desk, compare how Quarry previews staged SQL changes. For edits from an iPad, keep TablePro.</p>
+        </div>
+      </section>
+      <section class="client" id="valentina">
+        <h3><a href="#valentina">Valentina Studio</a></h3>
+        <div class="pair">
+          <p>Valentina’s report tools can distribute reports for others to open in a viewer. <a class="source" href="https://www.valentina-db.com/en/valentina-studio-overview" aria-label="Source for Valentina Studio">Source ↗</a></p>
+          <p>For your own recurring checks, save a read query to a Quarry dashboard. It refreshes while the window is open.</p>
+        </div>
+      </section>
+      <a class="back" href="#directory">↑ Find another client</a>
+    </section>
+    <section class="group" id="sql">
+      <h2>PostgreSQL, MySQL and SQLite tools</h2>
+      <section class="client" id="postico">
+        <h3><a href="#postico">Postico 2</a></h3>
+        <div class="pair">
+          <p>Postico is a Mac client for PostgreSQL that also connects to Amazon Redshift. <a class="source" href="https://eggerapps.at/postico2/" aria-label="Source for Postico 2">Source ↗</a></p>
+          <p>Quarry can take your PostgreSQL work to Linux and Windows. Redshift still needs a separate client.</p>
+        </div>
+      </section>
+      <section class="client" id="dbforge">
+        <h3><a href="#dbforge">dbForge Studio for MySQL</a></h3>
+        <div class="pair">
+          <p>dbForge can compare MySQL schemas to find differences between environments. <a class="source" href="https://www.devart.com/dbforge/mysql/studio/mysql-database-schema-compare.html" aria-label="Source for dbForge Studio for MySQL">Source ↗</a></p>
+          <p>For a data check in Quarry, run a grouped count against staging and development. Each result row identifies its source.</p>
+        </div>
+      </section>
+      <section class="client" id="mysql-workbench">
+        <h3><a href="#mysql-workbench">MySQL Workbench</a></h3>
+        <div class="pair">
+          <p>MySQL Workbench brings SQL, JavaScript and TypeScript together through MySQL Shell. <a class="source" href="https://www.mysql.com/products/workbench/" aria-label="Source for MySQL Workbench">Source ↗</a></p>
+          <p>For a SQL-only task in Quarry, inspect a MySQL execution plan, change the filter and compare the two results. Keep shell scripts in Workbench.</p>
+        </div>
+      </section>
+      <section class="client" id="querious">
+        <h3><a href="#querious">Querious</a></h3>
+        <div class="pair">
+          <p>Querious combines MySQL editing and server monitoring on macOS. <a class="source" href="https://www.araelium.com/querious/" aria-label="Source for Querious">Source ↗</a></p>
+          <p>To investigate a suspect import in Quarry, search for a value across tables and inspect the matching rows. Keep your server monitoring in place.</p>
+        </div>
+      </section>
+      <section class="client" id="sequel-ace">
+        <h3><a href="#sequel-ace">Sequel Ace</a></h3>
+        <div class="pair">
+          <p>Sequel Ace focuses on MySQL and MariaDB on macOS. <a class="source" href="https://sequel-ace.com/" aria-label="Source for Sequel Ace">Source ↗</a></p>
+          <p>If your team also uses Linux or Windows, share a folder of SQL files and open it in Quarry on all three platforms.</p>
+        </div>
+      </section>
+      <section class="client" id="sequel-pro">
+        <h3><a href="#sequel-pro">Sequel Pro</a></h3>
+        <div class="pair">
+          <p>Sequel Pro is a Mac client for MySQL and MariaDB. <a class="source" href="https://github.com/sequelpro/sequelpro" aria-label="Source for Sequel Pro">Source ↗</a></p>
+          <p>To test a move, open a familiar table in Quarry, paste a small block from a spreadsheet and review the generated SQL before discarding the edits.</p>
+        </div>
+      </section>
+      <section class="client" id="sqlyog">
+        <h3><a href="#sqlyog">SQLyog</a></h3>
+        <div class="pair">
+          <p>SQLyog combines MySQL backups with schema and data synchronization. <a class="source" href="https://webyog.com/product/sqlyog/" aria-label="Source for SQLyog">Source ↗</a></p>
+          <p>Leave backup jobs in SQLyog. For a manual repair in Quarry, check how many rows a statement could affect with the risk check.</p>
+        </div>
+      </section>
+      <section class="client" id="db-browser-for-sqlite">
+        <h3><a href="#db-browser-for-sqlite">DB Browser for SQLite</a></h3>
+        <div class="pair">
+          <p>DB Browser for SQLite (DB4S) lets you edit SQLite files and exchange data with CSV files. <a class="source" href="https://github.com/sqlitebrowser/sqlitebrowser" aria-label="Source for DB Browser for SQLite">Source ↗</a></p>
+          <p>In Quarry, open a copy of the SQLite file and compare a table with a CSV in the local workbench before importing anything.</p>
+        </div>
+      </section>
+      <section class="client" id="letos">
+        <h3><a href="#letos">Letos (SQLiteStudio)</a></h3>
+        <div class="pair">
+          <p>Letos, formerly SQLiteStudio, focuses on creating, browsing and editing SQLite databases. <a class="source" href="https://letos.org/" aria-label="Source for Letos (SQLiteStudio)">Source ↗</a></p>
+          <p>When you also have a PostgreSQL service, use Quarry to compare the local SQLite data with a copy of a server query result.</p>
+        </div>
+      </section>
+      <section class="client" id="sqlite-expert">
+        <h3><a href="#sqlite-expert">SQLite Expert</a></h3>
+        <div class="pair">
+          <p>SQLite Expert includes visual tools for designing tables and building queries. <a class="source" href="https://www.sqliteexpert.com/" aria-label="Source for SQLite Expert">Source ↗</a></p>
+          <p>In a test SQLite database, turn on Quarry’s change history for one table. Edit a row, then compare its earlier values.</p>
+        </div>
+      </section>
+      <a class="back" href="#directory">↑ Find another client</a>
+    </section>
+    <section class="group" id="ide">
+      <h2>SQL Server, Oracle and IDE tools</h2>
+      <section class="client" id="azure-data-studio">
+        <h3><a href="#azure-data-studio">Azure Data Studio</a></h3>
+        <div class="pair">
+          <p>Microsoft retired Azure Data Studio on February 28, 2026 and recommends the MSSQL extension for VS Code. <a class="source" href="https://learn.microsoft.com/en-us/azure-data-studio/whats-happening-azure-data-studio" aria-label="Source for Azure Data Studio">Source ↗</a></p>
+          <p>If you prefer a standalone app, open your SQL Server scripts in Quarry and test a read query. Check extension-dependent tasks separately.</p>
+        </div>
+      </section>
+      <section class="client" id="ssms">
+        <h3><a href="#ssms">SQL Server Management Studio (SSMS)</a></h3>
+        <div class="pair">
+          <p>SSMS includes SQL Server performance tools and administration for Microsoft BI services. <a class="source" href="https://learn.microsoft.com/en-us/ssms/sql-server-management-studio-ssms" aria-label="Source for SQL Server Management Studio (SSMS)">Source ↗</a></p>
+          <p>Keep SSMS for administration. For daily T-SQL checks, compare a query plan in Quarry and export the result to Excel.</p>
+        </div>
+      </section>
+      <section class="client" id="mssql-vscode">
+        <h3><a href="#mssql-vscode">MSSQL for VS Code</a></h3>
+        <div class="pair">
+          <p>Microsoft’s extension runs T-SQL with IntelliSense inside Visual Studio Code. <a class="source" href="https://learn.microsoft.com/en-us/sql/tools/visual-studio-code-extensions/mssql/mssql-extension-visual-studio-code" aria-label="Source for MSSQL for VS Code">Source ↗</a></p>
+          <p>For a separate results window, open the same SQL file in Quarry and keep a result to compare with the next run.</p>
+        </div>
+      </section>
+      <section class="client" id="intellij">
+        <h3><a href="#intellij">IntelliJ IDEA Database Tools</a></h3>
+        <div class="pair">
+          <p>The Database Tools and SQL plugin puts database access inside IntelliJ IDEA. <a class="source" href="https://www.jetbrains.com/help/idea/relational-databases.html" aria-label="Source for IntelliJ IDEA Database Tools">Source ↗</a></p>
+          <p>If the team uses different editors, keep shared SQL in Git and open that folder in Quarry independently of the application project.</p>
+        </div>
+      </section>
+      <section class="client" id="sqltools">
+        <h3><a href="#sqltools">SQLTools for VS Code</a></h3>
+        <div class="pair">
+          <p>SQLTools uses database drivers inside Visual Studio Code. <a class="source" href="https://github.com/mtxr/vscode-sqltools" aria-label="Source for SQLTools for VS Code">Source ↗</a></p>
+          <p>Check which driver your workspace uses. For supported SQL engines, test a query with a named parameter in Quarry and rerun it with a different value.</p>
+        </div>
+      </section>
+      <section class="client" id="oracle-sql-developer">
+        <h3><a href="#oracle-sql-developer">Oracle SQL Developer</a></h3>
+        <div class="pair">
+          <p>Oracle SQL Developer provides an IDE for Oracle databases and PL/SQL. <a class="source" href="https://www.oracle.com/database/sqldeveloper/" aria-label="Source for Oracle SQL Developer">Source ↗</a></p>
+          <p>Quarry has no Oracle driver. For a migration to PostgreSQL, use Quarry to check rows on the destination after each import.</p>
+        </div>
+      </section>
+      <section class="client" id="plsql-developer">
+        <h3><a href="#plsql-developer">PL/SQL Developer</a></h3>
+        <div class="pair">
+          <p>PL/SQL Developer lets you inspect variable values while debugging Oracle code. <a class="source" href="https://www.allroundautomations.com/products/pl-sql-developer/features/integrated-debugger/" aria-label="Source for PL/SQL Developer">Source ↗</a></p>
+          <p>Keep the debugger for Oracle. If you port a routine to PostgreSQL, Quarry can display the notices it emits when you call it.</p>
+        </div>
+      </section>
+      <section class="client" id="toad">
+        <h3><a href="#toad">Toad for Oracle</a></h3>
+        <div class="pair">
+          <p>Toad’s Code Analysis checks Oracle scripts against coding standards. <a class="source" href="https://support.quest.com/technical-documents/toad-for-oracle/2026%20r2/getting-started-guide/41" aria-label="Source for Toad for Oracle">Source ↗</a></p>
+          <p>Quarry cannot run Oracle scripts. For a move to another engine, export sample results as CSV and check the new query against them locally.</p>
+        </div>
+      </section>
+      <a class="back" href="#directory">↑ Find another client</a>
+    </section>
+    <section class="group" id="nosql">
+      <h2>Document, key-value and graph clients</h2>
+      <section class="client" id="mongodb-compass">
+        <h3><a href="#mongodb-compass">MongoDB Compass</a></h3>
+        <div class="pair">
+          <p>Compass lets you explore MongoDB documents, run aggregations and refine a data model. <a class="source" href="https://www.mongodb.com/products/tools/compass" aria-label="Source for MongoDB Compass">Source ↗</a></p>
+          <p>In Quarry, run a familiar aggregation and inspect the collection’s sampled field types. Switch to the table view to compare values across documents.</p>
+        </div>
+      </section>
+      <section class="client" id="studio-3t">
+        <h3><a href="#studio-3t">Studio 3T</a></h3>
+        <div class="pair">
+          <p>Studio 3T’s visual query builder creates MongoDB queries by dragging fields. <a class="source" href="https://studio3t.com/knowledge-base/desktop-ide/visual-query-builder/" aria-label="Source for Studio 3T">Source ↗</a></p>
+          <p>If you already know the filter, enter it in Quarry and sort the matching documents. Keep the visual builder for drag-and-drop work.</p>
+        </div>
+      </section>
+      <section class="client" id="nosqlbooster">
+        <h3><a href="#nosqlbooster">NoSQLBooster</a></h3>
+        <div class="pair">
+          <p>NoSQLBooster can schedule recurring MongoDB backups, imports and scripts. <a class="source" href="https://nosqlbooster.com/" aria-label="Source for NoSQLBooster">Source ↗</a></p>
+          <p>Keep recurring jobs there. For an individual fix in Quarry, edit a document as JSON and inspect the proposed replacement before saving.</p>
+        </div>
+      </section>
+      <section class="client" id="redis-insight">
+        <h3><a href="#redis-insight">Redis Insight</a></h3>
+        <div class="pair">
+          <p>Redis Insight’s slow log helps identify commands behind latency spikes. <a class="source" href="https://redis.io/docs/latest/develop/tools/insight/" aria-label="Source for Redis Insight">Source ↗</a></p>
+          <p>For a single stale cache entry, open the Redis key in Quarry and check its encoding, size and time to live alongside the value.</p>
+        </div>
+      </section>
+      <section class="client" id="another-redis-desktop-manager">
+        <h3><a href="#another-redis-desktop-manager">Another Redis Desktop Manager</a></h3>
+        <div class="pair">
+          <p>This dedicated Redis GUI supports importing batches of commands from files. <a class="source" href="https://github.com/qishibo/anotherredisdesktopmanager" aria-label="Source for Another Redis Desktop Manager">Source ↗</a></p>
+          <p>To inspect individual keys in Quarry, open a hash in table view and compare its fields with the SQL record that populated it.</p>
+        </div>
+      </section>
+      <section class="client" id="nosql-workbench">
+        <h3><a href="#nosql-workbench">NoSQL Workbench for DynamoDB</a></h3>
+        <div class="pair">
+          <p>Amazon’s workbench includes DynamoDB Local for testing tables and indexes. <a class="source" href="https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/workbench.html" aria-label="Source for NoSQL Workbench for DynamoDB">Source ↗</a></p>
+          <p>Quarry has no DynamoDB connection. For an offline check, load a flat JSON export into the workbench and compare it with a SQL result.</p>
+        </div>
+      </section>
+      <section class="client" id="neo4j-browser">
+        <h3><a href="#neo4j-browser">Neo4j Browser</a></h3>
+        <div class="pair">
+          <p>Neo4j Browser runs Cypher queries against graph databases. <a class="source" href="https://neo4j.com/docs/browser-manual/current/" aria-label="Source for Neo4j Browser">Source ↗</a></p>
+          <p>Quarry cannot query Neo4j. For relational data, you can follow a foreign key and inspect the rows that reference the selected record.</p>
+        </div>
+      </section>
+      <a class="back" href="#directory">↑ Find another client</a>
+    </section>
+    <section class="group" id="web">
+      <h2>Browser and cloud clients</h2>
+      <section class="client" id="adminer">
+        <h3><a href="#adminer">Adminer</a></h3>
+        <div class="pair">
+          <p>Adminer provides database management from a single PHP file on a server. <a class="source" href="https://www.adminer.org/" aria-label="Source for Adminer">Source ↗</a></p>
+          <p>If you have direct database access or an SSH tunnel, use Quarry from your desktop. Keep Adminer when the web interface is your only access.</p>
+        </div>
+      </section>
+      <section class="client" id="cloudbeaver">
+        <h3><a href="#cloudbeaver">CloudBeaver</a></h3>
+        <div class="pair">
+          <p>CloudBeaver provides browser access to databases through a server. <a class="source" href="https://dbeaver.com/cloudbeaver/" aria-label="Source for CloudBeaver">Source ↗</a></p>
+          <p>Quarry runs on each person’s computer. Check that everyone has a permitted route to the database before moving a shared workflow.</p>
+        </div>
+      </section>
+      <section class="client" id="pgweb">
+        <h3><a href="#pgweb">pgweb</a></h3>
+        <div class="pair">
+          <p>pgweb serves a browser-based PostgreSQL explorer from a single binary. <a class="source" href="https://github.com/sosedoff/pgweb" aria-label="Source for pgweb">Source ↗</a></p>
+          <p>For local analysis in Quarry, run a PostgreSQL query, select a block of numbers and check its sum and average.</p>
+        </div>
+      </section>
+      <section class="client" id="phpmyadmin">
+        <h3><a href="#phpmyadmin">phpMyAdmin</a></h3>
+        <div class="pair">
+          <p>Many hosts offer phpMyAdmin for MySQL and MariaDB administration in a browser. <a class="source" href="https://www.phpmyadmin.net/" aria-label="Source for phpMyAdmin">Source ↗</a></p>
+          <p>Check whether your host permits remote connections. If it does, try filtering a table in Quarry and exporting just the selected cells.</p>
+        </div>
+      </section>
+      <section class="client" id="supabase">
+        <h3><a href="#supabase">Supabase SQL Editor</a></h3>
+        <div class="pair">
+          <p>Supabase puts a SQL editor in the project dashboard. <a class="source" href="https://supabase.com/features/sql-editor" aria-label="Source for Supabase SQL Editor">Source ↗</a></p>
+          <p>With a permitted PostgreSQL connection, open the project database in Quarry and join a copy of a query result with a local spreadsheet.</p>
+        </div>
+      </section>
+      <section class="client" id="bigquery">
+        <h3><a href="#bigquery">BigQuery console</a></h3>
+        <div class="pair">
+          <p>Google’s console checks SQL and estimates the amount of data a BigQuery query will process. <a class="source" href="https://docs.cloud.google.com/bigquery/docs/running-queries?hl=en" aria-label="Source for BigQuery console">Source ↗</a></p>
+          <p>Run the query in BigQuery. Quarry has no direct driver, but you can open a CSV of the result and check it against local data.</p>
+        </div>
+      </section>
+      <section class="client" id="snowsight">
+        <h3><a href="#snowsight">Snowflake Snowsight</a></h3>
+        <div class="pair">
+          <p>Snowsight Workspaces lets you write and run SQL inside Snowflake. <a class="source" href="https://docs.snowflake.com/en/en/user-guide/ui-snowsight/workspaces" aria-label="Source for Snowflake Snowsight">Source ↗</a></p>
+          <p>Use Snowsight for warehouse queries. Quarry cannot connect to Snowflake directly, but can chart a local query over exported rows.</p>
+        </div>
+      </section>
+      <a class="back" href="#directory">↑ Find another client</a>
+    </section>
+    <section class="group" id="cli">
+      <h2>Command-line and terminal clients</h2>
+      <section class="client" id="psql">
+        <h3><a href="#psql">psql</a></h3>
+        <div class="pair">
+          <p>PostgreSQL’s psql supports scripts and its own backslash commands. <a class="source" href="https://www.postgresql.org/docs/current/app-psql.html" aria-label="Source for psql">Source ↗</a></p>
+          <p>Keep scripts that rely on those commands in psql. To inspect a single SQL statement in Quarry, select it and open its query plan.</p>
+        </div>
+      </section>
+      <section class="client" id="pgcli">
+        <h3><a href="#pgcli">pgcli</a></h3>
+        <div class="pair">
+          <p>pgcli adds completion and syntax highlighting to an interactive PostgreSQL terminal. <a class="source" href="https://www.pgcli.com/" aria-label="Source for pgcli">Source ↗</a></p>
+          <p>To explore relationships visually in Quarry, type JOIN after a table name and check the suggested foreign-key condition.</p>
+        </div>
+      </section>
+      <section class="client" id="mycli">
+        <h3><a href="#mycli">mycli</a></h3>
+        <div class="pair">
+          <p>mycli provides completion and syntax highlighting for MySQL in the terminal. <a class="source" href="https://www.mycli.net/" aria-label="Source for mycli">Source ↗</a></p>
+          <p>Try a frequent lookup in Quarry with a named parameter. It remembers the previous value for the next run.</p>
+        </div>
+      </section>
+      <section class="client" id="sqlite3">
+        <h3><a href="#sqlite3">SQLite CLI (sqlite3)</a></h3>
+        <div class="pair">
+          <p>The sqlite3 shell combines SQL with dot commands for working with SQLite files. <a class="source" href="https://www.sqlite.org/cli.html" aria-label="Source for SQLite CLI (sqlite3)">Source ↗</a></p>
+          <p>Keep shell commands in your scripts. To inspect a large table in Quarry, hide unused columns and pin the identifiers as you scroll.</p>
+        </div>
+      </section>
+      <section class="client" id="litecli">
+        <h3><a href="#litecli">LiteCLI</a></h3>
+        <div class="pair">
+          <p>LiteCLI adds completion and highlighting to interactive SQLite queries. <a class="source" href="https://github.com/dbcli/litecli" aria-label="Source for LiteCLI">Source ↗</a></p>
+          <p>For a quick data quality check, open the same file in Quarry and inspect a column’s distinct count and most common values.</p>
+        </div>
+      </section>
+      <section class="client" id="usql">
+        <h3><a href="#usql">usql</a></h3>
+        <div class="pair">
+          <p>usql offers a common command line for different SQL systems, including Oracle. <a class="source" href="https://github.com/xo/usql" aria-label="Source for usql">Source ↗</a></p>
+          <p>For engines that Quarry supports, run a compatible read query on multiple connections and see the source attached to each row.</p>
+        </div>
+      </section>
+      <section class="client" id="harlequin">
+        <h3><a href="#harlequin">Harlequin</a></h3>
+        <div class="pair">
+          <p>Harlequin provides a SQL IDE inside the terminal, including for DuckDB. <a class="source" href="https://harlequin.sh/" aria-label="Source for Harlequin">Source ↗</a></p>
+          <p>Keep Harlequin for DuckDB and terminal-only sessions. For local spreadsheet joins in a desktop window, try Quarry’s SQLite workbench.</p>
+        </div>
+      </section>
+      <section class="client" id="duckdb">
+        <h3><a href="#duckdb">DuckDB CLI</a></h3>
+        <div class="pair">
+          <p>The DuckDB shell runs SQL with DuckDB’s own engine and syntax. <a class="source" href="https://duckdb.org/docs/current/clients/cli/overview" aria-label="Source for DuckDB CLI">Source ↗</a></p>
+          <p>Quarry uses SQLite for local analysis. Try a small CSV first and check date functions and types before moving a query.</p>
+        </div>
+      </section>
+      <section class="client" id="clickhouse-client">
+        <h3><a href="#clickhouse-client">ClickHouse Client</a></h3>
+        <div class="pair">
+          <p>The native ClickHouse client supports terminal output and exports in ClickHouse formats. <a class="source" href="https://clickhouse.com/docs/concepts/features/connect-to-clickhouse/native-tools/clickhouse-client" aria-label="Source for ClickHouse Client">Source ↗</a></p>
+          <p>For a visual check, group events by day in Quarry and chart the counts. The ClickHouse grid is read-only.</p>
+        </div>
+      </section>
+      <section class="client" id="mongosh">
+        <h3><a href="#mongosh">MongoDB Shell (mongosh)</a></h3>
+        <div class="pair">
+          <p>mongosh provides a JavaScript and Node.js environment for MongoDB. <a class="source" href="https://www.mongodb.com/docs/mongodb-shell/" aria-label="Source for MongoDB Shell (mongosh)">Source ↗</a></p>
+          <p>Quarry handles shell-style calls such as find and aggregate. Keep scripts that depend on the full JavaScript runtime in mongosh.</p>
+        </div>
+      </section>
+      <section class="client" id="redis-cli">
+        <h3><a href="#redis-cli">redis-cli</a></h3>
+        <div class="pair">
+          <p>redis-cli works in shell pipelines and sends output to other commands. <a class="source" href="https://redis.io/docs/latest/develop/tools/cli/" aria-label="Source for redis-cli">Source ↗</a></p>
+          <p>For an interactive check in Quarry, run HGETALL on a hash and review its fields and values in a grid.</p>
+        </div>
+      </section>
+      <a class="back" href="#directory">↑ Find another client</a>
+    </section>
+    <h2>Try one real task first</h2>
+    <p>Use a development connection and leave it read-only. Compare a familiar query, its plan and an exported result with your current client. Then try a staged edit in the <a href="/#edit">interactive grid</a> using the sample rows on this site.</p>
+    <p><a href="https://github.com/Dipendra-creator/quarry/blob/main/docs/FEATURES.md">Check Quarry’s full feature list and limitations.</a></p>
+    <div class="cta"><a class="btn teal" href="/#install">Install Quarry</a><a class="btn stone" href="/tableplus-alternative/">Quarry vs. TablePlus</a></div>
+    <p class="byline">Published by the Quarry project. We’re independent of the other clients mentioned here. Last reviewed <time datetime="2026-12-30">December 30, 2026</time>.</p>
+  </article>
+</main>
+<footer><div class="wrap"><nav aria-label="More"><a href="/">Quarry database client</a><a href="/#engines">Supported databases</a><a href="/guides/join-postgresql-mysql-excel/">Cross-database SQL guide</a><a href="https://github.com/Dipendra-creator/quarry">GitHub</a></nav></div></footer>
+</body>
+</html>

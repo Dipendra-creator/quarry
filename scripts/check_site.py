@@ -28,14 +28,44 @@ class Page(HTMLParser):
     def __init__(self, html):
         super().__init__()
         self.nodes = []
+        self.client_links = {}
+        self.current_client = None
         self.feed(html)
         self.close()
 
     def handle_starttag(self, tag, attrs):
-        self.nodes.append((tag, dict(attrs)))
+        attrs = dict(attrs)
+        self.nodes.append((tag, attrs))
+        if tag == "section" and attrs.get("class") == "client":
+            key = attrs.get("id")
+            require(key and key not in self.client_links, f"Missing or duplicate client id: {key}")
+            self.current_client = key
+            self.client_links[key] = []
+        if self.current_client and tag == "a":
+            self.client_links[self.current_client].append(attrs.get("href", ""))
+
+    def handle_endtag(self, tag):
+        if tag == "section":
+            self.current_client = None
 
     def tags(self, tag):
         return [attrs for name, attrs in self.nodes if name == tag]
+
+
+def check_directory(page, html, home):
+    groups = [a["id"] for a in page.tags("section") if a.get("class") == "group"]
+    filters = [a["value"] for a in page.tags("option") if a.get("value")]
+    require(groups and groups == filters, "Category options differ from client groups")
+    for section in page.tags("section"):
+        if "data-category" in section:
+            require(section["data-category"] in groups, f"Unknown category for {section['id']}")
+    for key, links in page.client_links.items():
+        require("#" + key in links, f"Missing permalink for {key}")
+        require(any(link.startswith("https://") and not link.startswith(BASE) for link in links),
+                f"Missing external source for {key}")
+    count = len(page.client_links)
+    counts = re.findall(r"\b(\d+) (?:database )?clients\b", html + home, re.I)
+    require(count and counts and set(counts) == {str(count)}, f"Expected {count} clients in comparison copy")
 
 
 def check_pages(update):
@@ -46,6 +76,8 @@ def check_pages(update):
         require(node.text.startswith(BASE) and (SITE / node.text[len(BASE):]).is_file(), node.text)
 
     pages = {}
+    titles = set()
+    descriptions = set()
     for path in SITE.rglob("index.html"):
         url = urljoin(BASE, path.relative_to(SITE).as_posix()[:-len("index.html")])
         html = path.read_text()
@@ -66,9 +98,22 @@ def check_pages(update):
         meta = {a.get("property", a.get("name")): a.get("content") for a in page.tags("meta")}
         require(meta.get("description") and meta.get("og:url") == url, f"{url}: description or og:url")
         require(all("alt" in a for a in page.tags("img")), f"{url}: missing image alt")
+        title = meta.get("og:title")
+        require(title and title not in titles and f"<title>{title}</title>" in html,
+                f"{url}: duplicate or inconsistent title")
+        require(meta["description"] not in descriptions, f"{url}: duplicate description")
+        titles.add(title)
+        descriptions.add(meta["description"])
         graph = re.findall(r'<script type="application/ld\+json">(.*?)</script>', html, re.S)
         require(graph and all(json.loads(g).get("@graph") for g in graph), f"{url}: JSON-LD")
 
+    home = (SITE / "index.html").read_text()
+    directory = pages[BASE + "database-client-alternatives/"]
+    check_directory(directory, (SITE / "database-client-alternatives/index.html").read_text(), home)
+    engines = set(re.findall(r'<li><div class="wrap"><b>([^<]+)</b>', home))
+    supported = [a["value"] for a in directory.tags("input")
+                 if a.get("type") == "checkbox" and "data-unsupported" not in a]
+    require(engines and sorted(engines) == sorted(supported), "Database checklist differs from homepage")
     require(sorted(urls) == sorted(pages), "Sitemap must list each canonical page once")
     for url, page in pages.items():
         for tag, attrs in page.nodes:

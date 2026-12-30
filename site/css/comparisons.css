@@ -1,0 +1,64 @@
+.guide h2[id]{scroll-margin-top:16px}
+.guide .byline{margin-top:32px;font-size:14px;color:var(--soft)}
+.compare{width:100%;table-layout:fixed;border-collapse:collapse;margin:20px 0 28px;font-size:16px;line-height:1.45}
+.compare :is(td,th){text-align:left;vertical-align:top;padding:14px 12px;overflow-wrap:anywhere}
+.compare thead{background:var(--wax),#ffe28a}
+.compare thead th:last-child{background:var(--waxt),var(--teal);color:white}
+.compare tr>*:first-child{width:21%}
+.compare tbody tr{background:var(--rule) 50% 100%/100% 4px no-repeat}
+.compare tbody td:last-child{background-color:#0885740b}
+#engine-check{margin:30px 0 24px}
+#engine-check fieldset{margin:0;padding:12px 22px 20px;background:var(--fiber),#fff;border:1px solid transparent;border-image:var(--f1) 32 round;border-image-width:16px;border-image-outset:8px}
+#engine-check legend{font-weight:800;padding:0 8px;font-size:20px}
+.engines{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px 12px}
+.engines label{display:flex;align-items:center;gap:7px;font-size:16px;min-height:44px;cursor:pointer}
+.engines input{width:18px;height:18px;accent-color:var(--teal);margin:0;flex:none}
+.engines label:has(:checked){font-weight:600;color:var(--teal)}
+.decision{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:10px 0 0;margin-top:10px;background:var(--rule) 50% 0/100% 4px no-repeat}
+.decision output{font-weight:600;font-size:16px}
+.decision button{flex:none;cursor:pointer;background:none;border:0;text-decoration:underline;text-underline-offset:4px;min-height:44px}
+.jump{display:flex;flex-wrap:wrap;gap:0 18px;margin:22px 0}
+.jump a{display:inline-flex;align-items:center;min-height:44px;font-size:16px;color:var(--teal);font-weight:600;text-underline-offset:5px}
+@media(max-width:740px){
+ .engines{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:580px){
+ .compare{font-size:15px}
+ .compare thead th:first-child{position:absolute;clip-path:inset(100%)}
+ .compare tr{display:grid;grid-template-columns:1fr 1fr}
+ .compare tbody th:first-child{width:auto;grid-column:1/-1;padding-bottom:3px;font-weight:800}
+ .compare :is(td,th){padding:10px 7px 14px}
+ .engines{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #engine-check fieldset{padding:8px 10px 12px}
+ .engines label{font-size:clamp(13px,3.8vw,16px);gap:5px}
+ #engine-check legend{font-size:17px}
+ .decision{flex-direction:column;align-items:flex-start;gap:0}
+ .decision button{align-self:flex-end}
+}
+.compat{margin:18px 0}
+.compat summary{cursor:pointer;color:var(--teal);font-weight:600;padding:9px 0;text-decoration:underline;text-underline-offset:4px}
+.compat>p{font-size:16px}
+.finder:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:10px 18px;background:var(--fiber),#fff2bb;padding:18px 20px 8px;border:1px solid transparent;border-image:var(--f2) 32 round;border-image-width:16px;border-image-outset:8px}
+.finder label{font-weight:600}
+.finder :is(input,select){display:block;width:100%;font:400 16px var(--sans);color:var(--ink);background:#fff;border:1.5px solid var(--ink);border-radius:5px;padding:7px;margin-top:4px;height:46px}
+.matches{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:15px}
+.matches button{cursor:pointer;white-space:nowrap;min-height:44px;text-decoration:underline;text-underline-offset:4px;background:none;border:none}
+.matches button:disabled{color:var(--soft);cursor:default;text-decoration:none}
+.jump[hidden]{display:none}
+#directory .jump{margin:15px 0}
+#directory+.group h2{margin-top:.55em}
+.client{padding:18px 0 22px;overflow-wrap:anywhere;background:var(--rule) 50% 100%/100% 4px no-repeat}
+.client:target{background-color:#ffedaa66}
+.client h3{font-weight:800;font-size:clamp(20px,3vw,24px);margin-bottom:10px}
+.client h3 a{text-decoration:none}
+.client h3 a::after{content:" #";font-size:.8em;color:var(--teal)}
+.client h3 a:hover{text-decoration:underline}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px 24px;font-size:16px}
+.pair p+p{margin:0;border-left:3px solid var(--teal);padding-left:16px}
+.source,.back{color:var(--teal);font-size:15px;font-weight:600;white-space:nowrap}
+.back{display:inline-block;padding:12px 0}
+@media(max-width:660px){
+ .finder:not([hidden]),.pair{grid-template-columns:1fr}
+ .finder:not([hidden]){padding:15px 12px 5px}
+ .pair p+p{padding-left:12px}
+}

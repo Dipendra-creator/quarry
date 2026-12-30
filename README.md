@@ -24,14 +24,16 @@ gzip_types text/css text/javascript application/javascript image/svg+xml;
 Serve the folder at the domain root, with directory indexes enabled. On nginx, redirect explicit index filenames to the canonical URLs. Match the original request so the internal directory index still works.
 
 ```nginx
-if ($request_uri ~ "^(/(?:guides/join-postgresql-mysql-excel/)?)index[.]html(?:[?]|$)") {
+if ($request_uri ~ "^(/(?:(?:guides/join-postgresql-mysql-excel|tableplus-alternative|database-client-alternatives)/)?)index[.]html(?:[?]|$)") {
     return 301 https://quarry.revvlabs.tech$1$is_args$args;
 }
 ```
 
 ## Search and release checks
 
-The homepage and [SQL guide](site/guides/join-postgresql-mysql-excel/index.html) have their own canonical URLs, social previews and JSON-LD. Keep the public URLs in sync with `site/sitemap.xml`, `site/robots.txt` and the base URL in `scripts/check_site.py`. Only add pages that should appear in search. Keep the list of supported databases in the homepage HTML. The illustrations use the matching names in `site/js/hero.js`.
+The homepage, [SQL guide](site/guides/join-postgresql-mysql-excel/index.html), [TablePlus comparison](site/tableplus-alternative/index.html) and [database client comparison](site/database-client-alternatives/index.html) have their own canonical URLs, social previews and JSON-LD. Keep the public URLs in sync with `site/sitemap.xml`, `site/robots.txt` and the base URL in `scripts/check_site.py`. Only add pages that should appear in search. Keep the list of supported databases in the homepage HTML. The illustrations use the matching names in `site/js/hero.js`.
+
+Keep comparisons in the HTML so the directory works without JavaScript. Give each client a stable section ID, a heading linked to that ID and a link to the vendor or project's source. Keep the client count in the homepage, directory and metadata in sync. Recheck the comparison pages against their linked sources before updating the review date. When database support changes, update the compatibility checklist and the summary below it.
 
 Run `python3 scripts/check_site.py --update` after changing site files to refresh the CSS and JavaScript version strings and file checksums. Run `python3 scripts/check_site.py` to check the sitemap, canonical links, page metadata, local paths, fragments and checksums without writing files. No Python packages are required.
 
