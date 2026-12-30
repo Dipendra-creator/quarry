@@ -14,9 +14,22 @@ jobs:
       - run: |
           curl -fsSL -o old.zip https://github.com/Dipendra-creator/quarry/releases/download/v0.8.0/Quarry-0.8.0-macos-arm64.zip
           ditto -x -k old.zip .
-          app=/Applications/Quarry.app; ditto Quarry.app $app
-          for f in $app/Contents/MacOS/quarry-mcp $app/Contents/MacOS/quarry $app; do codesign --force --options runtime --timestamp=none -s - $f; done
-          codesign -dv $app 2>&1 | grep flags
-          open $app; sleep 12
-          screencapture -x a.png; sips -Z 1100 -s format jpeg -s formatOptions 45 a.png --out a.jpg >/dev/null
-          echo "JPGSTART"; base64 -i a.jpg -b 200; echo "JPGEND"
+          M=Quarry.app/Contents/MacOS/quarry-mcp
+          printf '[req]\ndistinguished_name=d\nx509_extensions=e\nprompt=no\n[d]\nCN=Quarry Check\n[e]\nbasicConstraints=critical,CA:false\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\n' > c.cnf
+          /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 2 -config c.cnf -keyout k.pem -out c.pem 2>/dev/null
+          /usr/bin/openssl pkcs12 -export -inkey k.pem -in c.pem -out c.p12 -passout pass:t
+          security create-keychain -p t s.keychain-db; security unlock-keychain -p t s.keychain-db
+          security import c.p12 -k s.keychain-db -P t -T /usr/bin/codesign >/dev/null; security set-key-partition-list -S apple-tool:,apple: -s -k t s.keychain-db >/dev/null
+          security list-keychains -d user -s s.keychain-db $(security list-keychains -d user | tr -d '"')
+          id=$(security find-identity -p codesigning s.keychain-db | grep -oE '[0-9A-F]{40}' | head -1)
+          sign() { cp $M $1; [ -z "$2" ] || printf "$2" >> $1; codesign --force -i quarry-mcp --options runtime --timestamp=none -s "$3" $1; }
+          cp $M adhoc-now
+          cp $M adhoc-next; codesign --force -i quarry-mcp2 -s - adhoc-next
+          cp $M cert-1; codesign --force -i quarry-mcp --options runtime --timestamp=none -s $id cert-1
+          strip -x $M -o cert-2 2>/dev/null; codesign --force -i quarry-mcp --options runtime --timestamp=none -s $id cert-2
+          for f in adhoc-now adhoc-next cert-1 cert-2; do codesign -dvv $f 2>&1 | grep -E "CDHash="; done
+          security default-keychain
+          export QUARRY_CONFIG_DIR=$PWD/a; mkdir a b
+          echo "=== saved by today's kind of build"; python3 check/keychain.py ./adhoc-now ./adhoc-next ./cert-1
+          export QUARRY_CONFIG_DIR=$PWD/b
+          echo "=== saved by a build with a certificate"; python3 check/keychain.py ./cert-1 ./cert-2
