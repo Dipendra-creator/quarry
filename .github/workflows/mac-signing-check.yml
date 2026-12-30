@@ -1,0 +1,131 @@
+name: Mac signing check
+on:
+  push:
+    branches: [mac-signing-check]
+permissions:
+  contents: read
+jobs:
+  check:
+    name: ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, runner: macos-15 }
+          - { arch: x64, runner: macos-15-intel }
+    env:
+      ARCH: ${{ matrix.arch }}
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Unit tests
+        run: python3 -m unittest discover packaging
+      - name: Binaries of the public 0.8.0
+        run: |
+          mkdir -p old target/dist/release
+          curl -fsSL -o old/old.zip "https://github.com/Dipendra-creator/quarry/releases/download/v0.8.0/Quarry-0.8.0-macos-$ARCH.zip"
+          ditto -x -k old/old.zip old
+          cp old/Quarry.app/Contents/MacOS/* target/dist/release/
+      - name: This machine
+        run: |
+          sw_vers; csrutil status || true; spctl --status || true; xcrun notarytool --version || true
+          echo "--- Developer ID intermediates in the system keychain"
+          security find-certificate -a -c "Developer ID Certification Authority" -Z /Library/Keychains/System.keychain | grep -E "SHA-1|alis|\"subj\"" || echo none
+          ls -d /Applications/*.app | head -30
+      - name: Without credentials, as today
+        env: { APPLE_CERTIFICATE: "", APPLE_API_KEY: "" }
+        run: |
+          python3 packaging/release.py package --platform macos --arch "$ARCH"
+          mkdir adhoc; ditto -x -k "target/downloads/Quarry-0.8.0-macos-$ARCH.zip" adhoc
+          for a in old adhoc; do codesign -dvv $a/Quarry.app 2>&1 | grep -E "Identifier|flags|Signature|TeamId|CDHash="; codesign -d -r- $a/Quarry.app 2>&1 | tail -1; done
+          diff <(cd old && find Quarry.app | sort) <(cd adhoc && find Quarry.app | sort) && echo "same files as the public 0.8.0"
+          hdiutil attach -quiet -mountpoint /tmp/m1 target/downloads/*.dmg; cat /tmp/m1/Install.txt; hdiutil detach -quiet /tmp/m1
+          mv target/downloads downloads-adhoc
+      - name: Only some credentials
+        env: { APPLE_API_KEY_ID: abc }
+        run: if python3 packaging/release.py package --platform macos --arch "$ARCH" 2>err; then exit 1; fi; tail -1 err; rm -rf target/downloads
+      - name: With a made-up certificate
+        run: |
+          before=$(security list-keychains -d user)
+          mkdir -m 700 /tmp/c; cd /tmp/c
+          printf '[req]\ndistinguished_name=d\nx509_extensions=e\nprompt=no\n[d]\nCN=Developer ID Application: Not Real (TESTTEST00)\nOU=TESTTEST00\n[e]\nbasicConstraints=critical,CA:false\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\n' > c.cnf
+          /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 2 -config c.cnf -keyout k.pem -out c.pem 2>/dev/null
+          /usr/bin/openssl pkcs12 -export -inkey k.pem -in c.pem -out c.p12 -passout pass:test-password
+          cd "$GITHUB_WORKSPACE"
+          export APPLE_CERTIFICATE="$(base64 -i /tmp/c/c.p12)" APPLE_CERTIFICATE_PASSWORD=test-password APPLE_API_KEY=x APPLE_API_KEY_ID=x APPLE_API_ISSUER=x
+          python3 check/package_test_cert.py "$ARCH"
+          [ "$before" = "$(security list-keychains -d user)" ] && echo "keychain list is as before"
+          mkdir signed; ditto -x -k "target/downloads/Quarry-0.8.0-macos-$ARCH.zip" signed
+          for f in signed/Quarry.app signed/Quarry.app/Contents/MacOS/quarry-mcp target/downloads/*.dmg; do echo "== $f"; codesign -dvv "$f" 2>&1 | grep -E "Identifier|flags|Authority|Timestamp|TeamId"; codesign -d -r- "$f" 2>&1 | tail -1; done
+          echo "entitlements: [$(codesign -d --entitlements - signed/Quarry.app 2>/dev/null)]"
+          hdiutil attach -quiet -mountpoint /tmp/m2 target/downloads/*.dmg; cat /tmp/m2/Install.txt; hdiutil detach -quiet /tmp/m2
+      - name: Notarization with a made-up key ends with an error
+        run: |
+          openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt > /tmp/c/key.p8
+          cat > /tmp/t.py <<'P'
+          import sys; sys.path.insert(0, "packaging")
+          import mac_signing, glob
+          s = mac_signing.DeveloperId("x", "x", "/tmp/c/key.p8", "AAAAAAAAAA", "00000000-0000-0000-0000-000000000000")
+          try: s.notarize("signed/Quarry.app")
+          except RuntimeError as e: print("STOPPED:", e)
+          else: sys.exit(1)
+          P
+          python3 /tmp/t.py
+      - name: The checks on an app that Apple notarized
+        run: |
+          curl -fsSL -o /tmp/r.dmg https://github.com/rxhanson/Rectangle/releases/download/v0.88/Rectangle0.88.dmg || true
+          apps="/Applications/Google Chrome.app"
+          python3 check/real_app.py "$apps"
+          [ ! -s /tmp/r.dmg ] || python3 check/real_app.py /tmp/r.dmg || true
+      - name: The hardened app opens
+        run: |
+          app=/Applications/Quarry.app
+          ditto signed/Quarry.app $app
+          open $app; sleep 15
+          pgrep -fl "$app/Contents/MacOS/quarry\$"
+          ps -o flags= -p "$(pgrep -f "$app/Contents/MacOS/quarry\$")"; codesign -dv "+$(pgrep -f "$app/Contents/MacOS/quarry\$")" 2>&1 | grep flags
+          mkdir -p shots; screencapture -x shots/hardened.png || true
+          log show --last 1m --predicate 'process == "amfid" OR eventMessage CONTAINS "Library Validation"' --style compact 2>/dev/null | grep -i quarry | head || true
+          echo "--- keychain"
+          export QUARRY_CONFIG_DIR=/tmp/qc; mkdir -p /tmp/qc
+          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"save_connection","arguments":{"name":"T","driver":"postgres","host":"127.0.0.1","port":1,"user":"u","password":"pw"}}}' | $app/Contents/MacOS/quarry-mcp --standalone | tail -1 | cut -c1-300
+          security dump-keychain -a 2>/dev/null | grep -A45 '"svce"<blob>="quarry"' | grep -iE "requirement|identifier|cdhash|description" | head || true
+          osascript -e 'quit app "Quarry"' || pkill -f "$app/Contents/MacOS/quarry"; sleep 3
+          sh install.sh 2>&1 | tail -2; codesign -dv $app 2>&1 | grep -E "flags"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: "shots-${{ matrix.arch }}", path: shots, retention-days: 3 }
+      - name: install.sh puts the signed app over the public one
+        run: |
+          mkdir -p /tmp/bin /tmp/i; zip=Quarry-0.8.1-macos-$ARCH.zip
+          cp target/downloads/Quarry-0.8.0-macos-$ARCH.zip /tmp/bin/$zip; (cd /tmp/bin; shasum -a 256 $zip > SHA256SUMS.txt)
+          cat > /tmp/bin/curl <<'P'
+          #!/bin/bash
+          while [ $# -gt 0 ]; do case $1 in -o) out=$2; shift;; http*) url=$1;; esac; shift; done
+          cp "/tmp/bin/${url##*/}" "$out"
+          P
+          chmod +x /tmp/bin/curl
+          ditto old/Quarry.app /tmp/i/Quarry.app
+          QUARRY_DIR=/tmp/i QUARRY_VERSION=0.8.1 PATH=/tmp/bin:$PATH sh install.sh
+          codesign --verify --deep --strict /tmp/i/Quarry.app; codesign -dvv /tmp/i/Quarry.app 2>&1 | grep -E "Authority|flags"; ls -a /tmp/i
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { workspaces: ". -> target/dist", cache-on-failure: true }
+      - name: The updater puts the signed app over the public one, and over itself
+        run: |
+          python3 - <<'P'
+          p='crates/quarry-app/src/update.rs'; s=open(p).read().rstrip(); assert s.endswith('}')
+          open(p,'w').write(s[:-1]+open('check/updater_test.rs').read()+'}\n')
+          P
+          rustup toolchain install 1.98.0 --profile minimal --no-self-update; rustup default 1.98.0
+          mkdir -p /tmp/u; ditto old/Quarry.app /tmp/u/Quarry.app
+          export QUARRY_OLD_APP=/tmp/u/Quarry.app QUARRY_NEW_ZIP=$PWD/target/downloads/Quarry-0.8.0-macos-$ARCH.zip
+          for round in "public over signed" "signed over signed"; do
+            cargo test -p quarry-app --release --locked --target-dir target/dist check_real_bundles
+            codesign --verify --deep --strict /tmp/u/Quarry.app; codesign -dvv /tmp/u/Quarry.app 2>&1 | grep -E "Authority|flags"; ls -a /tmp/u
+          done
+          QUARRY_NEW_ZIP=$PWD/old/old.zip cargo test -p quarry-app --release --locked --target-dir target/dist check_real_bundles
+          codesign -dvv /tmp/u/Quarry.app 2>&1 | grep -E "Signature|flags"
