@@ -1,0 +1,22 @@
+name: Mac signing look
+on:
+  push:
+    branches: [mac-signing-check]
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: |
+          curl -fsSL -o old.zip https://github.com/Dipendra-creator/quarry/releases/download/v0.8.0/Quarry-0.8.0-macos-arm64.zip
+          ditto -x -k old.zip .
+          app=/Applications/Quarry.app; ditto Quarry.app $app
+          for f in $app/Contents/MacOS/quarry-mcp $app/Contents/MacOS/quarry $app; do codesign --force --options runtime --timestamp=none -s - $f; done
+          codesign -dv $app 2>&1 | grep flags
+          open $app; sleep 12
+          screencapture -x a.png; sips -Z 1100 -s format jpeg -s formatOptions 45 a.png --out a.jpg >/dev/null
+          echo "JPGSTART"; base64 -i a.jpg -b 200; echo "JPGEND"

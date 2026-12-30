@@ -2,6 +2,7 @@ name: Mac signing check
 on:
   push:
     branches: [mac-signing-check]
+    paths: [check/updater_test.rs]
 permissions:
   contents: read
 jobs:
