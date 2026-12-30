@@ -8,10 +8,33 @@ jobs:
   look:
     runs-on: macos-15
     timeout-minutes: 15
-    env: { GH_TOKEN: "${{ github.token }}" }
     steps:
       - run: |
-          gh release download -R rxhanson/Rectangle -p '*.dmg' -O r.dmg
-          hdiutil attach -quiet -mountpoint /tmp/r r.dmg; ditto /tmp/r/Rectangle.app Rectangle.app
-          echo "PUBLIC $(spctl -a -vv -t exec Rectangle.app 2>&1 | tr '\n' ' ')"
-          codesign -d --extract-certificates=c Rectangle.app 2>/dev/null; echo "PUBLIC $(/usr/bin/openssl x509 -inform der -in c0 -noout -subject)"
+          set +e
+          xcode-select -p
+          openssl version; /usr/bin/openssl version
+          openssl ecparam -name prime256v1 -genkey -noout -out ec.pem
+          openssl pkcs8 -topk8 -nocrypt -in ec.pem -out brew.p8
+          /usr/bin/openssl ecparam -name prime256v1 -genkey -noout -out ec2.pem
+          /usr/bin/openssl pkcs8 -topk8 -nocrypt -in ec2.pem -out libre.p8
+          printf 'not a key\n' > junk.p8
+          for x in "$(xcode-select -p)" /Applications/Xcode_26.3.app/Contents/Developer; do
+            export DEVELOPER_DIR=$x
+            echo "OUT == $x $(xcrun notarytool --version)"
+            for k in brew.p8 libre.p8 junk.p8; do
+              xcrun notarytool history --key $k --key-id 2X9R4HXF34 --issuer 69a6de70-03db-47e3-e053-5b8c7c11a4d1 --verbose > o.txt 2>&1
+              echo "OUT $k exit $? | $(grep -avE '^\s*$' o.txt | tail -6 | tr '\n' '~' | cut -c1-700)"
+            done
+          done
+          sleep 20
+          for f in $(ls -t ~/Library/Logs/DiagnosticReports/ /Library/Logs/DiagnosticReports 2>/dev/null | grep -i notary | head -1); do
+            p=$(ls ~/Library/Logs/DiagnosticReports/$f /Library/Logs/DiagnosticReports/$f 2>/dev/null | head -1)
+            python3 - "$p" <<'P'
+          import json,sys
+          t=open(sys.argv[1]).read(); b=json.loads(t[t.index('\n')+1:])
+          print("OUT", b.get("exception"), b.get("termination"), b.get("asi"))
+          th=b["threads"][b.get("faultingThread",0)]
+          for fr in th["frames"][:22]: print("OUT  ", b["usedImages"][fr["imageIndex"]].get("name"), fr.get("symbol"))
+          P
+          done
+          echo OUT done
