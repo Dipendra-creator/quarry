@@ -96,7 +96,8 @@ How to get them, on a Mac, as the membership's Account Holder:
 1. Certificate: in Keychain Access, choose Certificate Assistant > Request a Certificate From a
    Certificate Authority, and save the request to disk. At
    <https://developer.apple.com/account/resources/certificates>, add a **Developer ID Application**
-   certificate with that request, download it and double-click it.
+   certificate with that request, download it and double-click it. If the page asks for an
+   intermediary, choose **G2 Sub-CA**: the older one ends on February 1, 2027.
 2. In Keychain Access, under My Certificates, export that certificate as a `.p12` with a password.
    `base64 -i Certificate.p12 | pbcopy` puts it on the clipboard as the secret needs it.
 3. Key: in App Store Connect, under Users and Access > Integrations > App Store Connect API, ask for
@@ -114,7 +115,9 @@ whether the packages are notarized.
 
 - Only some of the secrets: the Mac builds fail and name the missing ones.
 - **Try it first** with "Run workflow" on a branch. It signs and notarizes, and publishes nothing.
-  Apple can take much longer over the first uploads of a new account.
+  Most uploads take minutes, but Apple can hold the first ones of a new account for days. The
+  build then stops after 40 minutes with "In Progress". Wait before you run it again: later
+  uploads queue behind the held one.
 - Apple refuses uploads while a new version of its agreement waits for the Account Holder at
   developer.apple.com, or when the membership has ended. The certificate has an end date too.
   Copies that are out already keep working. To release without Apple again, delete all five
