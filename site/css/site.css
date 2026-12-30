@@ -36,15 +36,17 @@ img{display:block;max-width:100%;height:auto}button{font:inherit;color:inherit}
 #nav nav{display:flex;gap:24px;margin-left:auto}#nav nav a{text-decoration:none;font-weight:600;padding:10px 0}#nav nav a:hover{text-decoration:underline}
 
 /* opening: a crayon box that draws the app */
-.hero{height:430vh;height:430svh;position:relative}
+.hero{overflow-anchor:none;height:430vh;height:430svh;position:relative}
 .stick{position:sticky;top:0;height:100vh;height:100svh;overflow:hidden;overflow:clip}
 #scrap{position:absolute;left:0;top:0;pointer-events:none}
 .intro{position:absolute;z-index:3;left:max(5vw,16px,(100vw - 1240px)/2);top:0;height:100%;width:min(48vw,640px);display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding-top:40px;pointer-events:none}.intro a{pointer-events:auto}
 .intro h1{font-size:clamp(37px,5.1vw,74px);line-height:1.08}.intro p{font-size:clamp(17.5px,1.45vw,21px);max-width:38ch;margin:24px 0 30px;color:var(--ink)}
 .intro .note{display:none;font-size:17px;margin:26px 0 0;color:var(--soft);rotate:-1deg}@media(hover:hover) and (min-width:901px){.intro .note{display:block}}
-#word{position:relative;display:inline-block;white-space:nowrap}#ul{position:absolute;left:-8px;top:calc(100% - .16em);pointer-events:none}
+/* Positioned text beside the animated canvas needs its own visible fill in WebKit. */
+#word{position:relative;display:inline-block;white-space:nowrap;-webkit-text-fill-color:currentColor}
+#ul{position:absolute;left:-8px;top:100%;pointer-events:none}
 #kit{position:absolute;inset:0;z-index:6;pointer-events:none;opacity:0}.on #kit{opacity:1}#kit>*{position:absolute;left:0;top:0;transform-origin:50% 0;pointer-events:none}.bx0{z-index:0}.bx1{z-index:3}
-.cr{border:0;background:none;padding:0;cursor:pointer}.rest button.cr{pointer-events:auto!important}.cr canvas{display:block}.cr:focus-visible{outline-offset:-4px}
+.cr{border:0;background:none;padding:0;cursor:pointer}#kit.rest button.cr{pointer-events:auto;touch-action:none;-webkit-user-select:none;user-select:none}.cr canvas{display:block}.cr:focus-visible{outline-offset:-4px}
 .win{position:absolute;left:50%;top:50%;z-index:2;pointer-events:none}.win.live{pointer-events:auto;z-index:5}#sheet{position:absolute;left:-14px;top:-14px;opacity:0}
 .pt{position:absolute;overflow:hidden;font-size:14px;line-height:1.35}
 .p-title{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 14px}.p-title .db{font:13.5px/1 var(--mono);white-space:nowrap}
@@ -147,7 +149,7 @@ img{display:block;max-width:100%;height:auto}button{font:inherit;color:inherit}
 footer{background:var(--rule) 0 0/1024px 6px repeat-x,var(--fiber),var(--marble);padding:34px 0 40px}footer .wrap{display:grid;gap:16px}footer nav{display:flex;flex-wrap:wrap;gap:4px 24px}footer nav a{min-height:44px;display:flex;align-items:center}
 
 @media(max-width:900px){
- .intro{width:auto;right:max(5vw,16px);height:auto;padding-top:80px;justify-content:flex-start}.intro p{margin:14px 0 20px;max-width:46ch}.bench{display:none}
+ .intro{width:auto;right:max(5vw,16px);height:auto;padding-top:80px;justify-content:flex-start}.intro p{margin:21px 0 20px;max-width:46ch}.bench{display:none}
  .two,.mcp,.enghead{grid-template-columns:minmax(0,1fr)}
  #nav nav{display:none}#nav .btn{margin-left:auto}
  .slabrow{grid-template-columns:minmax(0,1fr)}.ask{margin:-26px 12px 0}
