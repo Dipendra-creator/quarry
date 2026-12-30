@@ -75,12 +75,20 @@ jobs:
           else: sys.exit(1)
           P
           python3 /tmp/t.py
+          echo "--- by hand"; ditto -c -k --keepParent signed/Quarry.app /tmp/q.zip
+          head -1 /tmp/c/key.p8
+          for id in 00000000-0000-0000-0000-000000000000 69a6de70-03db-47e3-e053-5b8c7c11a4d1; do
+            xcrun notarytool history --key /tmp/c/key.p8 --key-id 2X9R4HXF34 --issuer $id --output-format json || echo "history exit $?"
+            xcrun notarytool submit /tmp/q.zip --key /tmp/c/key.p8 --key-id 2X9R4HXF34 --issuer $id --wait --timeout 40m --output-format json || echo "submit exit $?"
+            xcrun notarytool submit /tmp/q.zip --key /tmp/c/key.p8 --key-id 2X9R4HXF34 --issuer $id --wait --output-format json || echo "submit without timeout exit $?"
+          done
+          ls -t ~/Library/Logs/DiagnosticReports | head -3
+          f=$(ls -t ~/Library/Logs/DiagnosticReports/notarytool* 2>/dev/null | head -1); [ -z "$f" ] || grep -oE '"symbol":"[^"]*"|"message[s]?":\[[^]]*' "$f" | head -20
       - name: The checks on an app that Apple notarized
         run: |
-          curl -fsSL -o /tmp/r.dmg https://github.com/rxhanson/Rectangle/releases/download/v0.88/Rectangle0.88.dmg || true
-          apps="/Applications/Google Chrome.app"
-          python3 check/real_app.py "$apps"
-          [ ! -s /tmp/r.dmg ] || python3 check/real_app.py /tmp/r.dmg || true
+          url=$(curl -fsSL https://api.github.com/repos/rxhanson/Rectangle/releases/latest | python3 -c "import json,sys; print([a['browser_download_url'] for a in json.load(sys.stdin)['assets'] if a['name'].endswith('.dmg')][0])")
+          curl -fsSL -o /tmp/r.dmg "$url"; hdiutil attach -quiet -mountpoint /tmp/r /tmp/r.dmg; ditto /tmp/r/Rectangle.app /tmp/Rectangle.app; hdiutil detach -quiet /tmp/r
+          for a in /tmp/Rectangle.app /tmp/r.dmg /Applications/Firefox.app; do echo "== $a"; python3 check/real_app.py "$a" 2>&1 | tail -5; done
       - name: The hardened app opens
         run: |
           app=/Applications/Quarry.app
