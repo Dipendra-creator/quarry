@@ -44,10 +44,10 @@ const size = () => { vw = innerWidth; vh = still ? innerHeight : stick.clientHei
   A = W.play(sheet, [...paper, ...lines, ...W.weave(...cols)], 1, Math.ceil((lines.length+1+cols.reduce((a, q) => a+q.length, 0))/8)); A.cut = (lines.length+1)/A.ops.length;
   A.starts = Object.fromEntries(cols.filter(col => col.length).map(col => [col[0].who, col[0]]));
   /* the box and its crayons */
-  bw = Math.round(tall ? Math.max(110, Math.min(vw*.62, 360, (vh-$('.cta').offsetTop-$('.cta').offsetHeight+4)/1.44)) : Math.min(430, vw*.32, vh*.56)); bh = Math.round(bw*.62); cw = Math.round((bw-22)/6.25); cl = Math.round(bw*1.12);
+  bw = Math.round(tall ? Math.max(110, Math.min(vw*.62, 360, (vh-$('.playline').offsetTop-$('.playline').offsetHeight-10)/1.44)) : Math.min(430, vw*.32, vh*.56)); bh = Math.round(bw*.62); cw = Math.round((bw-22)/6.25); cl = Math.round(bw*1.12);
   W.carton(bw, bh+bw*.07, 1, back); W.carton(bw, bh, 0, front); CR.forEach(c => W.crayon(c.col, c.name, cw, cl, c.cv)); PEN.w = Math.round(cw*.5); W.pencil(PEN.w, Math.round(cl*1.05), PEN.cv);
   box.x = tall ? vw/2-bw/2 : Math.min(vw*.735, vw/2+440)-bw/2; box.y = tall ? vh-bh*.86 : Math.min(vh*.93, vh*.5+bw*.76)-bh;
-  W.fit(scrap, vw, vh); draw(); };
+  W.fit(scrap, vw, vh); delete scrap.dataset.drawn; draw(); };
 
 /* ---------- rows and chart ---------- */
 const sizePlot = () => { const w = G.chart[2]-8, h = G.chart[3]-42; const x = W.fit(plot, w, h); return [x, w, h]; };
@@ -122,6 +122,7 @@ const step = (c, gx, gy, a, sink, dt, t, beat, lift = 0) => {
   const wob = b > .9 ? Math.sin(t*23+(c.i || 0))*1.6 : 0;
   const X = mix(hx, c.x-w/2, b), Y = mix(hy1, c.y, b)-Math.sin(Math.PI*b)*vh*.10;
   place(c.el, X-W.M, Y-W.M, mix(hr+boil, a+wob, b));
+  if (!pen) c.el.style.pointerEvents = b > .05 ? 'none' : '';
   c.el.style.zIndex = b > .45 || pen ? 6 : c.i < 6 ? 2 : 1;
 };
 
@@ -191,6 +192,7 @@ stick.addEventListener('pointermove', e => {
     underline(pick, false);
   }
   W.mark(scrap.getContext('2d'), CR[pick].col, 13, ...last, ...q, 0, 1);
+  if (!scrap.dataset.drawn) scrap.dataset.drawn = 'true';
   stroke.last = q;
 });
 const endStroke = e => {

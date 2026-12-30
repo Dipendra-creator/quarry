@@ -41,7 +41,6 @@ img{display:block;max-width:100%;height:auto}button{font:inherit;color:inherit}
 #scrap{position:absolute;left:0;top:0;pointer-events:none}
 .intro{position:absolute;z-index:3;left:max(5vw,16px,(100vw - 1240px)/2);top:0;height:100%;width:min(48vw,640px);display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding-top:40px;pointer-events:none}.intro a{pointer-events:auto}
 .intro h1{font-size:clamp(37px,5.1vw,74px);line-height:1.08}.intro p{font-size:clamp(17.5px,1.45vw,21px);max-width:38ch;margin:24px 0 30px;color:var(--ink)}
-.intro .note{display:none;font-size:17px;margin:26px 0 0;color:var(--soft);rotate:-1deg}@media(hover:hover) and (min-width:901px){.intro .note{display:block}}
 /* Positioned text beside the animated canvas needs its own visible fill in WebKit. */
 #word{position:relative;display:inline-block;white-space:nowrap;-webkit-text-fill-color:currentColor}
 #ul{position:absolute;left:-8px;top:100%;pointer-events:none}

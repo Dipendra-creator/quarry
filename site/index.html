@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Quarry | Free Open-Source Database Client for 11 Databases</title>
+<title>Quarry | Free Open-Source SQL and NoSQL Database Client</title>
 <meta name="description" content="Query PostgreSQL, MySQL, SQLite, MongoDB, Redis and more in one free, open-source database client for Windows, macOS and Linux. No account required.">
 <meta name="robots" content="index,follow,max-image-preview:large">
 <meta name="theme-color" content="#fdfcf8">
@@ -12,7 +12,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Quarry">
 <meta property="og:url" content="https://quarry.revvlabs.tech/">
-<meta property="og:title" content="Quarry | Free Open-Source Database Client for 11 Databases">
+<meta property="og:title" content="Quarry | Free Open-Source SQL and NoSQL Database Client">
 <meta property="og:description" content="Query PostgreSQL, MySQL, SQLite, MongoDB, Redis and more in one free, open-source database client for Windows, macOS and Linux. No account required.">
 <meta property="og:image" content="https://quarry.revvlabs.tech/img/share.jpg">
 <meta property="og:image:width" content="1200">
@@ -20,7 +20,7 @@
 <meta property="og:image:alt" content="Quarry crayon box with PostgreSQL, MySQL, SQL Server, SQLite, MongoDB and Redis crayons.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:creator" content="@DipendraBhardwa">
-<meta name="twitter:title" content="Quarry | Free Open-Source Database Client for 11 Databases">
+<meta name="twitter:title" content="Quarry | Free Open-Source SQL and NoSQL Database Client">
 <meta name="twitter:description" content="Query PostgreSQL, MySQL, SQLite, MongoDB, Redis and more in one free, open-source database client for Windows, macOS and Linux. No account required.">
 <meta name="twitter:image" content="https://quarry.revvlabs.tech/img/share.jpg">
 <meta name="twitter:image:alt" content="Quarry crayon box with PostgreSQL, MySQL, SQL Server, SQLite, MongoDB and Redis crayons.">
@@ -38,7 +38,7 @@
     {
       "@type": "WebPage",
       "@id": "https://quarry.revvlabs.tech/#webpage",
-      "name": "Quarry | Free Open-Source Database Client for 11 Databases",
+      "name": "Quarry | Free Open-Source SQL and NoSQL Database Client",
       "url": "https://quarry.revvlabs.tech/",
       "description": "Query PostgreSQL, MySQL, SQLite, MongoDB, Redis and more in one free, open-source database client for Windows, macOS and Linux. No account required.",
       "isPartOf": {
@@ -91,12 +91,14 @@
 }
 </script>
 <link rel="preload" href="/fonts/shantell-800.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/css/site.css?v=46ac8552ea">
+<link rel="stylesheet" href="/css/site.css?v=0ec2e091d2">
+<link rel="stylesheet" href="/css/doodles.css?v=9079aed56c">
 <script defer src="vendor/gsap.min.js"></script>
 <script defer src="vendor/ScrollTrigger.min.js"></script>
 <script defer src="js/wax.js?v=c33ea2ad7f"></script>
-<script defer src="js/hero.js?v=f8b46c71c1"></script>
+<script defer src="js/hero.js?v=169566c27d"></script>
 <script defer src="js/site.js?v=0b023eb03e"></script>
+<script defer src="js/doodles.js?v=56380c0d3e"></script>
 <noscript>
   <style>
     .hero,#join.tall,.hero .stick,#join .stick{height:auto}
@@ -126,7 +128,17 @@
       <h1>Open every database from <span id="word">one app<canvas id="ul" aria-hidden="true"></canvas></span></h1>
       <p>Quarry is a free, open-source database client for Windows, macOS and Linux. It is native, written in Rust, and needs no account.</p>
       <div class="cta"><a class="btn teal big" href="#install">Install Quarry</a><a class="btn stone big" href="https://github.com/Dipendra-creator/quarry">See the code</a></div>
-      <p class="note">Pick a crayon and draw on this page.</p>
+      <div class="playline" data-nosnippet>
+        <span class="note">Pick a crayon and draw.</span>
+        <button id="doodle-open" type="button" aria-haspopup="dialog" hidden>
+          <svg viewBox="0 0 46 44" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 33l-2 6-5 1m16-8 3 7 5-1M5 8l4 4M15 3l1 5m21 0 4-4"/>
+            <path fill="#ffcf38" d="M23 4l5 10 13 2-9 8 2 12-11-6-12 5 3-12-9-9 13 1z"/>
+            <path d="M20 19v2m7-2v2m-7 4q3 4 7 0"/>
+          </svg>
+          <span>Make a doodle dance</span>
+        </button>
+      </div>
     </div>
     <div class="win" id="win"><canvas id="sheet" aria-hidden="true"></canvas><div id="panes"></div></div>
     <p class="under" id="under"><b>Try it.</b> Press Run, or tap the number in the query. Drawn from the real app, on made-up data.</p>
@@ -209,7 +221,7 @@
 </section>
 
 <section id="engines" class="band">
-  <div class="wrap enghead"><h2>Databases Quarry supports</h2><p>Connect directly or over SSH, from a form or a pasted URL. Passwords stay in your system’s keychain.</p></div>
+  <div class="wrap enghead"><h2>11 SQL and NoSQL databases</h2><p>Connect directly or over SSH, from a form or a pasted URL. Passwords stay in your system’s keychain.</p></div>
   <ul id="strata">
     <li><div class="wrap"><b>PostgreSQL</b><span>Tested live against a real server</span></div></li>
     <li><div class="wrap"><b>MySQL</b><span>Tested live against a real server</span></div></li>
@@ -247,7 +259,8 @@
       <p>Free for everyone, under the MIT license. No account, no license key.</p>
       <div class="tabs" role="tablist" aria-label="Operating system"><button role="tab" id="t-unix" aria-selected="true" aria-controls="inst">macOS and Linux</button><button role="tab" id="t-win" aria-selected="false" aria-controls="inst">Windows</button></div>
       <div class="cmd" id="inst" role="tabpanel" aria-labelledby="t-unix"><code>curl -fsSL https://raw.githubusercontent.com/Dipendra-creator/quarry/main/install.sh | sh</code><button class="copy" type="button">Copy</button></div>
-      <p class="small">It installs the latest release without administrator rights, after checking it against the published SHA-256 checksum. You can <a id="script" href="https://github.com/Dipendra-creator/quarry/blob/main/install.sh">read the script</a> first, or <a href="https://github.com/Dipendra-creator/quarry/releases/latest">download Quarry for Windows, macOS or Linux</a> yourself.</p>
+      <p class="small">The installer checks the release’s SHA-256 checksum and runs without administrator rights. You can <a id="script" href="https://github.com/Dipendra-creator/quarry/blob/main/install.sh">read the install script</a> first.</p>
+      <p>Prefer a <a href="https://github.com/Dipendra-creator/quarry/releases/latest">direct download</a>? Choose the installer or portable ZIP for Windows, the DMG for macOS, or the DEB or tar.gz package for Linux. Each release includes x64 and ARM64 builds.</p>
       <div class="cta"><a class="btn teal big" href="https://github.com/Dipendra-creator/quarry"><svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M8 .9l2.1 4.5 4.9.6-3.6 3.4.9 4.9L8 11.9l-4.3 2.4.9-4.9L1 6l4.9-.6z"/></svg>Star on GitHub</a><a class="btn stone big" href="https://github.com/Dipendra-creator/quarry/issues/new?template=first-try.yml">Say how it went</a></div>
       <div class="why"><h3>Your system will warn you, and here is why</h3><p>The Windows packages aren’t signed and the macOS app isn’t notarized by Apple. Both need a paid certificate, and this free project doesn’t earn anything yet. Until then, all the code is public, GitHub Actions builds every package from it, and each release has checksums to verify.</p></div>
     </div>
@@ -260,5 +273,33 @@
   <nav aria-label="More"><a href="/guides/join-postgresql-mysql-excel/">Cross-database SQL guide</a><a href="https://github.com/Dipendra-creator/quarry">GitHub</a><a href="https://github.com/Dipendra-creator/quarry/blob/main/docs/FEATURES.md">Features</a><a href="https://github.com/Dipendra-creator/quarry/blob/main/docs/AI.md">AI and MCP</a><a href="https://github.com/Dipendra-creator/quarry/blob/main/docs/ARCHITECTURE.md">Architecture</a><a href="https://github.com/Dipendra-creator/quarry/blob/main/README.zh-CN.md">简体中文</a><a href="https://x.com/DipendraBhardwa">X</a></nav>
   <p>Made by Dipendra Bhardwaj. This page has no tracking and loads nothing from other sites. All data shown is made up.</p></div>
 </footer>
+<dialog id="doodles" aria-labelledby="doodle-title" aria-describedby="doodle-help">
+  <div class="pad" data-nosnippet>
+    <div class="pad-head">
+      <h2 id="doodle-title">Doodle break</h2>
+      <button class="pad-close" type="button" aria-label="Close doodle break" autofocus>×</button>
+    </div>
+    <p id="doodle-help">Draw a friend, then bring it to life. Tap a friend to make it jump.</p>
+    <div class="playground">
+      <canvas id="meadow" aria-hidden="true"></canvas>
+      <canvas id="friends" role="img" aria-label="Doodle characters"></canvas>
+      <canvas id="drawing" aria-label="Drawing paper. Draw here or use Surprise me below."></canvas>
+    </div>
+    <div class="art-tools">
+      <div id="palette" role="group" aria-label="Crayon colors"></div>
+      <div class="actions">
+        <button class="btn stone" type="button" id="undo-art" disabled>Undo</button>
+        <button class="btn ink" type="button" id="surprise">Surprise me</button>
+        <button class="btn teal" type="button" id="animate-art" disabled>Bring to life</button>
+      </div>
+    </div>
+    <div class="pad-foot">
+      <span role="status" id="art-status"></span>
+      <button type="button" id="jump-art">Jump!</button>
+      <button type="button" id="clear-art">Clear</button>
+      <button type="button" id="save-art">Save PNG</button>
+    </div>
+  </div>
+</dialog>
 </body>
 </html>

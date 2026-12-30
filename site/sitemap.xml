@@ -3,6 +3,7 @@
         xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url>
     <loc>https://quarry.revvlabs.tech/</loc>
+    <lastmod>2026-12-30</lastmod>
     <image:image><image:loc>https://quarry.revvlabs.tech/img/hero-dark.webp</image:loc></image:image>
     <image:image><image:loc>https://quarry.revvlabs.tech/img/plan.webp</image:loc></image:image>
     <image:image><image:loc>https://quarry.revvlabs.tech/img/dashboard.webp</image:loc></image:image>
@@ -12,6 +13,7 @@
   </url>
   <url>
     <loc>https://quarry.revvlabs.tech/guides/join-postgresql-mysql-excel/</loc>
+    <lastmod>2026-12-30</lastmod>
     <image:image><image:loc>https://quarry.revvlabs.tech/img/workbench.png</image:loc></image:image>
   </url>
 </urlset>
