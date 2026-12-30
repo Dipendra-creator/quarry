@@ -64,16 +64,68 @@ Correct a public build with a new version instead of moving its tag.
 
 ## Signing and compatibility
 
-Windows packages are unsigned. macOS binaries and the app bundle are ad hoc signed;
-they are not Developer ID signed or Apple notarized. The download instructions make
-this explicit. Frictionless macOS distribution needs an Apple Developer ID
-certificate and notarization credentials; these are not part of the source repository.
+Windows packages are unsigned.
+
+macOS binaries and the app bundle are ad hoc signed, so macOS warns about a copy that was
+downloaded with a browser, and the download instructions make this explicit. The release can
+also sign them with an Apple Developer ID and have Apple notarize them, which takes that warning
+away. It does so when the credentials below exist, and works as before when they don't.
 
 Windows x64 targets Windows 10 1809 and newer; ARM64 installers target Windows 11.
 macOS targets version 12 and newer and is built/tested on macOS 15. Linux targets
 glibc-based distributions compatible with the Ubuntu 22.04 runtime. CI proves native
 compilation, unit/SQLite tests and MCP startup; it does not exercise every desktop
 environment, database server or old OS version.
+
+## Signing the Mac packages with Apple's certificate
+
+`packaging/mac_signing.py` does it, inside the normal packaging step. It needs a membership in the
+Apple Developer Program and five GitHub Actions secrets, in the repository's
+Settings > Secrets and variables > Actions:
+
+| Secret | What goes in |
+| --- | --- |
+| `APPLE_CERTIFICATE` | A "Developer ID Application" certificate with its private key: a `.p12` file in base64 |
+| `APPLE_CERTIFICATE_PASSWORD` | The password given to that `.p12` file |
+| `APPLE_API_KEY` | The whole text of the `.p8` file of an App Store Connect **team** key |
+| `APPLE_API_KEY_ID` | The key ID shown beside that key |
+| `APPLE_API_ISSUER` | The issuer ID shown above the list of keys |
+
+How to get them, on a Mac, as the membership's Account Holder:
+
+1. Certificate: in Keychain Access, choose Certificate Assistant > Request a Certificate From a
+   Certificate Authority, and save the request to disk. At
+   <https://developer.apple.com/account/resources/certificates>, add a **Developer ID Application**
+   certificate with that request, download it and double-click it.
+2. In Keychain Access, under My Certificates, export that certificate as a `.p12` with a password.
+   `base64 -i Certificate.p12 | pbcopy` puts it on the clipboard as the secret needs it.
+3. Key: in App Store Connect, under Users and Access > Integrations > App Store Connect API, ask for
+   access if it isn't on yet, then make a key under **Team Keys**. An individual key does not work
+   for notarization. Start with the Developer role. The `.p8` can be downloaded once.
+
+Keep the `.p12` and the `.p8` in a safe place and out of the repository. Anyone who has them can
+sign programs in the name on the certificate, which is the account holder's legal name.
+
+What then happens to a Mac package: both executables and the app are signed with the hardened
+runtime and Apple's time stamp, Apple checks the app, its ticket is attached, and the ZIP and the
+disk image are made from that app. The disk image is signed, checked and given a ticket too. The
+release stops if any of this fails. `Install.txt` and the published release notes say by themselves
+whether the packages are notarized.
+
+- Only some of the secrets: the Mac builds fail and name the missing ones.
+- **Try it first** with "Run workflow" on a branch. It signs and notarizes, and publishes nothing.
+  Apple can take much longer over the first uploads of a new account.
+- Apple refuses uploads while a new version of its agreement waits for the Account Holder at
+  developer.apple.com, or when the membership has ended. The certificate has an end date too.
+  Copies that are out already keep working. To release without Apple again, delete all five
+  secrets, and expect the warning to be back for new downloads.
+
+After the first notarized release is public, change what still says otherwise: the note near the
+top of `README.md`, its Download section (the note and the macOS part), the note in
+`README.zh-CN.md`, and "Signing and compatibility" here. Not before: README.md shows at once,
+the packages come later.
+
+`python3 -m unittest discover packaging` tests the signing code without a Mac or a membership.
 
 ## Self-update
 

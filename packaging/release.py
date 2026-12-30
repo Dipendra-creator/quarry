@@ -13,6 +13,8 @@ import time
 import zipfile
 from pathlib import Path
 
+from mac_signing import signer
+
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = ROOT / "target"
 BIN = TARGET / "dist" / "release"
@@ -62,6 +64,11 @@ def windows(work, arch, value):
 
 
 def macos(work, arch, value):
+    with signer() as signing:
+        macos_packages(work, arch, value, signing)
+
+
+def macos_packages(work, arch, value, signing):
     app = work / "Quarry.app"
     contents = app / "Contents"
     executables = contents / "MacOS"
@@ -100,21 +107,27 @@ def macos(work, arch, value):
             run("sips", "-z", size * scale, size * scale, ROOT / "packaging" / "quarry.png",
                 "--out", iconset / name, stdout=subprocess.DEVNULL)
     run("iconutil", "-c", "icns", iconset, "-o", resources / "quarry.icns")
-    # Ad hoc signatures support native Apple silicon execution; these are not notarized.
+    # From the inside out: the signature of the app covers the ones in it.
     for executable in (executables / "quarry-mcp", executables / "quarry", app):
-        run("codesign", "--force", "--sign", "-", "--timestamp=none", executable)
+        signing.sign(executable)
     run("codesign", "--verify", "--deep", "--strict", app)
     run(sys.executable, ROOT / "packaging" / "verify.py", "--platform", "macos",
         "--arch", arch, "--binary-dir", executables)
+    # Before the app is packed, so that the ZIP and the disk image both carry Apple's ticket.
+    signing.notarize(app)
     run("ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", app,
         DOWNLOADS / f"Quarry-{value}-macos-{arch}.zip")
     dmg_root = work / "dmg"
     dmg_root.mkdir()
     shutil.copytree(app, dmg_root / "Quarry.app", symlinks=True)
     (dmg_root / "Applications").symlink_to("/Applications", target_is_directory=True)
+    if signing.notarized:
+        trust = "Drag Quarry.app to Applications. This build is signed and notarized by Apple.\n"
+    else:
+        trust = ("Drag Quarry.app to Applications. These builds are ad hoc signed, not Apple notarized.\n"
+                 "If macOS blocks launch, use System Settings > Privacy & Security > Open Anyway.\n")
     (dmg_root / "Install.txt").write_text(
-        "Drag Quarry.app to Applications. These builds are ad hoc signed, not Apple notarized.\n"
-        "If macOS blocks launch, use System Settings > Privacy & Security > Open Anyway.\n"
+        trust +
         "The MCP executable is /Applications/Quarry.app/Contents/MacOS/quarry-mcp.\n",
         encoding="utf-8",
     )
@@ -130,6 +143,8 @@ def macos(work, arch, value):
                 raise
             dmg.unlink(missing_ok=True)
             time.sleep(10)
+    signing.sign_image(dmg)
+    signing.notarize(dmg)
     run("hdiutil", "verify", dmg)
 
 
@@ -236,6 +251,29 @@ def checksums(value):
     print(f"Verified all {len(expected)} platform packages and wrote SHA256SUMS.txt")
 
 
+AD_HOC_NOTE = ("The app is **ad hoc signed, not Apple notarized**. If macOS blocks a trusted download, "
+               "use System Settings \u2192 Privacy & Security \u2192 Open Anyway.")
+NOTARIZED_NOTE = ("The app is signed with an Apple Developer ID and notarized by Apple. "
+                  "The first time, macOS asks whether you want to open an app from the internet: choose Open.")
+
+
+def notes(value):
+    """Writes the release notes, with what is true of the Mac packages in target/downloads."""
+    notarized = set()
+    for arch in ARCHES:
+        with zipfile.ZipFile(DOWNLOADS / f"Quarry-{value}-macos-{arch}.zip") as archive:
+            # Where stapler puts Apple's ticket in an app.
+            notarized.add("Quarry.app/Contents/CodeResources" in archive.namelist())
+    if len(notarized) != 1:
+        raise ValueError("Only one of the two macOS packages is notarized")
+    text = (ROOT / "packaging" / "release-notes.md").read_text(encoding="utf-8")
+    if text.count(AD_HOC_NOTE) != 1:
+        raise ValueError("packaging/release-notes.md does not have the sentence about ad hoc signing once")
+    if notarized == {True}:
+        text = text.replace(AD_HOC_NOTE, NOTARIZED_NOTE)
+    (TARGET / "release-notes.md").write_text(text, encoding="utf-8", newline="\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -245,6 +283,7 @@ def main():
     package.add_argument("--platform", choices=PLATFORMS, required=True)
     package.add_argument("--arch", choices=ARCHES, required=True)
     commands.add_parser("checksums")
+    commands.add_parser("notes")
     args = parser.parse_args()
     value = version()
     if args.command == "version":
@@ -254,6 +293,8 @@ def main():
         print(value)
     elif args.command == "checksums":
         checksums(value)
+    elif args.command == "notes":
+        notes(value)
     else:
         DOWNLOADS.mkdir(parents=True, exist_ok=True)
         work_root = TARGET / "package-work"

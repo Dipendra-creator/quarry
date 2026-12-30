@@ -31,15 +31,16 @@ release)
     echo "$tag is already public; existing downloads will not be replaced" >&2
     exit 1
   fi
+  python3 packaging/release.py notes
   # A release from main makes its tag when it goes public.
   if [ "$GITHUB_REF_TYPE" = tag ]; then at=(--verify-tag); else at=(--target "$GITHUB_SHA"); fi
   if [ "$draft" = true ]; then
     # Left by a run that did not finish.
     gh release upload "$tag" target/downloads/* --clobber
-    gh release edit "$tag" --draft "${at[@]}" --notes-file packaging/release-notes.md
+    gh release edit "$tag" --draft "${at[@]}" --notes-file target/release-notes.md
   else
     gh release create "$tag" target/downloads/* "${at[@]}" --draft \
-      --title "Quarry $tag" --notes-file packaging/release-notes.md --generate-notes
+      --title "Quarry $tag" --notes-file target/release-notes.md --generate-notes
   fi
   gh release edit "$tag" --draft=false --latest
   ;;

@@ -76,9 +76,14 @@ main() {
 
 # Puts $1 in the place of $2, and brings the old one back if that fails.
 swap() {
+    # macOS can keep one app, here the terminal, from changing another that is signed.
+    hint=""
+    if [ "$platform" = macos ]; then
+        hint=" If macOS says that your terminal may not change apps, use Check for Updates in Quarry, or allow the terminal in System Settings > Privacy & Security > App Management."
+    fi
     old="$2.before-update"
     rm -rf "$old"
-    if [ -e "$2" ]; then mv "$2" "$old"; fi
+    if [ -e "$2" ]; then mv "$2" "$old" || fail "$2 could not be replaced.$hint"; fi
     if mv "$1" "$2"; then
         rm -rf "$old"
     else
