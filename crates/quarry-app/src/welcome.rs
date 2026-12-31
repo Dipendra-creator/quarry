@@ -10,7 +10,7 @@ use gpui_kit::*;
 use quarry_core::{ConnTag, ConnectionConfig};
 
 use crate::state::{AppState, db};
-use crate::theme::PaletteExt as _;
+use crate::theme::{PaletteExt as _, Themed as _};
 use crate::widgets::{driver_badge, icon};
 use crate::{connection_form, prompt, testing, workspace};
 
@@ -205,6 +205,8 @@ impl Welcome {
                 .border_1()
                 .border_color(p.button_border)
                 .bg(p.button)
+                .framed(&p, true)
+                .when(id == "create", |d| d.primary_action(&p))
                 .text_size(px(15.))
                 .text_color(p.text)
                 .hover(|s| s.bg(p.button_hover))
@@ -216,13 +218,14 @@ impl Welcome {
             .h_full()
             .flex_shrink_0()
             .bg(p.sidebar)
+            .surface(&p)
             .child(
                 v_flex()
                     .flex_1()
                     .items_center()
                     .pt(px(34.))
                     .window_control_area(WindowControlArea::Drag)
-                    .child(
+                    .child(p.logo(||
                         div()
                             .size(px(92.))
                             .rounded_full()
@@ -231,8 +234,16 @@ impl Welcome {
                             .items_center()
                             .justify_center()
                             .child(icon(IconName::Database, 46., white())),
+                    ))
+                    .child(
+                        div()
+                            .mt(px(8.))
+                            .text_size(px(36.))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(p.text)
+                            .child("Quarry")
+                            .wordmark(&p),
                     )
-                    .child(div().mt(px(8.)).text_size(px(36.)).font_weight(FontWeight::BOLD).text_color(p.text).child("Quarry"))
                     .child(
                         div()
                             .mt(px(8.))
@@ -280,6 +291,8 @@ impl Welcome {
                     .border_1()
                     .border_color(p.border)
                     .bg(p.window_secondary)
+                    .surface(&p)
+                    .framed(&p, false)
                     .child(h_flex().gap(px(8.)).child(icon(IconName::FlaskConical, 18., p.accent)).child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child("Just for testing?")))
                     .child(div().text_size(px(13.)).text_color(p.secondary_text).child(
                         "Docker is on this computer, so Quarry can start a small database with made-up data for you. It only works on this computer, and none of your own data is touched.",
@@ -304,7 +317,7 @@ impl Welcome {
             .py(px(4.))
             .gap(px(8.))
             .rounded(px(4.))
-            .when(selected, |d| d.bg(p.selection))
+            .when(selected, |d| d.bg(p.selection).tinted(&p))
             .when(!selected, |d| d.hover(|s| s.bg(p.hover)))
             .child(driver_badge(c.driver, 36., cx))
             .child(
@@ -440,6 +453,7 @@ impl Render for Welcome {
             .track_focus(&self.focus)
             .on_action(cx.listener(|_, _: &crate::actions::Preferences, window, cx| crate::preferences::open(window, cx)))
             .bg(p.window)
+            .surface(&p)
             .text_color(p.text)
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 if ev.keystroke.key == "enter" {

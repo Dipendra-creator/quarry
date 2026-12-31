@@ -11,7 +11,7 @@ use quarry_core::model::{PRESETS, Preset};
 use quarry_core::{ConnTag, ConnectionConfig, DriverKind, Session, SslMode};
 
 use crate::state::{AppState, db};
-use crate::theme::{PaletteExt as _, UI_TEXT};
+use crate::theme::{PaletteExt as _, Themed as _, UI_TEXT};
 use crate::widgets::{badge, driver_badge, footer_button, icon};
 use crate::{prompt, welcome, workspace};
 
@@ -65,7 +65,7 @@ impl Choice {
     fn badge(self, size: f32, cx: &App) -> Div {
         match self {
             Choice::Driver(d) => driver_badge(d, size, cx),
-            Choice::Preset(p) => badge(p.badge, crate::theme::hex(p.color), size),
+            Choice::Preset(p) => badge(p.badge, crate::theme::hex(p.color), size, cx),
         }
     }
 }
@@ -166,6 +166,7 @@ impl Render for DriverPicker {
                 .rounded(px(4.))
                 .border_1()
                 .border_color(if selected { p.accent } else { transparent_black() })
+                .when(selected, |d| d.active_tab(&p))
                 .child(c.badge(52., cx))
                 .child(div().mt(px(8.)).px(px(2.)).text_size(px(13.)).text_center().line_height(px(16.)).child(c.label()))
                 .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
@@ -186,6 +187,7 @@ impl Render for DriverPicker {
         v_flex()
             .size_full()
             .bg(p.window)
+            .surface(&p)
             .text_color(p.text)
             .child(TitleBar::new().bg(p.window).border_b_0().child(div().text_size(UI_TEXT).child("Create connection")))
             .child(
@@ -530,6 +532,7 @@ impl Render for ConnectionForm {
                 .size(px(18.))
                 .rounded_full()
                 .bg(p.status[i as usize])
+                .tinted(&p)
                 .border_1()
                 .border_color(p.border)
                 .when(i == status, |s| s.border_2().border_color(p.accent))
@@ -703,6 +706,7 @@ impl Render for ConnectionForm {
         v_flex()
             .size_full()
             .bg(p.window)
+            .surface(&p)
             .text_color(p.text)
             .child(
                 TitleBar::new().bg(p.window).border_b_0().child(

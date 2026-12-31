@@ -21,7 +21,7 @@ use tokio::sync::mpsc;
 
 use crate::risk;
 use crate::state::AppState;
-use crate::theme::{MONO, PaletteExt as _, UI_TEXT};
+use crate::theme::{PaletteExt as _, Themed as _, UI_TEXT};
 use crate::widgets::{icon, placeholder};
 
 pub enum AssistantEvent {
@@ -302,9 +302,10 @@ impl AssistantPanel {
                                 .p(px(6.))
                                 .rounded(px(4.))
                                 .bg(p.window)
+                                .surface(&p)
                                 .border_1()
                                 .border_color(p.border)
-                                .font_family(MONO)
+                                .font_family(p.mono)
                                 .text_size(px(11.))
                                 .child(text.to_string()),
                         )
@@ -314,6 +315,7 @@ impl AssistantPanel {
                     .border_1()
                     .border_color(p.border)
                     .bg(p.window_secondary)
+                    .surface(&p)
                     .child(
                         h_flex()
                             .id(("ai-tool", entry * 1000 + part))
@@ -324,7 +326,7 @@ impl AssistantPanel {
                             .hover(|s| s.bg(p.hover))
                             .child(icon(if t.open { IconName::ChevronDown } else { IconName::ChevronRight }, 12., p.secondary_text))
                             .child(icon(IconName::Database, 12., p.icon))
-                            .child(div().font_family(MONO).child(t.name.clone()))
+                            .child(div().font_family(p.mono).child(t.name.clone()))
                             .child(div().flex_1().min_w(px(0.)).truncate().text_color(p.secondary_text).child(tool_summary(&t.input)))
                             .child(icon(status, 13., color))
                             .on_click(cx.listener(move |this, _, _, cx| this.toggle_tool(entry, part, cx))),
@@ -359,6 +361,7 @@ impl AssistantPanel {
                         .rounded(px(6.))
                         .border_1()
                         .border_color(p.border)
+                        .framed(&p, true)
                         .text_size(UI_TEXT)
                         .hover(|st| st.bg(p.hover))
                         .child(s)
@@ -380,6 +383,7 @@ impl AssistantPanel {
                             .py(px(6.))
                             .rounded(px(8.))
                             .bg(p.button_hover)
+                            .tinted(&p)
                             .text_size(px(13.))
                             .child(text.clone()),
                     )
@@ -437,6 +441,7 @@ impl Render for AssistantPanel {
             .key_context("Assistant")
             .size_full()
             .bg(p.window)
+            .surface(&p)
             .child(self.render_header(cx))
             .child(self.render_entries(cx))
             .child(
@@ -518,9 +523,10 @@ pub fn ask_approval(request: Approval, cx: &mut App) {
                                 .p(px(8.))
                                 .rounded(px(4.))
                                 .bg(p.window_secondary)
+                                .surface(&p)
                                 .border_1()
                                 .border_color(p.border)
-                                .font_family(MONO)
+                                .font_family(p.mono)
                                 .text_size(UI_TEXT)
                                 .child(sql.clone()),
                         )

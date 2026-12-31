@@ -1,5 +1,9 @@
-//! The looks of the app, each with a light and a dark side, plus the mapping
-//! onto the component library's theme.
+//! All built-in themes. Register a theme once here and define its values in
+//! theme/<module>.rs. Views consume the resolved palette and semantic styles.
+
+mod elements;
+pub use elements::Themed;
+use elements::Artwork;
 
 use gpui_kit::BorrowAppContext as _;
 use gpui_kit::component::highlighter::{HighlightTheme, ThemeStyle};
@@ -19,15 +23,11 @@ pub fn hex(rgb: u32) -> Hsla {
     c(rgb)
 }
 
-/// Fill of a button that does harm, under light text, in every look.
-const DANGER_FILL: u32 = 0xB23A2C;
-
-const CHART_LIGHT: [u32; 8] = [0x0A8F80, 0xE0702C, 0x5560DB, 0xC99700, 0xC24C9E, 0x5C8A1E, 0x2C8FD1, 0xC8403F];
-const CHART_DARK: [u32; 8] = [0x1FA596, 0xDC6F33, 0x7F88F0, 0xBE9216, 0xD564B0, 0x78A336, 0x3F9BDB, 0xDE5F5C];
-
 #[derive(Clone)]
 pub struct Palette {
     pub dark: bool,
+    style: &'static Style,
+    pub mono: &'static str,
     pub window: Hsla,
     pub window_secondary: Hsla,
     pub sidebar: Hsla,
@@ -43,6 +43,7 @@ pub struct Palette {
     pub button_border: Hsla,
     pub button_hover: Hsla,
     pub segment_selected: Hsla,
+    pub switch_selected: Hsla,
     pub selection: Hsla,
     pub selection_text: Hsla,
     pub hover: Hsla,
@@ -60,6 +61,7 @@ pub struct Palette {
     pub workspace_tab_selected: Hsla,
     pub accent: Hsla,
     pub danger: Hsla,
+    pub danger_fill: Hsla,
     pub success: Hsla,
     /// Fill of a control that says "careful", under white text.
     pub warning: Hsla,
@@ -84,26 +86,130 @@ pub struct Syntax {
     pub type_: Hsla,
 }
 
-/// A look, each with a light and a dark side.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Look {
-    /// Stone greys with a teal accent.
-    #[default]
-    Quarry,
-    /// Cool greys with a blue accent, close to what many desktop clients use.
-    Classic,
+// The variant name is also the stable, lowercase settings key. A label may
+// change without invalidating saved preferences.
+macro_rules! themes {
+    (default $default:ident => $base:ident, $($variant:ident => $module:ident),* $(,)?) => {
+        mod $base;
+        $(mod $module;)*
+
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+        #[serde(rename_all = "lowercase")]
+        pub enum Look {
+            $($variant,)*
+            // Opening settings from a build with other themes should preserve
+            // the rest of the preferences. Serde requires this variant last.
+            #[default]
+            #[serde(other)]
+            $default,
+        }
+
+        impl Look {
+            pub const ALL: &'static [Self] = &[Self::$default, $(Self::$variant,)*];
+
+            fn definition(self) -> &'static Definition {
+                match self {
+                    Self::$default => &$base::THEME,
+                    $(Self::$variant => &$module::THEME,)*
+                }
+            }
+
+            pub fn label(self) -> &'static str {
+                self.definition().label
+            }
+        }
+    };
 }
 
-impl Look {
-    pub const ALL: [Look; 2] = [Look::Quarry, Look::Classic];
+themes! {
+    default Quarry => quarry,
+    Classic => classic,
+    Crayon => crayon,
+}
 
-    pub fn label(self) -> &'static str {
-        match self {
-            Look::Quarry => "Quarry",
-            Look::Classic => "Classic",
-        }
-    }
+struct Definition {
+    label: &'static str,
+    colors: Colors,
+    style: Style,
+}
+
+struct Style {
+    ui_font: &'static str,
+    mono_font: &'static str,
+    mono_grid: bool,
+    font_licenses: Option<&'static str>,
+    /// Optional asset initialization. False selects platform fonts.
+    load: Option<fn(&mut App) -> bool>,
+    artwork: Option<&'static Artwork>,
+    /// Use palette colors for the component library's secondary controls.
+    custom_controls: bool,
+    radius: f32,
+    radius_lg: f32,
+    shadow: bool,
+}
+
+impl Style {
+    const STANDARD: Self = Self {
+        ui_font: ".SystemUIFont",
+        mono_font: MONO,
+        mono_grid: false,
+        font_licenses: None,
+        load: None,
+        artwork: None,
+        custom_controls: false,
+        radius: 4.,
+        radius_lg: 8.,
+        shadow: false,
+    };
+}
+
+/// The two values in each pair are the light and dark appearances respectively.
+struct Colors {
+    window: [u32; 2],
+    window_secondary: [u32; 2],
+    sidebar: [u32; 2],
+    title_bar: [u32; 2],
+    separator: [u32; 2],
+    border: [u32; 2],
+    text: [u32; 2],
+    data_text: [u32; 2],
+    secondary_text: [u32; 2],
+    icon: [u32; 2],
+    capsule_hover: [u32; 2],
+    button: [u32; 2],
+    button_border: [u32; 2],
+    button_hover: [u32; 2],
+    segment_selected: [u32; 2],
+    switch_selected: [u32; 2],
+    selection: [u32; 2],
+    selection_text: [u32; 2],
+    hover: [u32; 2],
+    grid_header: [u32; 2],
+    grid_header_border: [u32; 2],
+    grid_row: [u32; 2],
+    grid_alt_row: [u32; 2],
+    added: [u32; 2],
+    deleted: [u32; 2],
+    modified: [u32; 2],
+    primary_key: [u32; 2],
+    null_value: [u32; 2],
+    tab: [u32; 2],
+    tab_selected: [u32; 2],
+    workspace_tab_selected: [u32; 2],
+    accent: [u32; 2],
+    danger: [u32; 2],
+    danger_fill: [u32; 2],
+    success: [u32; 2],
+    warning: [u32; 2],
+    keyword: [u32; 2],
+    string: [u32; 2],
+    number: [u32; 2],
+    comment: [u32; 2],
+    function: [u32; 2],
+    type_: [u32; 2],
+    chart: [[u32; 8]; 2],
+    status: [[u32; 6]; 2],
+    status_text: [[u32; 6]; 2],
 }
 
 impl Palette {
@@ -112,189 +218,71 @@ impl Palette {
         self.chart[3].opacity(0.35)
     }
 
+    pub fn font_licenses(&self) -> Option<&'static str> {
+        self.style.font_licenses
+    }
+
     pub fn of(look: Look, dark: bool) -> Self {
-        match (look, dark) {
-            (Look::Quarry, false) => Self::quarry_light(),
-            (Look::Quarry, true) => Self::quarry_dark(),
-            (Look::Classic, false) => Self::classic_light(),
-            (Look::Classic, true) => Self::classic_dark(),
+        let theme = look.definition();
+        let colors = &theme.colors;
+        let side = usize::from(dark);
+        let color = |pair: [u32; 2]| c(pair[side]);
+        Self {
+            style: &theme.style,
+            dark,
+            mono: theme.style.mono_font,
+            window: color(colors.window),
+            window_secondary: color(colors.window_secondary),
+            sidebar: color(colors.sidebar),
+            title_bar: color(colors.title_bar),
+            separator: color(colors.separator),
+            border: color(colors.border),
+            text: color(colors.text),
+            data_text: color(colors.data_text),
+            secondary_text: color(colors.secondary_text),
+            icon: color(colors.icon),
+            capsule_hover: color(colors.capsule_hover),
+            button: color(colors.button),
+            button_border: color(colors.button_border),
+            button_hover: color(colors.button_hover),
+            segment_selected: color(colors.segment_selected),
+            switch_selected: color(colors.switch_selected),
+            selection: color(colors.selection),
+            selection_text: color(colors.selection_text),
+            hover: color(colors.hover),
+            grid_header: color(colors.grid_header),
+            grid_header_border: color(colors.grid_header_border),
+            grid_row: color(colors.grid_row),
+            grid_alt_row: color(colors.grid_alt_row),
+            added: color(colors.added),
+            deleted: color(colors.deleted),
+            modified: color(colors.modified),
+            primary_key: color(colors.primary_key),
+            null_value: color(colors.null_value),
+            tab: color(colors.tab),
+            tab_selected: color(colors.tab_selected),
+            workspace_tab_selected: color(colors.workspace_tab_selected),
+            accent: color(colors.accent),
+            danger: color(colors.danger),
+            danger_fill: color(colors.danger_fill),
+            success: color(colors.success),
+            warning: color(colors.warning),
+            syntax: Syntax {
+                keyword: color(colors.keyword),
+                string: color(colors.string),
+                number: color(colors.number),
+                comment: color(colors.comment),
+                function: color(colors.function),
+                type_: color(colors.type_),
+            },
+            chart: colors.chart[side].map(c),
+            status: colors.status[side].map(c),
+            status_text: colors.status_text[side].map(c),
         }
     }
 
-    fn quarry_light() -> Self {
-        Self {
-            dark: false,
-            window: c(0xFCFBF9),
-            window_secondary: c(0xF4F1EC),
-            sidebar: c(0xF4F1EC),
-            title_bar: c(0xFAF8F5),
-            separator: c(0xDDD7CD),
-            border: c(0xE4DED4),
-            text: c(0x1F1C18),
-            data_text: c(0x2A2621),
-            secondary_text: c(0x6F675C),
-            icon: c(0x453F37),
-            capsule_hover: c(0xECE7DF),
-            button: c(0xFFFEFC),
-            button_border: c(0xDAD3C7),
-            button_hover: c(0xE3EFEC),
-            segment_selected: c(0xDED7CB),
-            selection: c(0x0B7A6E),
-            selection_text: c(0xFFFEFC),
-            hover: c(0xE4F0EC),
-            grid_header: c(0xF7F4EF),
-            grid_header_border: c(0xEAE5DC),
-            grid_row: c(0xFCFBF9),
-            grid_alt_row: c(0xF7F5F0),
-            added: c(0xD3EBCB),
-            deleted: c(0xF3C4BB),
-            modified: c(0xF8E2A6),
-            primary_key: c(0xA95410),
-            null_value: c(0x7A5FA0),
-            tab: c(0xEFEBE4),
-            tab_selected: c(0xFCFBF9),
-            workspace_tab_selected: c(0xE9E4DB),
-            accent: c(0x0B7A6E),
-            danger: c(0xB93A2B),
-            success: c(0x2F7A35),
-            warning: c(0xB9500A),
-            syntax: Syntax { keyword: c(0x7A3E9D), string: c(0x2F7A35), number: c(0xA84E1A), comment: c(0x736B5F), function: c(0x0B6A85), type_: c(0x0B7568) },
-            chart: CHART_LIGHT.map(c),
-            status: [c(0xFCFBF9), c(0xD3EBCB), c(0xE9E6E1), c(0xCFE3F2), c(0xF6E9B8), c(0xF6D3CC)],
-            status_text: [c(0x2A2621), c(0x1F5E2A), c(0x55504A), c(0x1D4E78), c(0x6B4E0A), c(0x7E2318)],
-        }
-    }
-
-    fn quarry_dark() -> Self {
-        Self {
-            dark: true,
-            window: c(0x1C1B19),
-            window_secondary: c(0x242220),
-            sidebar: c(0x22201E),
-            title_bar: c(0x282623),
-            separator: c(0x100F0E),
-            border: c(0x3B3834),
-            text: c(0xF1EDE6),
-            data_text: c(0xDAD5CC),
-            secondary_text: c(0xA8A196),
-            icon: c(0xDDD7CC),
-            capsule_hover: c(0x3A3731),
-            button: c(0x302D2A),
-            button_border: c(0x45413C),
-            button_hover: c(0x23403B),
-            segment_selected: c(0x4A4640),
-            selection: c(0x17695F),
-            selection_text: c(0xF7F4EF),
-            hover: c(0x2C3A37),
-            grid_header: c(0x272522),
-            grid_header_border: c(0x36332F),
-            grid_row: c(0x1C1B19),
-            grid_alt_row: c(0x23211F),
-            added: c(0x355E33),
-            deleted: c(0x7A332B),
-            modified: c(0x71551A),
-            primary_key: c(0xE9A15C),
-            null_value: c(0xB79DDB),
-            tab: c(0x2B2926),
-            tab_selected: c(0x211F1D),
-            workspace_tab_selected: c(0x343130),
-            accent: c(0x167D70),
-            danger: c(0xF0806F),
-            success: c(0x86C47A),
-            warning: c(0xB2510F),
-            syntax: Syntax { keyword: c(0xC79BE8), string: c(0x9CCB86), number: c(0xF0A878), comment: c(0x968F83), function: c(0x7CC3DC), type_: c(0x6CCDBE) },
-            chart: CHART_DARK.map(c),
-            status: [c(0x282623), c(0x2F5531), c(0x46433E), c(0x1F4A6B), c(0x6A5115), c(0x742B22)],
-            status_text: [c(0xF1EDE6), c(0xD6EFCF), c(0xEAE6DF), c(0xCFE5F5), c(0xF7E7B4), c(0xF9D8D1)],
-        }
-    }
-
-    fn classic_light() -> Self {
-        Self {
-            dark: false,
-            window: c(0xFDFDFE),
-            window_secondary: c(0xF2F3F6),
-            sidebar: c(0xEFF1F4),
-            title_bar: c(0xF8F9FB),
-            separator: c(0xD3D7DD),
-            border: c(0xE1E4E9),
-            text: c(0x16181D),
-            data_text: c(0x1D2026),
-            secondary_text: c(0x626975),
-            icon: c(0x3C424C),
-            capsule_hover: c(0xE9ECF1),
-            button: c(0xFEFEFF),
-            button_border: c(0xD7DBE2),
-            button_hover: c(0xE2ECF9),
-            segment_selected: c(0xD9DDE5),
-            selection: c(0x2C67C8),
-            selection_text: c(0xFDFDFE),
-            hover: c(0xE5EEFB),
-            grid_header: c(0xF6F7F9),
-            grid_header_border: c(0xE8EAEE),
-            grid_row: c(0xFDFDFE),
-            grid_alt_row: c(0xF4F6F9),
-            added: c(0xCFEAD3),
-            deleted: c(0xF4C3C7),
-            modified: c(0xFBE3A2),
-            primary_key: c(0xA95804),
-            null_value: c(0x4A6FA8),
-            tab: c(0xE9ECF0),
-            tab_selected: c(0xFDFDFE),
-            workspace_tab_selected: c(0xE4E8EE),
-            accent: c(0x2C67C8),
-            danger: c(0xC23038),
-            success: c(0x2B7D44),
-            warning: c(0xBC5209),
-            syntax: Syntax { keyword: c(0x1F5FBF), string: c(0x23793F), number: c(0xAE4C0E), comment: c(0x666E7D), function: c(0x7446B8), type_: c(0x0C7280) },
-            chart: CHART_LIGHT.map(c),
-            status: [c(0xFDFDFE), c(0xCFEAD3), c(0xE6E9ED), c(0xC9DDF7), c(0xFAEBB5), c(0xF8D2D3)],
-            status_text: [c(0x1D2026), c(0x1C5F33), c(0x4F5661), c(0x1B4A85), c(0x6B500B), c(0x801E26)],
-        }
-    }
-
-    fn classic_dark() -> Self {
-        Self {
-            dark: true,
-            window: c(0x1D2025),
-            window_secondary: c(0x252930),
-            sidebar: c(0x23272D),
-            title_bar: c(0x292D34),
-            separator: c(0x121418),
-            border: c(0x3A3F48),
-            text: c(0xF0F2F5),
-            data_text: c(0xD3D8DF),
-            secondary_text: c(0xA0A8B4),
-            icon: c(0xD5DAE2),
-            capsule_hover: c(0x373C45),
-            button: c(0x30353D),
-            button_border: c(0x434954),
-            button_hover: c(0x263A57),
-            segment_selected: c(0x48505C),
-            selection: c(0x2A5596),
-            selection_text: c(0xF5F7FA),
-            hover: c(0x2B3644),
-            grid_header: c(0x272B32),
-            grid_header_border: c(0x343942),
-            grid_row: c(0x1D2025),
-            grid_alt_row: c(0x23272D),
-            added: c(0x2E5E3D),
-            deleted: c(0x7A2F38),
-            modified: c(0x6C561C),
-            primary_key: c(0xEBA75A),
-            null_value: c(0x8FB1E6),
-            tab: c(0x2B3037),
-            tab_selected: c(0x22262C),
-            workspace_tab_selected: c(0x343A44),
-            accent: c(0x316CCB),
-            danger: c(0xF07F83),
-            success: c(0x7CC68D),
-            warning: c(0xB2510F),
-            syntax: Syntax { keyword: c(0x7FB0F5), string: c(0x93CF98), number: c(0xF2AE72), comment: c(0x8F97A4), function: c(0xC3A3F0), type_: c(0x6FC9D4) },
-            chart: CHART_DARK.map(c),
-            status: [c(0x292D34), c(0x28553A), c(0x454B56), c(0x20487C), c(0x665317), c(0x712834)],
-            status_text: [c(0xF0F2F5), c(0xD0EFD8), c(0xE7EAEE), c(0xCDE0FA), c(0xF8E9B6), c(0xFAD6D9)],
-        }
+    pub fn switch_idle_text(&self) -> Hsla {
+        if self.dark { self.secondary_text } else { self.icon }
     }
 
     /// Color of an environment tag shown next to a connection name.
@@ -328,7 +316,6 @@ impl Palette {
             MongoDb => c(0x1F6B4A),
         }
     }
-
 }
 
 impl Global for Palette {}
@@ -433,7 +420,13 @@ pub fn apply(window: Option<&mut Window>, cx: &mut App) {
         let s = &AppState::get(cx).settings;
         (s.look, s.appearance.is_dark(cx), DataText(px(s.text_size.clamp(9, 32) as f32)))
     };
-    let p = Palette::of(look, dark);
+    let mut p = Palette::of(look, dark);
+    let style = p.style;
+    let mut ui_font = style.ui_font;
+    if style.load.is_some_and(|load| !load(cx)) {
+        p.mono = MONO;
+        ui_font = Style::STANDARD.ui_font;
+    }
     cx.set_global(text);
     Theme::change(if dark { ThemeMode::Dark } else { ThemeMode::Light }, window, cx);
     Theme::update(cx, |t| {
@@ -456,9 +449,9 @@ pub fn apply(window: Option<&mut Window>, cx: &mut App) {
         t.button_primary_hover = p.accent.opacity(0.9);
         t.button_primary_active = p.accent.opacity(0.8);
         t.button_primary_foreground = p.selection_text;
-        t.button_danger = c(DANGER_FILL);
-        t.button_danger_hover = c(DANGER_FILL).opacity(0.9);
-        t.button_danger_active = c(DANGER_FILL).opacity(0.8);
+        t.button_danger = p.danger_fill;
+        t.button_danger_hover = p.danger_fill.opacity(0.9);
+        t.button_danger_active = p.danger_fill.opacity(0.8);
         t.button_danger_foreground = p.selection_text;
         t.ring = p.accent;
         t.progress_bar = p.accent;
@@ -486,11 +479,31 @@ pub fn apply(window: Option<&mut Window>, cx: &mut App) {
         t.tab_active = p.tab_selected;
         t.selection = p.accent.opacity(if dark { 0.45 } else { 0.25 });
         t.font_size = px(13.);
-        t.mono_font_family = MONO.into();
+        // Theme::change only resets the family if the base theme specifies one.
+        t.font_family = ui_font.into();
+        t.mono_font_family = p.mono.into();
+        if style.custom_controls {
+            t.button = p.button;
+            t.button_foreground = p.text;
+            t.button_hover = p.button_hover;
+            t.button_active = p.segment_selected;
+            t.button_secondary = p.window_secondary;
+            t.button_secondary_hover = p.button_hover;
+            t.button_secondary_active = p.segment_selected;
+            t.button_secondary_foreground = p.text;
+            t.muted = p.window_secondary;
+            t.secondary = p.window_secondary;
+            t.secondary_foreground = p.text;
+            t.list_even = p.grid_alt_row;
+            t.list_head = p.grid_header;
+            t.tab_active_foreground = p.text;
+            t.tab_foreground = p.secondary_text;
+            t.input = p.button_border;
+        }
         t.mono_font_size = text.0 + px(1.);
-        t.radius = px(4.);
-        t.radius_lg = px(8.);
-        t.shadow = false;
+        t.radius = px(style.radius);
+        t.radius_lg = px(style.radius_lg);
+        t.shadow = style.shadow;
     });
     cx.set_global(p);
     cx.refresh_windows();
@@ -499,6 +512,43 @@ pub fn apply(window: Option<&mut Window>, cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_theme_keys_stay_compatible() {
+        use crate::state::Settings;
+        assert_eq!(serde_json::from_str::<Settings>("{}").unwrap().look, Look::Quarry);
+        for (key, look) in [("quarry", Look::Quarry), ("classic", Look::Classic), ("crayon", Look::Crayon)] {
+            let settings: Settings = serde_json::from_value(serde_json::json!({ "look": key })).unwrap();
+            assert_eq!(settings.look, look);
+            assert_eq!(serde_json::to_value(settings).unwrap()["look"], key);
+        }
+    }
+
+    #[test]
+    fn unavailable_theme_preserves_other_preferences() {
+        use crate::state::{Appearance, Settings};
+        let settings: Settings = serde_json::from_str(r#"{"look":"unavailable","appearance":"dark","text_size":16,"check_updates":false}"#).unwrap();
+        assert_eq!(settings.look, Look::Quarry);
+        assert_eq!(settings.appearance, Appearance::Dark);
+        assert_eq!(settings.text_size, 16);
+        assert!(!settings.check_updates);
+    }
+
+    #[test]
+    fn registered_themes_are_distinct_and_round_trip() {
+        use crate::state::{Appearance, Settings};
+        let mut names = std::collections::HashSet::new();
+        for &look in Look::ALL {
+            let label = look.label().trim();
+            assert!(!label.is_empty() && names.insert(label.to_lowercase()), "Invalid theme label {label:?}");
+            for appearance in Appearance::ALL {
+                let settings = Settings { look, appearance, text_size: 18, ..Settings::default() };
+                let saved = serde_json::to_vec(&settings).unwrap();
+                let restored: Settings = serde_json::from_slice(&saved).unwrap();
+                assert_eq!((restored.look, restored.appearance, restored.text_size), (look, appearance, 18));
+            }
+        }
+    }
 
     /// WCAG contrast ratio.
     fn contrast(a: Hsla, b: Hsla) -> f32 {
@@ -515,7 +565,7 @@ mod tests {
     fn text_is_readable_in_every_look() {
         use quarry_core::{ConnTag, DriverKind};
         let mut bad = vec![];
-        for look in Look::ALL {
+        for &look in Look::ALL {
             for dark in [false, true] {
                 let p = Palette::of(look, dark);
                 let mut check = |what: &str, text: Hsla, on: Hsla, least: f32| {
@@ -536,9 +586,13 @@ mod tests {
                 for s in [p.syntax.keyword, p.syntax.string, p.syntax.number, p.syntax.comment, p.syntax.function, p.syntax.type_] {
                     check("syntax", s, p.window, 4.5);
                 }
-                for (what, fill) in [("selection", p.selection), ("accent", p.accent), ("warning", p.warning), ("danger button", c(DANGER_FILL))] {
+                for (what, fill) in [("selection", p.selection), ("accent", p.accent), ("warning", p.warning), ("danger button", p.danger_fill)] {
                     check(what, p.selection_text, fill, 4.5);
                 }
+                for on in [p.button, p.button_hover, p.segment_selected, p.switch_selected, p.tab_selected, p.workspace_tab_selected] {
+                    check("control text", p.text, on, 4.5);
+                }
+                check("idle switch", p.switch_idle_text(), p.sidebar, 4.5);
                 check("accent icon", p.accent, p.window, 3.);
                 for on in [p.added, p.deleted, p.modified, p.hover, p.button_hover] {
                     check("row color", p.data_text, on, 4.5);

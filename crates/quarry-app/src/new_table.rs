@@ -20,7 +20,7 @@ use quarry_core::{DriverKind, Session, TableRef};
 
 use crate::prompt;
 use crate::state::db;
-use crate::theme::{MONO, PaletteExt as _, UI_TEXT};
+use crate::theme::{PaletteExt as _, Themed as _, UI_TEXT};
 
 struct Line {
     name: Entity<InputState>,
@@ -296,7 +296,8 @@ impl Render for NewTable {
                     .p(px(8.))
                     .rounded(px(6.))
                     .bg(p.window_secondary)
-                    .font_family(MONO)
+                    .surface(&p)
+                    .font_family(p.mono)
                     .text_size(px(11.))
                     .text_color(p.secondary_text)
                     .child(sql),

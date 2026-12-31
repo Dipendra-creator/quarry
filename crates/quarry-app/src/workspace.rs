@@ -24,7 +24,7 @@ use crate::query_editor::{QueryEditor, QueryEvent};
 use crate::row_detail::RowDetail;
 use crate::sidebar::{Sidebar, SidebarEvent, item_icon};
 use crate::state::{AppState, db};
-use crate::theme::{MONO, PaletteExt as _, UI_TEXT};
+use crate::theme::{PaletteExt as _, Themed as _, UI_TEXT};
 use crate::widgets::{capsule, capsule_button, capsule_separator, capsule_text_button, icon, placeholder};
 use crate::{prompt, welcome};
 
@@ -315,9 +315,11 @@ impl WorkspaceWindow {
                         .gap(px(6.))
                         .rounded(px(6.))
                         .bg(p.status[status_ix])
+                        .tinted(&p)
                         .border_1()
                         .border_color(p.button_border)
-                        .font_family(MONO)
+                        .framed(&p, false)
+                        .font_family(p.mono)
                         .text_size(UI_TEXT)
                         .text_color(p.status_text[status_ix])
                         .child(div().truncate().child(title))
@@ -358,6 +360,7 @@ impl WorkspaceWindow {
             .h_full()
             .flex_shrink_0()
             .bg(p.window)
+            .surface(&p)
             .border_r_1()
             .border_color(p.separator)
             .children(self.workspaces.iter().enumerate().map(|(i, ws)| {
@@ -370,7 +373,7 @@ impl WorkspaceWindow {
                     .justify_center()
                     .gap(px(4.))
                     .px(px(2.))
-                    .when(selected, |d| d.bg(p.workspace_tab_selected).border_y_1().border_color(p.separator))
+                    .when(selected, |d| d.bg(p.workspace_tab_selected).active_tab(&p).border_y_1().border_color(p.separator))
                     .hover(|s| s.bg(p.workspace_tab_selected))
                     .child(icon(IconName::Database, 15., p.icon))
                     .child(div().text_size(px(10.)).text_center().text_color(p.text).child(w.session.config.display_name()))
@@ -399,10 +402,12 @@ impl Render for WorkspaceWindow {
         v_flex()
             .size_full()
             .bg(p.window)
+            .surface(&p)
             .text_color(p.text)
             .on_action(cx.listener(|_, _: &OpenConnections, _, cx| welcome::open(cx)))
             .on_action(cx.listener(|_, _: &Preferences, window, cx| crate::preferences::open(window, cx)))
             .child(self.render_title_bar(window, cx))
+            .divider(&p, Some(px(54.)))
             .child(
                 h_flex()
                     .flex_1()
@@ -1403,6 +1408,7 @@ impl ConnWorkspace {
             .gap(px(2.))
             .flex_shrink_0()
             .bg(p.tab)
+            .surface(&p)
             .border_b_1()
             .border_color(p.separator)
             .overflow_x_scroll()
@@ -1432,7 +1438,7 @@ impl ConnWorkspace {
                     .rounded(px(14.))
                     .text_size(UI_TEXT)
                     .text_color(p.text)
-                    .when(active, |d| d.bg(p.tab_selected))
+                    .when(active, |d| d.bg(p.tab_selected).active_tab(&p))
                     .hover(|s| s.bg(p.tab_selected))
                     .child(icon(tab_icon, 11., p.secondary_text))
                     .child(div().flex_1().truncate().when(t.preview, |d| d.italic()).child(if dirty { format!("{title} *") } else { title }))
@@ -1475,7 +1481,7 @@ impl ConnWorkspace {
                     .flex_1()
                     .p(px(6.))
                     .overflow_y_scroll()
-                    .font_family(MONO)
+                    .font_family(p.mono)
                     .text_size(UI_TEXT)
                     .when(self.console.is_empty(), |d| d.child(placeholder("Queries sent to the server are logged here.", cx)))
                     .children(self.console.iter().map(|(at, sql)| {
@@ -1553,6 +1559,7 @@ impl Render for ConnWorkspace {
             .min_w(px(0.))
             .size_full()
             .bg(p.window)
+            .surface(&p)
             .child(self.render_tab_bar(cx))
             .children(self.render_transaction(cx))
             .child(div().flex_1().overflow_hidden().child(content))

@@ -6807,6 +6807,7 @@ dependencies = [
  "embed-resource",
  "gpui-kit",
  "gpui-pre",
+ "image",
  "lsp-types",
  "quarry-ai",
  "quarry-core",

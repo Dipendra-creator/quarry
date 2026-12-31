@@ -12,7 +12,7 @@ use quarry_core::diagram::{self, HEAD, ROW, WIDTH};
 use super::endpoint::{Endpoint, EndpointEvent};
 use super::{hint, outcome};
 use crate::state::db;
-use crate::theme::{PaletteExt as _, UI_TEXT};
+use crate::theme::{PaletteExt as _, Themed as _, UI_TEXT};
 
 const ZOOMS: [f32; 7] = [0.35, 0.5, 0.65, 0.8, 1., 1.25, 1.5];
 
@@ -157,6 +157,7 @@ impl Diagram {
                 .border_1()
                 .border_color(if picked == Some(i) { p.accent } else { p.border })
                 .bg(p.window)
+                .surface(&p)
                 .when(!near(i), |d| d.opacity(0.35))
                 .cursor_pointer()
                 .child(
@@ -166,6 +167,7 @@ impl Diagram {
                         .px(at(8.))
                         .line_height(at(HEAD - 1.))
                         .bg(p.selection)
+                        .tinted(&p)
                         .text_color(p.selection_text)
                         .text_size(at(if small { 15. } else { 12. }))
                         .font_weight(FontWeight::SEMIBOLD)
@@ -208,6 +210,7 @@ impl Diagram {
             .border_color(p.border)
             .rounded(px(6.))
             .bg(p.window_secondary)
+            .surface(&p)
             .overflow_scroll()
             .track_scroll(&self.scroll)
             .on_scroll_wheel(cx.listener(|v, e: &ScrollWheelEvent, _, cx| {

@@ -8,7 +8,7 @@ use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::theme::{PaletteExt as _, UI_TEXT};
+use crate::theme::{PaletteExt as _, Themed as _, UI_TEXT};
 use crate::widgets::{icon, search_icon};
 
 #[derive(Clone)]
@@ -121,7 +121,7 @@ impl Render for Picker {
                             .gap(px(8.))
                             .rounded(px(4.))
                             .text_size(UI_TEXT)
-                            .when(selected, |d| d.bg(p.selection).text_color(p.selection_text))
+                            .when(selected, |d| d.bg(p.selection).tinted(&p).text_color(p.selection_text))
                             .when(!selected, |d| d.hover(|s| s.bg(p.hover)))
                             .child(icon(item.icon.clone(), 14., if selected { p.selection_text } else { p.accent }))
                             .child(div().flex_1().truncate().child(item.label.clone()))

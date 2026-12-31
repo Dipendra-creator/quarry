@@ -20,7 +20,7 @@ use super::endpoint::{Endpoint, EndpointEvent};
 use super::{hint, outcome, section};
 use crate::prompt;
 use crate::state::db;
-use crate::theme::{MONO, PaletteExt as _, UI_TEXT};
+use crate::theme::{PaletteExt as _, Themed as _, UI_TEXT};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -326,7 +326,8 @@ impl Copy {
                         .border_color(p.border)
                         .rounded(px(4.))
                         .bg(p.window_secondary)
-                        .font_family(MONO)
+                        .surface(&p)
+                        .font_family(p.mono)
                         .text_size(px(11.))
                         .child(plan.sql()),
                 )

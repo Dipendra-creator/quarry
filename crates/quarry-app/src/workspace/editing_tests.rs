@@ -338,3 +338,52 @@ fn a_sorted_result_is_not_edited_in_another_row(cx: &mut TestAppContext) {
     assert_eq!(ui.cell(2, NAME), text("First one"), "sorted from the last to the first");
     assert_eq!(ui.field(NAME), None, "no row is selected, so none can be edited by mistake");
 }
+
+#[gpui_kit::test]
+fn switching_themes_keeps_pending_edits_and_restores_fonts(cx: &mut TestAppContext) {
+    use crate::state::Appearance;
+    use crate::theme::{self, Look, Palette, PaletteExt as _};
+    use gpui_kit::component::Theme;
+
+    let mut ui = Ui::table(cx);
+    // The test text system may resolve the normal monospace to a fallback.
+    let (original, mono) = ui.window(|_, cx| {
+        let t = Theme::global(cx);
+        (t.font_family.clone(), t.mono_font_family.clone())
+    });
+    let switch = |ui: &mut Ui<'_>, look, appearance| {
+        ui.window(|window, cx| {
+            cx.set_reduce_motion(true);
+            let settings = &mut cx.global_mut::<AppState>().settings;
+            settings.look = look;
+            settings.appearance = appearance;
+            theme::apply(Some(window), cx);
+            let expected = Palette::of(look, appearance.is_dark(cx));
+            let p = cx.palette();
+            assert_eq!((p.dark, p.mono), (expected.dark, expected.mono));
+            let t = Theme::global(cx);
+            assert_eq!(t.background, expected.window);
+            assert_eq!(t.table_even, expected.grid_alt_row);
+            assert_eq!(t.button_primary, expected.accent);
+            assert_eq!(t.highlight_theme.style.editor_background, Some(expected.window));
+            if look == Look::Crayon {
+                assert_eq!(t.font_family.as_ref(), "Quarry Shantell");
+                assert_eq!(t.mono_font_family.as_ref(), "Comic Mono");
+            } else if look == Look::Quarry || look == Look::Classic {
+                assert_eq!((&t.font_family, &t.mono_font_family), (&original, &mono));
+            }
+        });
+    };
+    switch(&mut ui, Look::Crayon, Appearance::Light);
+    ui.double_click_cell(0, NAME);
+    ui.replace("Paper");
+    ui.key("enter");
+    for appearance in Appearance::ALL {
+        for &look in Look::ALL {
+            switch(&mut ui, look, appearance);
+            assert_eq!(ui.cell(0, NAME), text("Paper"), "{look:?} {appearance:?}");
+        }
+    }
+    switch(&mut ui, Look::Quarry, Appearance::Light);
+    ui.with(|w, _, cx| assert!(w.active_data().unwrap().read(cx).has_changes(cx)));
+}

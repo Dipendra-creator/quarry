@@ -12,7 +12,7 @@ use quarry_core::Value;
 use quarry_core::chart::count;
 use quarry_core::hint::{Hint, hints};
 
-use crate::theme::{MONO, PaletteExt as _, UI_TEXT};
+use crate::theme::{PaletteExt as _, UI_TEXT};
 
 type Save = Rc<dyn Fn(String, &mut Window, &mut App)>;
 
@@ -74,7 +74,7 @@ impl Render for Viewer {
                     .gap(px(10.))
                     .text_size(UI_TEXT)
                     .child(div().flex_shrink_0().text_color(p.secondary_text).child(h.label))
-                    .child(div().id(h.label).flex_1().min_w(px(0.)).max_h(px(160.)).overflow_y_scroll().font_family(MONO).child(h.text.clone()))
+                    .child(div().id(h.label).flex_1().min_w(px(0.)).max_h(px(160.)).overflow_y_scroll().font_family(p.mono).child(h.text.clone()))
             }))
             .child(
                 h_flex()

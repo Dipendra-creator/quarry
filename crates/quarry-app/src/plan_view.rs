@@ -8,7 +8,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use quarry_core::plan::{Plan, number};
 
-use crate::theme::{PaletteExt as _, MONO, UI_TEXT};
+use crate::theme::{PaletteExt as _, UI_TEXT};
 
 const SMALL: Pixels = px(11.);
 
@@ -128,7 +128,7 @@ pub fn view(plan: &Plan, open: &HashSet<usize>, cx: &App, toggle: impl Fn(usize,
                         .items_start()
                         .text_size(SMALL)
                         .child(div().w(px(110.)).flex_shrink_0().text_color(p.secondary_text).child(k))
-                        .child(div().min_w(px(0.)).font_family(MONO).text_color(p.text).child(v))
+                        .child(div().min_w(px(0.)).font_family(p.mono).text_color(p.text).child(v))
                 })))
             })
     });

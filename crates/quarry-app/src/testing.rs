@@ -15,7 +15,7 @@ use quarry_core::{ConnectionConfig, DriverKind};
 use tokio::sync::mpsc;
 
 use crate::state::{AppState, db};
-use crate::theme::{PaletteExt as _, UI_TEXT};
+use crate::theme::{PaletteExt as _, Themed as _, UI_TEXT};
 use crate::tools::{hint, section};
 use crate::widgets::{driver_badge, elapsed, icon, tick};
 use crate::{prompt, welcome, workspace};
@@ -348,7 +348,7 @@ impl Testing {
 
     fn render_list(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = cx.palette().clone();
-        v_flex().id("engines").w(px(230.)).h_full().flex_shrink_0().overflow_y_scroll().p(px(8.)).gap(px(2.)).bg(p.sidebar).border_r_1().border_color(p.separator).children(
+        v_flex().id("engines").w(px(230.)).h_full().flex_shrink_0().overflow_y_scroll().p(px(8.)).gap(px(2.)).bg(p.sidebar).surface(&p).border_r_1().border_color(p.separator).children(
             DriverKind::ALL.into_iter().map(|kind| {
                 let selected = kind == self.kind;
                 let (fg, sub) = if selected { (p.selection_text, p.selection_text.opacity(0.8)) } else { (p.text, p.secondary_text) };
@@ -366,7 +366,7 @@ impl Testing {
                     .px(px(8.))
                     .gap(px(10.))
                     .rounded(px(5.))
-                    .when(selected, |d| d.bg(p.selection))
+                    .when(selected, |d| d.bg(p.selection).tinted(&p))
                     .when(!selected, |d| d.hover(|s| s.bg(p.hover)))
                     .child(driver_badge(kind, 26., cx))
                     .child(
@@ -452,6 +452,7 @@ impl Testing {
                     .border_1()
                     .border_color(p.border)
                     .bg(p.window_secondary)
+                    .surface(&p)
                     .child(div().text_size(UI_TEXT).child(l.text))
                     .child(
                         h_flex()
@@ -522,6 +523,7 @@ impl Render for Testing {
             .track_focus(&self.focus)
             .size_full()
             .bg(p.window)
+            .surface(&p)
             .text_color(p.text)
             .child(TitleBar::new().bg(p.window).border_color(p.separator).child(div().text_size(UI_TEXT).child("Just for testing")))
             .child(

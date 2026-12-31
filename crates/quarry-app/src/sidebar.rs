@@ -16,7 +16,7 @@ use quarry_core::sql::Dialect;
 use quarry_core::{ColumnInfo, DriverKind, Item, ItemKind, Session, clone};
 
 use crate::state::{AppState, db};
-use crate::theme::{PaletteExt as _, UI_TEXT};
+use crate::theme::{PaletteExt as _, Themed as _, UI_TEXT};
 use crate::picker::{self, PickerItem};
 use crate::widgets::{flat_switch, icon, placeholder, search_icon};
 use crate::{guard, prompt};
@@ -594,7 +594,7 @@ impl Sidebar {
                     .rounded(px(4.))
                     .text_size(UI_TEXT)
                     .text_color(fg)
-                    .when(selected, |d| d.bg(p.selection))
+                    .when(selected, |d| d.bg(p.selection).tinted(&p))
                     .when(!selected, |d| d.hover(|s| s.bg(p.hover)))
                     .child(
                         div()
@@ -996,6 +996,7 @@ impl Sidebar {
             .border_1()
             .border_color(p.button_border)
             .bg(p.button)
+            .framed(&p, true)
             .text_size(UI_TEXT)
             .text_color(p.text)
             .hover(|s| s.bg(p.button_hover))
@@ -1037,6 +1038,7 @@ impl Render for Sidebar {
         v_flex()
             .size_full()
             .bg(p.window_secondary)
+            .surface(&p)
             .child(div().pt(px(4.)).child(flat_switch("sb-mode", &["Items", "Queries", "History"], self.mode, cx, move |i, _, cx| {
                 let _ = this.update(cx, |s, cx| {
                     s.mode = i;

@@ -24,7 +24,7 @@ use crate::completion::{Catalog, SqlCompletion};
 use crate::data_view::RowSnapshot;
 use crate::grid::{GridDelegate, readonly_table};
 use crate::state::{AppState, db};
-use crate::theme::{MONO, PaletteExt as _, UI_TEXT};
+use crate::theme::{PaletteExt as _, Themed as _, UI_TEXT};
 use crate::actions::with_key;
 use crate::widgets::segmented;
 use crate::prompt;
@@ -820,7 +820,7 @@ Find the cause and give me a corrected query:
                     .flex_1()
                     .min_w(px(0.))
                     .truncate()
-                    .font_family(MONO)
+                    .font_family(p.mono)
                     .text_size(px(11.))
                     .text_color(p.secondary_text)
                     .child(format!("Line {}, Column {}", pos.line + 1, pos.character + 1)),
@@ -972,7 +972,9 @@ Find the cause and give me a corrected query:
                                 });
                             }))
                         }
-                    })),
+                    }))
+                    .tinted(&p)
+                    .framed(&p, false),
             ))
     }
 
@@ -1007,6 +1009,7 @@ Find the cause and give me a corrected query:
                     .gap(px(8.))
                     .flex_shrink_0()
                     .bg(p.window_secondary)
+                    .surface(&p)
                     .border_t_1()
                     .border_color(p.separator)
                     .child(div().text_size(UI_TEXT).text_color(p.secondary_text).child(says))
@@ -1064,6 +1067,7 @@ Find the cause and give me a corrected query:
             .gap(px(2.))
             .flex_shrink_0()
             .bg(p.tab)
+            .surface(&p)
             .border_b_1()
             .border_color(p.separator)
             .id("result-tabs")
@@ -1083,7 +1087,7 @@ Find the cause and give me a corrected query:
                     .flex_shrink_0()
                     .text_size(UI_TEXT)
                     .text_color(if failed { p.danger } else { p.text })
-                    .when(i == self.active, |d| d.bg(p.tab_selected))
+                    .when(i == self.active, |d| d.bg(p.tab_selected).active_tab(&p))
                     .hover(|s| s.bg(p.tab_selected))
                     .gap(px(5.))
                     .when(r.kept, |d| d.child(crate::widgets::icon(IconName::Pin, 11., p.secondary_text)))
@@ -1133,7 +1137,7 @@ Find the cause and give me a corrected query:
                 .size_full()
                 .p(px(8.))
                 .overflow_y_scroll()
-                .font_family(MONO)
+                .font_family(p.mono)
                 .text_size(UI_TEXT)
                 .text_color(if matches!(current.outcome.outcome, Outcome::Error(_)) { p.danger } else { p.text })
                 .child(message)
@@ -1164,6 +1168,7 @@ Find the cause and give me a corrected query:
                     .gap(px(8.))
                     .flex_shrink_0()
                     .bg(p.window_secondary)
+                    .surface(&p)
                     .border_t_1()
                     .border_color(p.separator)
                     .child(segmented("q-mode", &["Data", "Chart", &message_label], self.show as usize, if notices.is_empty() { 60. } else { 84. }, cx, move |i, _, cx| {
@@ -1232,6 +1237,7 @@ impl Render for QueryEditor {
             .track_focus(&self.focus)
             .size_full()
             .bg(p.window)
+            .surface(&p)
             .on_action(cx.listener(|e, _: &crate::actions::RunCurrent, window, cx| e.run_current(window, cx)))
             .on_action(cx.listener(|e, _: &crate::actions::ShowPlan, window, cx| e.show_plan(false, window, cx)))
             .on_action(cx.listener(|e, _: &crate::actions::RunAll, window, cx| e.run_all(window, cx)))
@@ -1243,7 +1249,12 @@ impl Render for QueryEditor {
                         resizable_panel().size(px(260.)).child(
                             v_flex()
                                 .size_full()
-                                .child(div().flex_1().overflow_hidden().child(Editor::new(&self.editor).h_full().bordered(false)))
+                                .child(
+                                    div().flex_1().overflow_hidden()
+                                        .child(Editor::new(&self.editor).h_full().bordered(false))
+                                        .surface(&p)
+                                        .divider(&p, None),
+                                )
                                 .child(self.render_toolbar(cx)),
                         ),
                     )

@@ -21,7 +21,7 @@ use crate::charts::ChartView;
 use crate::picker::{self, PickerItem};
 use crate::prompt;
 use crate::state::{AppState, db};
-use crate::theme::{PaletteExt as _, UI_TEXT};
+use crate::theme::{PaletteExt as _, Themed as _, UI_TEXT};
 use crate::widgets::{icon, placeholder, window_options};
 
 /// Rows one chart reads at most.
@@ -373,6 +373,8 @@ impl DashboardsWindow {
             .border_1()
             .border_color(p.border)
             .bg(p.window)
+            .surface(&p)
+            .framed(&p, false)
             .child(
                 h_flex()
                     .gap(px(8.))
@@ -393,6 +395,7 @@ impl DashboardsWindow {
             .p(px(8.))
             .gap(px(2.))
             .bg(p.sidebar)
+            .surface(&p)
             .border_r_1()
             .border_color(p.separator)
             .child(v_flex().id("list").flex_1().min_h(px(0.)).overflow_y_scroll().gap(px(2.)).children(list.into_iter().map(|(id, name)| {
@@ -407,7 +410,7 @@ impl DashboardsWindow {
                     .rounded(px(5.))
                     .text_size(UI_TEXT)
                     .text_color(fg)
-                    .when(selected, |d| d.bg(p.selection))
+                    .when(selected, |d| d.bg(p.selection).tinted(&p))
                     .when(!selected, |d| d.hover(|s| s.bg(p.hover)))
                     .child(icon(IconName::LayoutDashboard, 14., if selected { fg } else { p.accent }))
                     .child(div().flex_1().min_w(px(0.)).truncate().child(name))
@@ -523,8 +526,9 @@ impl Render for DashboardsWindow {
             .track_focus(&self.focus)
             .size_full()
             .bg(p.window)
+            .surface(&p)
             .text_color(p.text)
             .child(TitleBar::new().bg(p.window).border_color(p.separator).child(div().text_size(UI_TEXT).child("Dashboards")))
-            .child(h_flex().flex_1().min_h(px(0.)).items_start().child(self.render_list(cx)).child(div().flex_1().min_w(px(0.)).h_full().bg(p.window_secondary).child(body)))
+            .child(h_flex().flex_1().min_h(px(0.)).items_start().child(self.render_list(cx)).child(div().flex_1().min_w(px(0.)).h_full().bg(p.window_secondary).surface(&p).child(body)))
     }
 }

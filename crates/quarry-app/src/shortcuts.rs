@@ -11,7 +11,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::actions::{self, BUILT_IN, GROUPS, SHORTCUTS, Shortcut, display_key};
-use crate::theme::{MONO, PaletteExt as _, UI_TEXT};
+use crate::theme::{PaletteExt as _, Themed as _, UI_TEXT};
 use crate::widgets::{hline, icon};
 
 /// Opens the guide in `window`, in place of any open dialog.
@@ -410,7 +410,8 @@ fn key_chip(id: SharedString, text: String, cx: &App) -> Stateful<Div> {
         .border_1()
         .border_color(p.button_border)
         .bg(p.button)
-        .font_family(MONO)
+        .framed(p, true)
+        .font_family(p.mono)
         .text_size(px(11.))
         .text_color(p.text)
         .cursor_pointer()

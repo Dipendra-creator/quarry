@@ -165,7 +165,7 @@ segmented footers, pill tabs and driver badges.
 | `risk.rs` | The question before a risky change |
 | `charts.rs`, `dashboards.rs` | The chart view and its menus, and the Dashboards window |
 | `tools/` | The Tools window: a file per page, and `endpoint.rs`, the "which database?" picker |
-| `theme.rs` | The looks, light and dark (`Palette`), with a test of their contrast |
+| `theme.rs`, `theme/` | [Theme registry and per-theme constants](THEMES.md), light and dark palettes, artwork and contrast tests |
 | `actions.rs` | Keyboard actions and their default shortcuts |
 | `assistant.rs` | AI assistant pane and change approvals |
 | `update.rs` | Self-update from GitHub releases |

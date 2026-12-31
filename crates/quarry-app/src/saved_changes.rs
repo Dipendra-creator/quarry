@@ -12,7 +12,7 @@ use quarry_core::Session;
 use quarry_core::undo::{SavedChange, UndoState};
 
 use crate::state::db;
-use crate::theme::{MONO, PaletteExt as _, UI_TEXT};
+use crate::theme::{PaletteExt as _, UI_TEXT};
 use crate::widgets::{icon, placeholder};
 use crate::workspace::ConnWorkspace;
 use crate::guard;
@@ -103,7 +103,7 @@ impl Render for SavedChanges {
                             .border_b_1()
                             .border_color(p.border)
                             .text_size(UI_TEXT)
-                            .child(div().flex_shrink_0().font_family(MONO).text_color(p.secondary_text).child(c.at.format("%H:%M:%S").to_string()))
+                            .child(div().flex_shrink_0().font_family(p.mono).text_color(p.secondary_text).child(c.at.format("%H:%M:%S").to_string()))
                             .child(
                                 v_flex()
                                     .flex_1()

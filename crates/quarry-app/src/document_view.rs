@@ -18,7 +18,7 @@ use quarry_core::query::{DocumentPage, DocumentRequest};
 use quarry_core::{DriverKind, Item, Session};
 
 use crate::state::db;
-use crate::theme::{MONO, PaletteExt as _, Syntax, UI_TEXT};
+use crate::theme::{PaletteExt as _, Themed as _, Syntax, UI_TEXT};
 use crate::widgets::{footer_button, icon, placeholder, segmented};
 use crate::{guard, prompt};
 
@@ -237,8 +237,8 @@ impl DocumentView {
                 .gap(px(6.))
                 .border_b_1()
                 .border_color(p.separator)
-                .child(div().flex_1().child(Input::new(&self.filter).small().font_family(MONO)))
-                .child(div().w(px(220.)).child(Input::new(&self.sort).small().font_family(MONO)))
+                .child(div().flex_1().child(Input::new(&self.filter).small().font_family(p.mono)))
+                .child(div().w(px(220.)).child(Input::new(&self.sort).small().font_family(p.mono)))
                 .child(Button::new("doc-find").label("Find").small().primary().on_click(cx.listener(|v, _, window, cx| {
                     v.skip = 0;
                     v.reload(window, cx);
@@ -261,7 +261,7 @@ impl DocumentView {
             .border_b_1()
             .border_color(p.separator)
             .child(icon(crate::sidebar::item_icon(self.item.kind), 13., p.icon))
-            .child(div().font_family(MONO).text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(self.item.name().to_string()))
+            .child(div().font_family(p.mono).text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(self.item.name().to_string()))
             .children(info.into_iter().map(|(k, v)| {
                 h_flex()
                     .h(px(20.))
@@ -269,6 +269,7 @@ impl DocumentView {
                     .gap(px(4.))
                     .rounded(px(10.))
                     .bg(p.window_secondary)
+                    .surface(&p)
                     .border_1()
                     .border_color(p.border)
                     .text_size(px(11.))
@@ -314,12 +315,13 @@ impl DocumentView {
             .border_1()
             .border_color(p.border)
             .bg(p.window)
+            .surface(&p)
             .child(
                 h_flex()
                     .px(px(10.))
                     .pt(px(6.))
                     .gap(px(2.))
-                    .child(div().flex_1().text_size(px(11.)).text_color(p.secondary_text).font_family(MONO).truncate().child(match (&id, mongo) {
+                    .child(div().flex_1().text_size(px(11.)).text_color(p.secondary_text).font_family(p.mono).truncate().child(match (&id, mongo) {
                         (Some(id), true) => format!("_id: {id}"),
                         _ => String::new(),
                     }))
@@ -344,7 +346,7 @@ impl DocumentView {
                     .px(px(12.))
                     .pt(px(2.))
                     .pb(px(10.))
-                    .font_family(MONO)
+                    .font_family(p.mono)
                     .text_size(px(12.))
                     .line_height(px(18.))
                     .text_color(p.data_text)
@@ -400,6 +402,7 @@ impl Render for DocumentView {
             .size_full()
             .track_focus(&self.focus)
             .bg(p.window_secondary)
+            .surface(&p)
             .child(toolbar)
             .child(div().flex_1().min_h(px(0.)).flex().flex_col().child(body))
             .child(
@@ -409,6 +412,7 @@ impl Render for DocumentView {
                     .gap(px(8.))
                     .flex_shrink_0()
                     .bg(p.window_secondary)
+                    .surface(&p)
                     .border_t_1()
                     .border_color(p.separator)
                     .child(segmented("doc-mode", &["JSON", "Table"], 0, 56., cx, move |i, _, cx| {

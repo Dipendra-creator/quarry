@@ -4,6 +4,7 @@
 
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -13,7 +14,7 @@ use quarry_ai::assistant::{AiSettings, Provider};
 use quarry_core::store::{delete_password, load_password, store_password};
 
 use crate::state::{AppState, Appearance, TEXT_SIZES, db, mcp_exe};
-use crate::theme::{Look, MONO, PaletteExt as _, UI_TEXT};
+use crate::theme::{Look, PaletteExt as _, Themed as _, UI_TEXT};
 use crate::widgets::{hline, segmented};
 
 pub fn open(window: &mut Window, cx: &mut App) {
@@ -202,16 +203,7 @@ impl Preferences {
         };
         v_flex()
             .gap(px(14.))
-            .child(row(
-                "Theme",
-                segmented("theme", &Look::ALL.map(Look::label), Look::ALL.iter().position(|l| *l == s.look).unwrap_or(0), 70., cx, |i, window, cx| {
-                    cx.update_global::<AppState, _>(|st, _| {
-                        st.settings.look = Look::ALL[i];
-                        st.settings.save();
-                    });
-                    crate::theme::apply(Some(window), cx);
-                }),
-            ))
+            .child(row("Theme", theme_picker(s.look, cx)))
             .child(row(
                 "Appearance",
                 segmented("appearance", &["System", "Light", "Dark"], Appearance::ALL.iter().position(|a| *a == s.appearance).unwrap_or(0), 70., cx, |i, window, cx| {
@@ -418,9 +410,10 @@ impl Preferences {
                                     .p(px(6.))
                                     .rounded(px(4.))
                                     .bg(p.window_secondary)
+                                    .surface(&p)
                                     .border_1()
                                     .border_color(p.border)
-                                    .font_family(MONO)
+                                    .font_family(p.mono)
                                     .text_size(px(11.))
                                     .child(mcp_command.clone()),
                             )
@@ -439,6 +432,7 @@ impl Render for Preferences {
         let body = if self.tab == 1 { self.render_ai(cx) } else { self.render_general(cx) };
         v_flex()
             .gap(px(16.))
+            .surface(cx.palette())
             .child(h_flex().justify_center().child(segmented("prefs-tab", &["General", "AI"], self.tab, 90., cx, move |i, _, cx| {
                 let _ = this.update(cx, |p, cx| {
                     p.tab = i;
@@ -447,6 +441,49 @@ impl Render for Preferences {
             })))
             .child(body)
     }
+}
+
+fn select_theme(look: Look, window: &mut Window, cx: &mut App) {
+    cx.update_global::<AppState, _>(|st, _| {
+        st.settings.look = look;
+        st.settings.save();
+    });
+    crate::theme::apply(Some(window), cx);
+}
+
+fn theme_picker(current: Look, cx: &App) -> Div {
+    // Reserve room beside the picker for optional font notices.
+    let looks = Look::ALL;
+    let picker = if looks.len() <= 4 && looks.iter().all(|l| l.label().chars().count() <= 8) {
+        let labels: Vec<_> = looks.iter().map(|l| l.label()).collect();
+        let selected = looks.iter().position(|&l| l == current).unwrap_or_default();
+        segmented("theme", &labels, selected, 70., cx, move |i, window, cx| {
+            select_theme(looks[i], window, cx);
+        }).into_any_element()
+    } else {
+        Button::new("theme")
+            .label(current.label())
+            .w(px(212.))
+            .small()
+            .outline()
+            .dropdown_caret(true)
+            .dropdown_menu(move |menu, _, _| {
+                looks.iter().fold(menu.max_h(px(280.)).scrollable(true), |menu, &look| {
+                    menu.item(PopupMenuItem::new(look.label()).checked(look == current)
+                        .on_click(move |_, window, cx| select_theme(look, window, cx)))
+                })
+            })
+            .into_any_element()
+    };
+    h_flex().gap(px(10.)).child(picker).when_some(cx.palette().font_licenses(), |d, licenses| {
+        d.child(Button::new("font-licenses").small().ghost().label("Font licenses…").on_click(move |_, window, cx| {
+            window.open_dialog(cx, move |dialog, _, _| {
+                dialog.title(format!("{} font licenses", current.label())).w(px(580.)).child(
+                    div().id("font-notices").max_h(px(320.)).overflow_y_scroll().text_size(UI_TEXT).child(licenses),
+                )
+            });
+        }))
+    })
 }
 
 fn row(label: &'static str, control: impl IntoElement) -> Div {

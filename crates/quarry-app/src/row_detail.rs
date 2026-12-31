@@ -13,7 +13,7 @@ use quarry_core::{Filter, TableRef, Value};
 
 use crate::data_view::{CellSink, RowSnapshot};
 use crate::state::db;
-use crate::theme::{PaletteExt as _, UI_TEXT};
+use crate::theme::{PaletteExt as _, Themed as _, UI_TEXT};
 use crate::widgets::{icon, placeholder, search_icon};
 
 /// Tallest a field grows before it scrolls.
@@ -283,12 +283,13 @@ impl Render for RowDetail {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = cx.palette().clone();
         if self.snapshot.is_none() {
-            return v_flex().size_full().bg(p.window_secondary).child(placeholder("No row selected", cx));
+            return v_flex().size_full().bg(p.window_secondary).surface(&p).child(placeholder("No row selected", cx));
         }
         let typing = self.fields.iter().any(|f| f.editable && f.input.read(cx).focus_handle(cx).is_focused(window));
         v_flex()
             .size_full()
             .bg(p.window_secondary)
+            .surface(&p)
             .child(div().p(px(8.)).child(Input::new(&self.search).prefix(search_icon(cx)).cleanable(true).xsmall()))
             .child(
                 v_flex()

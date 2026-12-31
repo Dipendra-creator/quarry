@@ -17,7 +17,7 @@ use quarry_core::session::SearchHit;
 use quarry_core::Session;
 
 use crate::state::db;
-use crate::theme::{MONO, PaletteExt as _, UI_TEXT};
+use crate::theme::{PaletteExt as _, UI_TEXT};
 use crate::widgets::{elapsed, icon, search_icon, tick};
 
 /// Rows read of each table that has the value.
@@ -197,7 +197,7 @@ impl Render for FindValue {
                         .rounded(px(4.))
                         .hover(|s| s.bg(p.hover))
                         .child(div().w(px(150.)).flex_shrink_0().truncate().text_color(p.secondary_text).child(column.clone()))
-                        .child(div().flex_1().min_w(px(0.)).truncate().font_family(MONO).child(around(text, &term)))
+                        .child(div().flex_1().min_w(px(0.)).truncate().font_family(p.mono).child(around(text, &term)))
                         .on_click(move |_, window, cx| {
                             window.close_dialog(cx);
                             let filter = Filter { column: column.clone(), op: FilterOp::ContainsCi, value: term.clone(), enabled: true };

@@ -13,7 +13,7 @@ use super::endpoint::{Endpoint, EndpointEvent};
 use super::{hint, outcome, section};
 use crate::risk::level_color;
 use crate::state::db;
-use crate::theme::{MONO, PaletteExt as _, UI_TEXT};
+use crate::theme::{PaletteExt as _, UI_TEXT};
 
 pub struct Doctor {
     place: Entity<Endpoint>,
@@ -76,7 +76,7 @@ impl Doctor {
     fn render_report(&self, r: &Rc<Report>, cx: &mut Context<Self>) -> impl IntoElement {
         let p = cx.palette().clone();
         let copy = |id: ElementId, text: String| Button::new(id).label("Copy").xsmall().ghost().on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone())));
-        let code = |text: String| div().p(px(8.)).rounded(px(4.)).border_1().border_color(p.border).bg(p.window_secondary).font_family(MONO).text_size(px(11.)).child(text);
+        let code = |text: String| div().p(px(8.)).rounded(px(4.)).border_1().border_color(p.border).bg(p.window_secondary).font_family(p.mono).text_size(px(11.)).child(text);
         let list = |title: &str, items: &[String], cx: &App| {
             v_flex().gap(px(2.)).child(section(title.to_uppercase(), cx)).children(items.iter().map(|i| div().text_size(UI_TEXT).text_color(p.secondary_text).child(i.clone())))
         };
@@ -133,7 +133,7 @@ impl Doctor {
                             .child(format!("{} in all", milliseconds(q.total_ms)))
                             .child(div().text_size(px(11.)).text_color(p.secondary_text).child(if q.calls == 1 { times(1) } else { format!("{}, {} each", times(q.calls), milliseconds(q.mean_ms)) })),
                     )
-                    .child(div().flex_1().min_w(px(0.)).font_family(MONO).text_size(px(11.)).child(sql))
+                    .child(div().flex_1().min_w(px(0.)).font_family(p.mono).text_size(px(11.)).child(sql))
                     .child(copy(("slow", i).into(), q.sql.clone()))
             })));
         }

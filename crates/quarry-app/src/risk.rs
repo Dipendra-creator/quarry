@@ -13,7 +13,7 @@ use quarry_core::risk::{Finding, Level, assess};
 use quarry_core::Session;
 
 use crate::state::{AppState, db};
-use crate::theme::{MONO, Palette, PaletteExt as _, UI_TEXT};
+use crate::theme::{Palette, PaletteExt as _, UI_TEXT};
 use crate::{guard, prompt};
 
 pub fn level_color(level: Level, p: &Palette) -> Hsla {
@@ -113,7 +113,7 @@ pub fn list(found: &[Finding], p: &Palette) -> Stateful<Div> {
             .gap(px(4.))
             .when(several && first, |d| {
                 let line: String = f.statement.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(120).collect();
-                d.child(div().font_family(MONO).text_size(px(11.)).text_color(p.secondary_text).child(line))
+                d.child(div().font_family(p.mono).text_size(px(11.)).text_color(p.secondary_text).child(line))
             })
             .child(
                 h_flex()
@@ -139,6 +139,6 @@ fn safer(i: usize, text: String, p: &Palette) -> AnyElement {
                 Button::new(("copy-safer", i)).label("Copy").xsmall().ghost().on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()))),
             ),
         )
-        .child(div().p(px(8.)).rounded(px(4.)).border_1().border_color(p.border).bg(p.window_secondary).font_family(MONO).text_size(px(11.)).child(text))
+        .child(div().p(px(8.)).rounded(px(4.)).border_1().border_color(p.border).bg(p.window_secondary).font_family(p.mono).text_size(px(11.)).child(text))
         .into_any_element()
 }

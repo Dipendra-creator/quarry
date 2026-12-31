@@ -14,7 +14,7 @@ use super::endpoint::{Endpoint, EndpointEvent};
 use super::{hint, outcome, section};
 use crate::prompt;
 use crate::state::db;
-use crate::theme::{MONO, PaletteExt as _, UI_TEXT};
+use crate::theme::{PaletteExt as _, Themed as _, UI_TEXT};
 use crate::widgets::segmented;
 
 pub struct Users {
@@ -317,7 +317,7 @@ fn show_sql(title: &str, about: &str, sql: String, ok: &'static str, window: &mu
             .content(move |content, _, _| {
                 content.child(
                     v_flex().gap(px(8.)).child(about.clone()).child(
-                        div().id("sql").max_h(px(300.)).overflow_y_scroll().p(px(8.)).rounded(px(4.)).border_1().border_color(p.border).bg(p.window_secondary).font_family(MONO).text_size(px(11.)).child(sql.clone()),
+                        div().id("sql").max_h(px(300.)).overflow_y_scroll().p(px(8.)).rounded(px(4.)).border_1().border_color(p.border).bg(p.window_secondary).font_family(p.mono).text_size(px(11.)).child(sql.clone()),
                     ),
                 )
             })
@@ -369,7 +369,7 @@ impl Render for Users {
                                     .rounded(px(4.))
                                     .flex_shrink_0()
                                     .text_size(UI_TEXT)
-                                    .when(selected, |d| d.bg(p.selection).text_color(p.selection_text))
+                                    .when(selected, |d| d.bg(p.selection).tinted(&p).text_color(p.selection_text))
                                     .when(!selected, |d| d.hover(|s| s.bg(p.hover)))
                                     .child(div().flex_1().min_w(px(0.)).truncate().child(u.label()))
                                     .child(div().text_size(px(10.)).when(!selected, |d| d.text_color(p.secondary_text)).child(tag))

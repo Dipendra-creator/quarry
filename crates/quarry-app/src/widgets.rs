@@ -7,7 +7,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use quarry_core::DriverKind;
 
-use crate::theme::{PaletteExt as _, UI_TEXT};
+use crate::theme::{PaletteExt as _, Themed as _, UI_TEXT};
 
 /// Double click, judged by the press: Windows reports 1 on the release.
 pub fn is_double(ev: &ClickEvent) -> bool {
@@ -35,6 +35,7 @@ pub fn capsule(cx: &App) -> Div {
         .border_1()
         .border_color(p.button_border)
         .bg(p.title_bar)
+        .framed(p, false)
         .flex_shrink_0()
 }
 
@@ -105,6 +106,7 @@ pub fn footer_button(id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
         .border_1()
         .border_color(p.button_border)
         .bg(p.button)
+        .framed(p, true)
         .text_size(UI_TEXT)
         .text_color(p.text)
         .flex_shrink_0()
@@ -121,7 +123,7 @@ pub fn segmented(
     cx: &App,
     on_select: impl Fn(usize, &mut Window, &mut App) + 'static,
 ) -> Div {
-    let p = cx.palette().clone();
+    let p = cx.palette();
     let on_select = std::rc::Rc::new(on_select);
     let n = labels.len();
     let mut row = h_flex()
@@ -130,7 +132,7 @@ pub fn segmented(
         .border_1()
         .border_color(p.button_border)
         .bg(p.button)
-        .overflow_hidden()
+        .segment_group(p)
         .flex_shrink_0();
     for (i, label) in labels.iter().enumerate() {
         if i > 0 {
@@ -147,7 +149,7 @@ pub fn segmented(
                 .justify_center()
                 .text_size(UI_TEXT)
                 .text_color(p.text)
-                .when(i == selected, |d| d.bg(p.segment_selected))
+                .when(i == selected, |d| d.bg(p.segment_selected).active_tab(p))
                 .when(i != selected, |d| d.hover(|s| s.bg(p.button_hover)))
                 .when(i == 0, |d| d.rounded_l(px(3.)))
                 .when(i + 1 == n, |d| d.rounded_r(px(3.)))
@@ -155,7 +157,7 @@ pub fn segmented(
                 .on_click(move |_, window, cx| cb(i, window, cx)),
         );
     }
-    row
+    row.framed(p, false)
 }
 
 /// "Items | Queries | History" style switch: flat buttons, selected filled.
@@ -166,10 +168,10 @@ pub fn flat_switch(
     cx: &App,
     on_select: impl Fn(usize, &mut Window, &mut App) + 'static,
 ) -> Div {
-    let p = cx.palette().clone();
+    let p = cx.palette();
     let on_select = std::rc::Rc::new(on_select);
-    let selected_bg = if p.dark { p.button } else { p.segment_selected };
-    let idle_fg: Hsla = if p.dark { p.secondary_text } else { p.icon };
+    let selected_bg = p.switch_selected;
+    let idle_fg = p.switch_idle_text();
     h_flex().gap(px(8.)).justify_center().children(labels.iter().enumerate().map(|(i, label)| {
         let cb = on_select.clone();
         div()
@@ -182,7 +184,7 @@ pub fn flat_switch(
             .rounded(px(4.))
             .text_size(UI_TEXT)
             .text_color(if i == selected { p.text } else { idle_fg })
-            .when(i == selected, |d| d.bg(selected_bg))
+            .when(i == selected, |d| d.bg(selected_bg).active_tab(p))
             .hover(|s| s.bg(selected_bg).text_color(p.text))
             .child(*label)
             .on_click(move |_, window, cx| cb(i, window, cx))
@@ -193,7 +195,7 @@ pub fn flat_switch(
 /// for read-only mode, `on_select(false)` for full access.
 /// `labels` can be left out where there is no room for them.
 pub fn access_toggle(read_only: bool, labels: bool, cx: &App, on_select: impl Fn(bool, &mut Window, &mut App) + 'static) -> Div {
-    let p = cx.palette().clone();
+    let p = cx.palette();
     let on_select = std::rc::Rc::new(on_select);
     // Full access is drawn in a warning color: changes reach the database.
     let full_access_bg = p.warning;
@@ -209,7 +211,7 @@ pub fn access_toggle(read_only: bool, labels: bool, cx: &App, on_select: impl Fn
             .text_size(UI_TEXT)
             .font_weight(FontWeight::MEDIUM)
             .text_color(fg)
-            .when(selected, |d| d.bg(bg))
+            .when(selected, |d| d.bg(bg).tinted(p))
             .when(!selected, |d| d.hover(|s| s.bg(p.capsule_hover)).on_click(move |_, window, cx| cb(value, window, cx)))
             .child(icon(icon_name, 13., fg))
             .when(labels, |d| d.child(label))
@@ -226,6 +228,7 @@ pub fn access_toggle(read_only: bool, labels: bool, cx: &App, on_select: impl Fn
         .border_1()
         .border_color(p.button_border)
         .bg(p.title_bar)
+        .framed(p, false)
         .child(segment(
             "access-read-only",
             IconName::Eye,
@@ -248,11 +251,11 @@ pub fn access_toggle(read_only: bool, labels: bool, cx: &App, on_select: impl Fn
 
 /// Rounded square standing in for a vendor logo.
 pub fn driver_badge(driver: DriverKind, size: f32, cx: &App) -> Div {
-    badge(driver.badge(), cx.palette().driver(driver), size)
+    badge(driver.badge(), cx.palette().driver(driver), size, cx)
 }
 
 /// Rounded square with two letters, standing in for a vendor logo.
-pub fn badge(text: &'static str, color: Hsla, size: f32) -> Div {
+pub fn badge(text: &'static str, color: Hsla, size: f32, cx: &App) -> Div {
     div()
         .size(px(size))
         .flex_shrink_0()
@@ -261,6 +264,8 @@ pub fn badge(text: &'static str, color: Hsla, size: f32) -> Div {
         .justify_center()
         .rounded(px(size * 0.22))
         .bg(color)
+        .tinted(cx.palette())
+        .framed(cx.palette(), false)
         .text_color(white())
         .font_weight(FontWeight::BOLD)
         .text_size(px(size * 0.38))
@@ -279,7 +284,7 @@ pub fn short_name(name: &str) -> String {
 
 /// Thin separator line.
 pub fn hline(cx: &App) -> Div {
-    div().h(px(1.)).w_full().bg(cx.palette().separator).flex_shrink_0()
+    cx.palette().separator_line()
 }
 
 pub fn vline(cx: &App) -> Div {

@@ -6,7 +6,7 @@ use gpui_kit::component::{TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::theme::{PaletteExt as _, UI_TEXT};
+use crate::theme::{PaletteExt as _, Themed as _, UI_TEXT};
 use crate::widgets::icon;
 
 pub mod backups;
@@ -156,6 +156,7 @@ impl Render for ToolsWindow {
             .track_focus(&self.focus)
             .size_full()
             .bg(p.window)
+            .surface(&p)
             .text_color(p.text)
             .child(TitleBar::new().bg(p.window).border_color(p.separator).child(div().text_size(UI_TEXT).child("Tools")))
             .child(
@@ -171,6 +172,7 @@ impl Render for ToolsWindow {
                             .p(px(8.))
                             .gap(px(2.))
                             .bg(p.sidebar)
+                            .surface(&p)
                             .border_r_1()
                             .border_color(p.separator)
                             .children(Page::ALL.into_iter().map(|page| {
@@ -184,7 +186,7 @@ impl Render for ToolsWindow {
                                     .rounded(px(5.))
                                     .text_size(UI_TEXT)
                                     .text_color(fg)
-                                    .when(selected, |d| d.bg(p.selection))
+                                    .when(selected, |d| d.bg(p.selection).tinted(&p))
                                     .when(!selected, |d| d.hover(|s| s.bg(p.hover)))
                                     .child(icon(page.icon(), 14., if selected { fg } else { p.accent }))
                                     .child(page.label())

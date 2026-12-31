@@ -21,7 +21,7 @@ use quarry_core::{BrowseRequest, Filter, FilterOp, Item, ItemKind, ResultColumn,
 
 use crate::grid::{CellEditor, GridCommand, GridDelegate, RowState};
 use crate::state::db;
-use crate::theme::{MONO, PaletteExt as _, UI_TEXT};
+use crate::theme::{PaletteExt as _, Themed as _, UI_TEXT};
 use crate::widgets::{footer_button, icon, segmented};
 use crate::{guard, prompt};
 
@@ -1003,7 +1003,7 @@ impl DataView {
                     .p(px(8.))
                     .rounded(px(4.))
                     .bg(cx.palette().window_secondary)
-                    .font_family(MONO)
+                    .font_family(cx.palette().mono)
                     .text_size(UI_TEXT)
                     .child(text.clone()),
             )
@@ -1262,6 +1262,7 @@ impl DataView {
         });
         v_flex()
             .bg(p.window)
+            .surface(&p)
             .px(px(8.))
             .pt(px(8.))
             .pb(px(8.))
@@ -1326,6 +1327,7 @@ impl DataView {
             .gap(px(8.))
             .flex_shrink_0()
             .bg(p.window_secondary)
+            .surface(&p)
             .border_t_1()
             .border_color(p.separator)
             // MongoDB and Redis show documents first; the grid is the alternative.
@@ -1501,7 +1503,7 @@ impl Render for DataView {
         } else if self.mode == Mode::Structure {
             self.render_structure(cx).into_any_element()
         } else if let Some(err) = &self.error {
-            div().size_full().p(px(16.)).text_size(UI_TEXT).text_color(p.danger).font_family(MONO).child(err.clone()).into_any_element()
+            div().size_full().p(px(16.)).text_size(UI_TEXT).text_color(p.danger).font_family(p.mono).child(err.clone()).into_any_element()
         } else {
             crate::grid::view(&self.table, cx).into_any_element()
         };
@@ -1516,6 +1518,7 @@ impl Render for DataView {
             .track_focus(&self.focus)
             .size_full()
             .bg(p.window)
+            .surface(&p)
             .when(self.show_filters && self.mode == Mode::Data, |d| d.child(self.render_filters(cx)).child(crate::widgets::hline(cx)))
             .child(div().flex_1().overflow_hidden().child(body))
             .child(self.render_footer(cx))

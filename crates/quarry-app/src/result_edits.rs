@@ -14,7 +14,7 @@ use quarry_core::{KeyKind, Outcome, RowChange, Session, TableRef, Value};
 use crate::grid::{CellEditor, GridCommand, RowState};
 use crate::query_editor::{QueryEditor, QueryEvent};
 use crate::state::db;
-use crate::theme::{MONO, PaletteExt as _, UI_TEXT};
+use crate::theme::{PaletteExt as _, UI_TEXT};
 use crate::{guard, prompt};
 
 /// Whether a result can be edited.
@@ -273,7 +273,7 @@ impl QueryEditor {
         let text = SharedString::from(if text.is_empty() { "No changes.".to_string() } else { text });
         window.open_dialog(cx, move |dialog, _, cx| {
             let box_ = div().id("preview").max_h(px(360.)).overflow_y_scroll().p(px(8.)).rounded(px(4.)).bg(cx.palette().window_secondary);
-            dialog.title("Preview changes").w(px(640.)).child(box_.font_family(MONO).text_size(UI_TEXT).child(text.clone()))
+            dialog.title("Preview changes").w(px(640.)).child(box_.font_family(cx.palette().mono).text_size(UI_TEXT).child(text.clone()))
         });
     }
 

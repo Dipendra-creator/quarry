@@ -20,7 +20,7 @@ use quarry_core::sql::Dialect;
 use quarry_core::{DriverKind, ResultColumn, Value};
 
 use crate::actions::{CopyCells, ExtendDown, ExtendLeft, ExtendRight, ExtendUp, SelectAllCells, ViewValue};
-use crate::theme::{PaletteExt as _, UI_TEXT};
+use crate::theme::{PaletteExt as _, Themed as _, UI_TEXT};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowState {
@@ -640,6 +640,7 @@ impl TableDelegate for GridDelegate {
                     });
                 }),
             )
+            .divider(&p, None)
             .when(self.is_pinned(col_ix), |d| d.child(crate::widgets::icon(gpui_kit::assets::IconName::Pin, 9., p.secondary_text)))
             .child(div().text_color(p.text).font_weight(FontWeight::MEDIUM).truncate().child(c.name.clone()))
             .when(!c.type_name.is_empty(), |d| {
@@ -694,7 +695,8 @@ impl TableDelegate for GridDelegate {
             .px(px(12.))
             .text_size(crate::theme::data_text(cx))
             .relative()
-            .when_some(bg, |d, bg| d.bg(bg))
+            .data_font(&p)
+            .when_some(bg, |d, bg| d.bg(bg).highlighted(&p))
             .when(self.block().is_some_and(|b| !b.one() && b.contains(row_ix, shown)), |d| d.child(div().absolute().inset_0().bg(p.selection.opacity(0.18))))
             .on_mouse_down(
                 MouseButton::Left,
@@ -1038,6 +1040,7 @@ pub fn view(table: &Grid, cx: &App) -> Div {
         .on_action(move |_: &ExtendLeft, _, cx| left(cx))
         .on_action(move |_: &ExtendRight, _, cx| right(cx))
         .child(DataTable::new(table).stripe(true).bordered(false).with_size(gpui_kit::component::Size::Size(row_height)))
+        .surface(cx.palette())
         .children(table.read(cx).delegate().menu.as_ref().map(|m| {
             deferred(anchored().position(m.position).snap_to_window_with_margin(px(8.)).child(div().occlude().child(m.menu.clone()))).with_priority(1)
         }))

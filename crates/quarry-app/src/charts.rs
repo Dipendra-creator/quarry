@@ -12,7 +12,7 @@ use gpui_kit::*;
 use quarry_core::chart::{self, ChartData, ChartKind, ChartSpec, Combine, compact, full};
 use quarry_core::query::QueryResult;
 
-use crate::theme::{Palette, PaletteExt as _, UI_TEXT};
+use crate::theme::{PaletteExt as _, Themed as _, UI_TEXT};
 use crate::widgets::placeholder;
 
 const SMALL: Pixels = px(11.);
@@ -67,7 +67,7 @@ impl ChartView {
         let every = n.div_ceil(room);
 
         let marks = {
-            let (data, kind, plot, p, hover) = (data.clone(), self.spec.kind, self.plot.clone(), p.clone(), self.hover);
+            let (data, kind, plot, hover) = (data.clone(), self.spec.kind, self.plot.clone(), self.hover);
             let id = cx.entity_id();
             canvas(
                 move |bounds, window, _| {
@@ -76,7 +76,7 @@ impl ChartView {
                     }
                     plot.set(bounds);
                 },
-                move |bounds, _, window, _| paint(&data, kind, bounds, up, across, hover, &p, window),
+                move |bounds, _, window, cx| paint(&data, kind, bounds, up, across, hover, window, cx),
             )
             .absolute()
             .size_full()
@@ -96,6 +96,7 @@ impl ChartView {
                 .border_1()
                 .border_color(p.border)
                 .bg(p.window)
+                .surface(&p)
                 .text_size(SMALL)
                 .child(div().font_weight(FontWeight::MEDIUM).child(data.labels[i].clone()))
                 .children(data.series.iter().enumerate().map(|(s, series)| {
@@ -207,7 +208,8 @@ impl ChartView {
                                 .min_w(px(1.))
                                 .when(v >= 0., |d| d.rounded_r(px(3.)))
                                 .when(v < 0., |d| d.rounded_l(px(3.)))
-                                .bg(p.chart[s % 8]),
+                                .bg(p.chart[s % 8])
+                                .highlighted(&p),
                         )
                         .child(div().absolute().top(px((thick - 16.) / 2.)).left(relative(b)).ml(px(6.)).whitespace_nowrap().text_size(SMALL).child(compact(v)))
                     })))
@@ -272,7 +274,8 @@ fn swatch(color: Hsla) -> Div {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn paint(data: &ChartData, kind: ChartKind, b: Bounds<Pixels>, up: impl Fn(f64) -> f32, across: impl Fn(usize) -> f32, hover: Option<usize>, p: &Palette, window: &mut Window) {
+fn paint(data: &ChartData, kind: ChartKind, b: Bounds<Pixels>, up: impl Fn(f64) -> f32, across: impl Fn(usize) -> f32, hover: Option<usize>, window: &mut Window, cx: &App) {
+    let p = cx.palette();
     let y = |v: f64| b.bottom() - b.size.height * up(v);
     let x = |i: usize| b.left() + b.size.width * across(i);
     let base = y(0.);
@@ -295,7 +298,9 @@ fn paint(data: &ChartData, kind: ChartKind, b: Bounds<Pixels>, up: impl Fn(f64) 
                 let top = if v < 0. { base } else { base - tall };
                 let r = px(3.).min(wide / 2.).min(tall);
                 let corners = if v < 0. { Corners { bottom_left: r, bottom_right: r, ..Default::default() } } else { Corners { top_left: r, top_right: r, ..Default::default() } };
-                window.paint_quad(fill(Bounds::new(point(left, top), size(wide, tall)), p.chart[s % 8]).corner_radii(corners));
+                let bounds = Bounds::new(point(left, top), size(wide, tall));
+                window.paint_quad(fill(bounds, p.chart[s % 8]).corner_radii(corners));
+                p.paint_bar(bounds, window, cx);
             }
         }
         return;

@@ -19,7 +19,7 @@ use quarry_core::{Session, TableRef, Value};
 use crate::guard;
 use crate::prompt;
 use crate::state::db;
-use crate::theme::{MONO, PaletteExt as _, UI_TEXT};
+use crate::theme::{PaletteExt as _, Themed as _, UI_TEXT};
 use crate::tools::{hint, outcome, section};
 use crate::widgets::{icon, placeholder, segmented};
 use crate::workspace::ConnWorkspace;
@@ -545,7 +545,7 @@ impl ChangeHistory {
                     .when(read_only, |d| d.child(hint("Switch to Full access first.", cx))),
             )
             .children(self.sql.clone().map(|sql| {
-                div().id("sql").flex_shrink_0().p(px(8.)).rounded(px(4.)).border_1().border_color(p.border).bg(p.window_secondary).font_family(MONO).text_size(px(11.)).child(sql)
+                div().id("sql").flex_shrink_0().p(px(8.)).rounded(px(4.)).border_1().border_color(p.border).bg(p.window_secondary).font_family(p.mono).text_size(px(11.)).child(sql)
             }))
             .into_any_element()
     }
@@ -615,6 +615,7 @@ impl ChangeHistory {
                         .gap(px(8.))
                         .flex_shrink_0()
                         .bg(p.window_secondary)
+                        .surface(&p)
                         .border_b_1()
                         .border_color(p.border)
                         .text_size(px(11.))
@@ -642,7 +643,7 @@ impl ChangeHistory {
                     .border_color(p.border)
                     .text_size(UI_TEXT)
                     .when(!emptied, |d| d.cursor_pointer().hover(|s| s.bg(p.hover)).on_click(cx.listener(move |v, _, window, cx| v.show_row(key.clone(), window, cx))))
-                    .child(div().flex_shrink_0().min_w(px(62.)).font_family(MONO).text_size(px(11.)).text_color(p.secondary_text).child(when(&c.at)))
+                    .child(div().flex_shrink_0().min_w(px(62.)).font_family(p.mono).text_size(px(11.)).text_color(p.secondary_text).child(when(&c.at)))
                     .child(Self::badge(c.op, cx))
                     .child(
                         v_flex()
@@ -738,7 +739,7 @@ impl ChangeHistory {
                 .text_size(UI_TEXT)
                 .text_color(fg)
                 .cursor_pointer()
-                .when(on, |d| d.bg(p.selection))
+                .when(on, |d| d.bg(p.selection).tinted(&p))
                 .when(!on, |d| d.hover(|s| s.bg(p.hover)))
                 .child(
                     h_flex()
@@ -980,7 +981,7 @@ impl Render for Shop {
                             .border_color(p.border)
                             .text_size(UI_TEXT)
                             .child(div().flex_1().min_w(px(0.)).truncate().child(r[1].display()))
-                            .child(div().w(px(44.)).font_family(MONO).child(r[2].display()))
+                            .child(div().w(px(44.)).font_family(p.mono).child(r[2].display()))
                             .child(act("−10", "less", format!("UPDATE products SET price = price - 10 WHERE id = {id}"), cx))
                             .child(act("+10", "add", format!("UPDATE products SET price = price + 10 WHERE id = {id}"), cx))
                             .child(act("Delete", "delete", format!("DELETE FROM products WHERE id = {id}"), cx))
