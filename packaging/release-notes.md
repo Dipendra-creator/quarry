@@ -1,5 +1,9 @@
 Native database client, SQL editor and AI assistant for PostgreSQL, MySQL, MariaDB, Microsoft SQL Server, SQLite, CockroachDB, YugabyteDB, TiDB, ClickHouse, Redis and MongoDB. MIT licensed.
 
+## What's new in 0.8.1
+
+**A teal app icon,** in the same colour as the app itself. Nothing else in the app has changed since 0.8.0.
+
 ## What's new in 0.8.0
 
 **Just for testing.** With Docker on your computer, Quarry can make a small database for you to try it with, so you need not point a new program at your own data. The first start offers it. Later, it is under Create connection.
