@@ -3,7 +3,10 @@
         xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url>
     <loc>https://quarry.revvlabs.tech/</loc>
-    <lastmod>2026-12-30</lastmod>
+    <lastmod>2027-01-01</lastmod>
+    <image:image><image:loc>https://quarry.revvlabs.tech/img/themes/chart-crayon-light.webp</image:loc></image:image>
+    <image:image><image:loc>https://quarry.revvlabs.tech/img/themes/grid-crayon-dark.webp</image:loc></image:image>
+    <image:image><image:loc>https://quarry.revvlabs.tech/img/themes/dashboard-crayon-dark.webp</image:loc></image:image>
     <image:image><image:loc>https://quarry.revvlabs.tech/img/hero-dark.webp</image:loc></image:image>
     <image:image><image:loc>https://quarry.revvlabs.tech/img/plan.webp</image:loc></image:image>
     <image:image><image:loc>https://quarry.revvlabs.tech/img/dashboard.webp</image:loc></image:image>
@@ -24,6 +27,7 @@
   <url>
     <loc>https://quarry.revvlabs.tech/database-client-alternatives/</loc>
     <lastmod>2026-12-30</lastmod>
+    <image:image><image:loc>https://quarry.revvlabs.tech/img/themes/dashboard-crayon-dark.webp</image:loc></image:image>
     <image:image><image:loc>https://quarry.revvlabs.tech/img/hero-dark.webp</image:loc></image:image>
   </url>
 </urlset>

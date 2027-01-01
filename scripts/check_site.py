@@ -110,6 +110,20 @@ def check_pages(update):
     home = (SITE / "index.html").read_text()
     directory = pages[BASE + "database-client-alternatives/"]
     check_directory(directory, (SITE / "database-client-alternatives/index.html").read_text(), home)
+    # Theme screenshot URLs are also built dynamically when a radio changes.
+    def choices(name):
+        values = [a["value"] for a in pages[BASE].tags("input")
+                  if a.get("type") == "radio" and a.get("name") == name]
+        require(values and len(values) == len(set(values)), f"Missing or duplicate {name} options")
+        return values
+
+    for screen in choices("screen"):
+        for look in choices("look"):
+            for appearance in choices("appearance"):
+                for suffix in ("", "-960"):
+                    asset = SITE / "img/themes" / f"{screen}-{look}-{appearance}{suffix}.webp"
+                    require(asset.is_file(), f"Missing desktop preview: {asset.name}")
+
     engines = set(re.findall(r'<li><div class="wrap"><b>([^<]+)</b>', home))
     supported = [a["value"] for a in directory.tags("input")
                  if a.get("type") == "checkbox" and "data-unsupported" not in a]

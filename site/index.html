@@ -78,7 +78,11 @@
       "downloadUrl": "https://github.com/Dipendra-creator/quarry/releases/latest",
       "sameAs": "https://github.com/Dipendra-creator/quarry",
       "image": "https://quarry.revvlabs.tech/img/share.jpg",
-      "screenshot": "https://quarry.revvlabs.tech/img/hero-dark.webp",
+      "screenshot": [
+        "https://quarry.revvlabs.tech/img/themes/chart-crayon-light.webp",
+        "https://quarry.revvlabs.tech/img/themes/grid-crayon-dark.webp",
+        "https://quarry.revvlabs.tech/img/hero-dark.webp"
+      ],
       "featureList": [
         "SQL editor with schema completion",
         "Read-only connections by default",
@@ -92,12 +96,14 @@
 </script>
 <link rel="preload" href="/fonts/shantell-800.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/css/site.css?v=0ec2e091d2">
+<link rel="stylesheet" href="/css/themes.css?v=ffde76f6e8">
 <link rel="stylesheet" href="/css/doodles.css?v=9079aed56c">
 <script defer src="vendor/gsap.min.js"></script>
 <script defer src="vendor/ScrollTrigger.min.js"></script>
 <script defer src="js/wax.js?v=c33ea2ad7f"></script>
-<script defer src="js/hero.js?v=169566c27d"></script>
+<script defer src="js/hero.js?v=3527356351"></script>
 <script defer src="js/site.js?v=0b023eb03e"></script>
+<script defer src="js/themes.js?v=b5c3d99981"></script>
 <script defer src="js/doodles.js?v=56380c0d3e"></script>
 <noscript>
   <style>
@@ -116,7 +122,7 @@
 
 <header id="nav">
   <a class="brand" href="#top"><img src="img/wax/mark.webp" width="30" height="30" alt="">Quarry</a>
-  <nav aria-label="Main"><a href="#edit">Try it</a><a href="#engines">Databases</a><a href="#install">Install</a></nav>
+  <nav aria-label="Main"><a href="#themes">Themes</a><a href="#edit">Try it</a><a href="#engines">Databases</a><a href="#install">Install</a></nav>
   <a class="btn ink" href="https://github.com/Dipendra-creator/quarry"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 .9l2.1 4.5 4.9.6-3.6 3.4.9 4.9L8 11.9l-4.3 2.4.9-4.9L1 6l4.9-.6z"/></svg>Star on GitHub</a>
 </header>
 
@@ -127,7 +133,7 @@
     <div class="intro">
       <h1>Open every database from <span id="word">one app<canvas id="ul" aria-hidden="true"></canvas></span></h1>
       <p>Quarry is a free, open-source database client for Windows, macOS and Linux. It is native, written in Rust, and needs no account.</p>
-      <div class="cta"><a class="btn teal big" href="#install">Install Quarry</a><a class="btn stone big" href="https://github.com/Dipendra-creator/quarry">See the code</a></div>
+      <div class="cta"><a class="btn teal big" href="#install">Install Quarry</a><a class="btn stone big" href="#themes">See the app</a></div>
       <div class="playline" data-nosnippet>
         <span class="note">Pick a crayon and draw.</span>
         <button id="doodle-open" type="button" aria-haspopup="dialog" hidden>
@@ -141,9 +147,65 @@
       </div>
     </div>
     <div class="win" id="win"><canvas id="sheet" aria-hidden="true"></canvas><div id="panes"></div></div>
-    <p class="under" id="under"><b>Try it.</b> Press Run, or tap the number in the query. Drawn from the real app, on made-up data.</p>
+    <p class="under" id="under"><b>Try it.</b> Press Run, or tap the number in the query. <a href="#themes">See this data in Quarry.</a></p>
     <div id="kit" role="group" aria-label="Eleven crayons, one for each database"></div>
   </div>
+</section>
+
+<section id="themes" class="band" aria-labelledby="themes-title">
+  <div class="wrap theme-layout">
+    <div class="theme-copy">
+      <h2 id="themes-title">Pick your theme</h2>
+      <p>Crayon brings the pencil lines, lettering and paper from this page into Quarry.</p>
+      <div class="theme-controls" hidden>
+        <fieldset class="theme-crayons">
+          <legend class="theme-sr">Theme</legend>
+          <label data-ink="#ffc932"><input type="radio" name="look" value="crayon" checked><span>Crayon</span></label>
+          <label data-ink="#08746a"><input type="radio" name="look" value="quarry"><span>Quarry</span></label>
+          <label data-ink="#315ec2"><input type="radio" name="look" value="classic"><span>Classic</span></label>
+        </fieldset>
+        <fieldset class="theme-switch">
+          <legend class="theme-sr">Appearance</legend>
+          <label><input type="radio" name="appearance" value="light" checked>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 12a5 5.2 0 1 1-10-.2A5 5 0 0 1 17 12ZM12 1v3m0 16v3M1 12h3m16 0h3M4 4l2.4 2.2M18 18l2 2M4 20l2-2.3M18 6l2-2"/></svg>Light</label>
+          <label><input type="radio" name="appearance" value="dark">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 14.8C12 18 6 10.5 10 3c-4.2 1-7.5 5-7 10 1 10 14.6 11.3 17.8 1.8Z"/></svg>Dark</label>
+        </fieldset>
+      </div>
+      <p class="theme-path">In Quarry 0.9.0, open <b>Preferences → General → Theme.</b></p>
+    </div>
+    <figure class="theme-window">
+      <a class="shot" href="img/themes/chart-crayon-light.webp" aria-label="Enlarge the Quarry screenshot" aria-describedby="theme-description">
+        <img loading="lazy" decoding="async" width="2048" height="1280" src="img/themes/chart-crayon-light.webp"
+             srcset="img/themes/chart-crayon-light-960.webp 960w, img/themes/chart-crayon-light.webp 2048w"
+             sizes="(max-width:900px) 90vw, (max-width:1400px) 62vw, 870px"
+             alt="Quarry in Crayon light mode. A SQL query and a column chart of monthly shop revenue by category.">
+      </a>
+      <figcaption>
+        <fieldset class="theme-switch" hidden>
+          <legend class="theme-sr">Preview screen</legend>
+          <label data-description="A SQL query and a column chart of monthly shop revenue by category."><input type="radio" name="screen" value="chart" checked>SQL &amp; chart</label>
+          <label data-description="The products table with stock, prices and a selected row."><input type="radio" name="screen" value="grid">Data grid</label>
+          <label data-description="A dashboard showing monthly revenue, inventory value and stock by warehouse."><input type="radio" name="screen" value="dashboard">Dashboard</label>
+        </fieldset>
+        <a class="theme-zoom" href="img/themes/chart-crayon-light.webp">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3l6 .2M15 3h6v6m0 6v6l-6-.2M9 21H3v-6"/></svg><span>Full size</span>
+        </a>
+      </figcaption>
+      <span class="theme-sr" id="theme-description" role="status"></span>
+    </figure>
+  </div>
+  <dialog id="theme-detail" aria-labelledby="theme-caption">
+    <div class="theme-bar">
+      <button type="button" class="screen-previous" aria-label="Previous screenshot">←</button>
+      <button type="button" class="screen-next" aria-label="Next screenshot">→</button>
+      <strong id="theme-caption" aria-live="polite"></strong>
+      <select class="theme-compare" aria-label="Compare themes"></select>
+      <button type="button" class="theme-magnify">Zoom in</button>
+      <button type="button" class="theme-close" aria-label="Close preview" autofocus>×</button>
+    </div>
+    <div class="theme-pan" tabindex="0" role="region" aria-label="Screenshot"></div>
+  </dialog>
 </section>
 
 <section id="join" class="band marble tall">
@@ -241,12 +303,12 @@
 <section id="more" class="band deep">
   <div class="wrap morehead"><h2>Quarry screenshots and features</h2><div class="arrows"><button type="button" class="btn line" id="prev" aria-label="Previous picture">←</button><button type="button" class="btn line" id="next" aria-label="Next picture">→</button></div></div>
   <div id="reel" tabindex="0" aria-label="Screenshots of Quarry">
-    <figure><div class="shot" style="--x:-14%;--y:-6%"><div><img loading="lazy" src="img/hero-dark.webp" srcset="img/hero-dark-800.webp 800w, img/hero-dark.webp 1440w" sizes="(max-width:700px) 150vw, 760px" width="1440" height="900" alt="Quarry in its dark theme with a query and its result as a line chart."></div></div><figcaption><b>The real app, in its dark theme.</b> It follows your system, and each theme has a light and a dark side.</figcaption></figure>
-    <figure><div class="shot" style="--x:-28%;--y:-40%"><div><img loading="lazy" src="img/plan.webp" srcset="img/plan-800.webp 800w, img/plan.webp 1440w" sizes="(max-width:700px) 150vw, 760px" width="1440" height="900" alt="A query plan as nine steps, from sort to table scan."></div></div><figcaption><b>Query plans in plain words.</b> Which step did the work, and when an index would save most of it.</figcaption></figure>
-    <figure><div class="shot" style="--x:0%;--y:-7%"><div><img loading="lazy" src="img/dashboard.webp" srcset="img/dashboard-800.webp 800w, img/dashboard.webp 1156w" sizes="(max-width:700px) 150vw, 760px" width="1156" height="720" alt="A dashboard with revenue by month, orders by city and orders by status."></div></div><figcaption><b>Charts and dashboards from any result.</b> A dashboard keeps the query, never its rows.</figcaption></figure>
-    <figure><div class="shot" style="--x:-40%;--y:-8%"><div><img loading="lazy" src="img/diagram.webp" srcset="img/diagram-800.webp 800w, img/diagram.webp 1250w" sizes="(max-width:700px) 150vw, 760px" width="1250" height="700" alt="A diagram of six tables with lines for their foreign keys."></div></div><figcaption><b>Diagrams of a schema.</b> Click a table to see only its links, and save the drawing as SVG.</figcaption></figure>
-    <figure><div class="shot" style="--x:-26%;--y:0%"><div><img loading="lazy" src="img/data-grid.webp" srcset="img/data-grid-800.webp 800w, img/data-grid.webp 1440w" sizes="(max-width:700px) 150vw, 760px" width="1440" height="900" alt="The orders table in the data grid with the selected row's fields beside it."></div></div><figcaption><b>A fast grid.</b> Filters, foreign keys to follow, and cells to copy as CSV, JSON, Markdown or SQL.</figcaption></figure>
-    <figure><div class="shot" style="--x:-52%;--y:-24%"><div><img loading="lazy" src="img/ask-ai.webp" srcset="img/ask-ai-800.webp 800w, img/ask-ai.webp 1440w" sizes="(max-width:700px) 150vw, 760px" width="1440" height="900" alt="The SQL editor with the Ask AI menu open."></div></div><figcaption><b>An editor that knows your schema.</b> After JOIN it writes the ON for you. Ask AI explains, optimizes or fixes.</figcaption></figure>
+    <figure><a href="img/hero-dark.webp" class="shot" style="--x:-14%;--y:-6%"><div><img loading="lazy" src="img/hero-dark.webp" srcset="img/hero-dark-800.webp 800w, img/hero-dark.webp 1440w" sizes="(max-width:700px) 150vw, 760px" width="1440" height="900" alt="Quarry in its dark theme with a query and its result as a line chart."></div></a><figcaption><b>Quarry after dark.</b> Follow your system or <a href="#themes">compare the three themes</a> in light and dark mode.</figcaption></figure>
+    <figure><a href="img/plan.webp" class="shot" style="--x:-28%;--y:-40%"><div><img loading="lazy" src="img/plan.webp" srcset="img/plan-800.webp 800w, img/plan.webp 1440w" sizes="(max-width:700px) 150vw, 760px" width="1440" height="900" alt="A query plan as nine steps, from sort to table scan."></div></a><figcaption><b>Query plans in plain words.</b> Which step did the work, and when an index would save most of it.</figcaption></figure>
+    <figure><a href="img/dashboard.webp" class="shot" style="--x:0%;--y:-7%"><div><img loading="lazy" src="img/dashboard.webp" srcset="img/dashboard-800.webp 800w, img/dashboard.webp 1156w" sizes="(max-width:700px) 150vw, 760px" width="1156" height="720" alt="A dashboard with revenue by month, orders by city and orders by status."></div></a><figcaption><b>Charts and dashboards from any result.</b> A dashboard keeps the query, never its rows.</figcaption></figure>
+    <figure><a href="img/diagram.webp" class="shot" style="--x:-40%;--y:-8%"><div><img loading="lazy" src="img/diagram.webp" srcset="img/diagram-800.webp 800w, img/diagram.webp 1250w" sizes="(max-width:700px) 150vw, 760px" width="1250" height="700" alt="A diagram of six tables with lines for their foreign keys."></div></a><figcaption><b>Diagrams of a schema.</b> Click a table to see only its links, and save the drawing as SVG.</figcaption></figure>
+    <figure><a href="img/data-grid.webp" class="shot" style="--x:-26%;--y:0%"><div><img loading="lazy" src="img/data-grid.webp" srcset="img/data-grid-800.webp 800w, img/data-grid.webp 1440w" sizes="(max-width:700px) 150vw, 760px" width="1440" height="900" alt="The orders table in the data grid with the selected row's fields beside it."></div></a><figcaption><b>A fast grid.</b> Filters, foreign keys to follow, and cells to copy as CSV, JSON, Markdown or SQL.</figcaption></figure>
+    <figure><a href="img/ask-ai.webp" class="shot" style="--x:-52%;--y:-24%"><div><img loading="lazy" src="img/ask-ai.webp" srcset="img/ask-ai-800.webp 800w, img/ask-ai.webp 1440w" sizes="(max-width:700px) 150vw, 760px" width="1440" height="900" alt="The SQL editor with the Ask AI menu open."></div></a><figcaption><b>An editor that knows your schema.</b> After JOIN it writes the ON for you. Ask AI explains, optimizes or fixes.</figcaption></figure>
   </div>
   <p class="wrap rest">Also inside: comparing and copying databases between engines, masked test copies, a database doctor, users and permissions, automatic backups, and Redis and MongoDB as readable JSON. <a href="https://github.com/Dipendra-creator/quarry/blob/main/docs/FEATURES.md">Read every feature in detail</a>.</p>
   <p class="wrap rest">Looking for a <a href="/tableplus-alternative/">free TablePlus alternative</a>? See the side-by-side guide or <a href="/database-client-alternatives/">compare Quarry with 61 database clients</a>, including DBeaver, DataGrip, Navicat and MySQL Workbench.</p>

@@ -47,3 +47,17 @@ Run `python3 scripts/check_site.py --update` after changing site files to refres
 - `site/css/site.css`: the styles, with the texture tiles in `site/img/wax/`
 - `site/vendor/`: GSAP and ScrollTrigger, with their license note
 - `site/fonts/`: Shantell Sans and Comic Mono, with their licenses
+
+## Desktop theme previews
+
+The home page's [theme picker](site/js/themes.js) shows the desktop app rendered
+from `main` at `cad6774`, with the dashboard from `v0.9.0`. The SQLite fixture uses the categories and monthly
+revenue from `site/js/hero.js` and a sample products table. The images contain
+no user data. The default preview links directly to the full screenshot when
+JavaScript is off.
+
+For a new desktop theme, add a radio label with its saved key and crayon color
+in `#themes` in `site/index.html`. Capture the same SQL chart, products grid and dashboard
+in each appearance. In `site/img/themes/`, use
+`{chart,grid,dashboard}-<key>-{light,dark}.webp` at 2048 × 1280 and a `-960.webp` copy at
+960 × 600. The site check verifies every combination in the picker.

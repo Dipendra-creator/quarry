@@ -210,6 +210,7 @@ const begin = () => { size(); pen(0); if (still) { kit.classList.add('rest'); wi
   hero.classList.add('on'); kit.classList.add('rest'); win.inert = true; gsap.ticker.add((t, dt) => { if (seen && !document.hidden) frame(t, dt); });
   gsap.from([back, front], { opacity: 0, duration: .35 }); CR.forEach((c, i) => gsap.to(c, { pop: 1, duration: .8, ease: 'back.out(1.7)', delay: .15+[0, 5, 2, 7, 1, 8, 3, 9, 4, 6, 10][i]*.055 })); gsap.delayedCall(1.25, () => !chosen && underline(0, S.p < .05));
   words(0);
+  gsap.set('#under', { autoAlpha: 0 });
   let ran = false;
   const tl = gsap.timeline({
     defaults: { ease: 'none' },
@@ -234,7 +235,7 @@ const begin = () => { size(); pen(0); if (still) { kit.classList.add('rest'); wi
     .to(scrap, { opacity: 0, duration: .06 }, .03)
     .set('.intro', { visibility: 'hidden' }, .13)
     .to($$('.pt', win), { opacity: 1, duration: .05, stagger: .012 }, finish-.035)
-    .to('#under', { opacity: 1, duration: .05 }, finish+.055);
+    .to('#under', { autoAlpha: 1, duration: .05 }, finish+.055);
 };
 const frameStill = () => { place(back, box.x-W.M, box.y-bw*.07-W.M, 0); place(front, box.x-W.M, box.y-W.M, 0); CR.forEach(c => { const [x, y, r] = home(c); place(c.el, x-W.M, y-W.M, r); c.el.style.zIndex = c.i < 6 ? 2 : 1; }); PEN.el.hidden = true; };
 let seen = true; new IntersectionObserver(e => { seen = e[0].isIntersecting; }).observe(hero);

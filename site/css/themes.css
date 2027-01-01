@@ -1,0 +1,112 @@
+/* A sheet of mint paper between the drawn demo and the workbench. */
+#themes {
+  --b: #d9efe4;
+  background: var(--fiber), var(--b);
+  padding-block: clamp(64px, 7vw, 104px);
+}
+.theme-layout { display:grid; grid-template-columns: minmax(258px, 1fr) 2.8fr; align-items:center; gap:clamp(34px, 4vw, 64px) }
+.theme-copy { display:grid; gap:18px }
+#themes-title { font-size:clamp(36px, 3.9vw, 53px); line-height:1.05; --hc:#075f56 }
+.theme-path { font-size:15px; color:#344b45 }
+.theme-path b { display:block; font-weight:600 }
+#themes fieldset { margin:0; padding:0; border:0 }
+#themes [hidden] { display:none }
+.theme-sr, #themes input { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
+#themes label { position:relative; display:flex; align-items:center; justify-content:center; min-height:44px; font-weight:600; cursor:pointer; user-select:none }
+#themes label:has(:focus-visible) { outline:3px solid var(--orange); outline-offset:3px }
+.theme-controls { display:grid; gap:22px; justify-items:start }
+.theme-crayons { display:grid; gap:5px; width:min(100%, 232px) }
+.theme-crayons label {
+  height:52px; width:calc(100% - 28px); transition:transform .25s ease-out;
+  color:white; font-size:20px; background:var(--ink);
+}
+.theme-crayons label:first-of-type { color:var(--ink); background:#ffc932 }
+#themes .theme-crayons label:has(canvas) { background:none }
+.theme-crayons canvas { pointer-events:none; position:absolute; top:50%; left:50%; transform:translate(-50%,-50%) rotate(90deg) }
+.theme-crayons span { z-index:1; margin-right:23% }
+.theme-crayons label:has(:checked) { transform:translateX(25px) rotate(-2deg) }
+.theme-crayons label:has(:checked)::before { content:""; position:absolute; left:-22px; width:15px; height:7px; transform:rotate(-52deg); border:solid var(--ink); border-width:0 0 3px 3px }
+.theme-switch {
+  width:fit-content; display:flex; background:var(--fiber), var(--marble);
+  outline:1px solid transparent; position:relative; font-size:16px;
+}
+.theme-switch::after {
+  content:""; position:absolute; inset:0; border:1px solid transparent;
+  border-image:var(--f2) 32 round; border-image-width:16px; border-image-outset:8px; pointer-events:none;
+}
+.theme-switch label { padding:0 17px; gap:7px }
+.theme-switch label+label { border-left:1px solid #52514e }
+.theme-switch label:has(:checked) { background:var(--wax), #ffd95e; text-decoration:underline wavy var(--teal) 1.5px; text-underline-offset:5px }
+#themes svg:not(.torn) { fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; width:18px; height:18px }
+.theme-window { margin:0 }
+.theme-window .shot {
+  display:block; aspect-ratio:auto; padding:clamp(6px,1vw,14px);
+  margin:12px 0 0; cursor:zoom-in; box-shadow:4px 6px 0 #29413824;
+}
+.theme-window .shot::before { width:22%; margin-left:-11%; rotate:-3deg; background:var(--wax), #ffd666dc }
+.theme-window .shot img { width:100%; margin:0; aspect-ratio:8/5 }
+.theme-window figcaption { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:22px }
+.theme-zoom { display:flex; align-items:center; gap:8px; min-height:44px; text-decoration:none; font-size:16px; font-weight:600 }
+@media (hover:hover) {
+  .theme-zoom:hover, .theme-bar button:hover { color:var(--teal) }
+  .theme-crayons label:hover:not(:has(:checked)) { transform:translateX(9px) }
+  .theme-switch label:hover:not(:has(:checked)) { background:var(--wax),#fff0bb }
+}
+@media (prefers-reduced-motion:reduce) {
+  .theme-crayons label { transition:none }
+}
+html:has(#theme-detail[open]) { overflow:hidden }
+#theme-detail {
+  width:96vw; max-width:none; max-height:96dvh; border:0; padding:0;
+  color:var(--ink); background:var(--fiber),var(--marble);
+}
+#theme-detail::backdrop { background:#152022ca }
+.theme-bar { display:flex; align-items:center; gap:10px; padding:6px 10px 6px 18px; background:var(--rule) bottom/100% 4px no-repeat; font-size:16px }
+.theme-compare { font:inherit; color:inherit; background:var(--marble); border:1px solid var(--soft); padding:4px 6px; min-height:36px; cursor:pointer }
+.theme-bar button { border:0; background:none; min-height:44px; min-width:44px; cursor:pointer; flex-shrink:0 }
+.theme-bar .theme-magnify { margin-left:auto; text-decoration:underline; text-underline-offset:4px }
+.theme-close { font-size:32px; line-height:1 }
+.screen-previous, .screen-next { font-size:24px; line-height:1 }
+#reel .shot { cursor:zoom-in }
+.theme-pan { overflow:auto; overscroll-behavior:contain; max-height:calc(96dvh - 60px); background:var(--fiber), var(--w2) }
+.theme-pan img { width:100%; max-height:calc(96dvh - 60px); object-fit:contain; cursor:zoom-in }
+.theme-pan.zoomed img { max-width:none; width:max(135%,1280px); max-height:none; cursor:zoom-out }
+@media (max-width:900px) {
+  .theme-layout { grid-template-columns:1fr; gap:28px }
+  .theme-copy { text-align:center; gap:12px }
+  .theme-copy p { margin:auto }
+  .theme-controls { justify-items:center; gap:14px }
+  .theme-crayons { grid-template-columns:repeat(3,1fr); width:min(100%,520px); gap:6px }
+  .theme-crayons label { height:45px; width:100%; font-size:clamp(12px,3.65vw,18px) }
+  .theme-crayons label:has(:checked) { transform:translateY(-3px) rotate(-3deg) }
+  .theme-crayons label:has(:checked)::before { left:12%; bottom:-6px; width:51%; height:6px; border:0; transform:rotate(1deg); background:var(--rule) center/100% 100% no-repeat }
+  .theme-crayons span { margin-right:32% }
+}
+@media (max-width:540px) {
+  #themes { padding-block:48px }
+  .theme-layout { gap:18px }
+  .theme-window .shot::before { height:19px; top:-10px }
+  .theme-window figcaption { margin-top:14px }
+  .theme-switch label { padding:0 10px }
+  .theme-window .theme-switch, .theme-zoom, .theme-bar { font-size:14px }
+  .theme-zoom { gap:4px }
+  .theme-path { font-size:14px }
+  .theme-copy p { text-wrap:balance }
+  .theme-bar { padding-inline:6px; gap:2px; flex-wrap:wrap }
+  .theme-compare { order:1; flex:1 0 100%; margin-bottom:5px; text-align:center }
+  #theme-detail:has(.theme-compare:not([hidden])) .theme-pan,
+  #theme-detail:has(.theme-compare:not([hidden])) .theme-pan:not(.zoomed) img { max-height:calc(96dvh - 110px) }
+  .theme-window .theme-switch { flex:1 }
+  .theme-window .theme-switch label { flex:auto; padding:0 4px; font-size:clamp(12px,3.45vw,15px) }
+  .theme-window figcaption { gap:4px }
+  .theme-zoom { min-width:44px; justify-content:center }
+  .theme-zoom span { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden }
+  #theme-caption { font-size:13px; line-height:1.2; text-wrap:balance }
+  .theme-bar .theme-magnify { padding-inline:3px }
+}
+
+@media (forced-colors:active) {
+  .theme-crayons canvas { display:none }
+  .theme-crayons span { margin:0 }
+  #themes label:has(:checked) { outline:2px solid Highlight; outline-offset:-3px }
+}
