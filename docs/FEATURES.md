@@ -225,6 +225,14 @@ MariaDB, SQL Server and SQLite.
   their connection, unsaved SQL included, an Items / Queries / History sidebar, a console log, a database switcher (<kbd>Ctrl</kbd>+<kbd>K</kbd>),
   Open Anything (<kbd>Ctrl</kbd>+<kbd>P</kbd>) and a process list (<kbd>Ctrl</kbd>+<kbd>.</kbd>) that says which session
   holds up the others (PostgreSQL, MySQL, MariaDB and SQL Server).
+- **Tab groups** keep related queries and tables together. Right-click or double-click
+  a tab (or double-tap on a trackpad) and choose **New group**. On another tab, choose
+  **Move to group** and pick the name. Click a group label to rename, ungroup or close
+  the group. Groups return with the connection when tab restore is enabled.
+- **Tab actions** let you duplicate a tab, close the other tabs, close tabs to either
+  side or close them all. Use <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>
+  (<kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> on macOS) to reopen the last set
+  together. Discarded row edits cannot be recovered by reopening tabs.
 - **Themes** include Quarry, Classic and Crayon. Choose **Preferences → General → Theme → Crayon**
   for the website’s paper texture, hand-drawn controls, animated pencil strokes and lettering.
   All three themes support System, Light and Dark. Table and SQL text grows and shrinks with <kbd>Ctrl</kbd>+<kbd>=</kbd> and

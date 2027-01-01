@@ -1,5 +1,14 @@
 Native database client, SQL editor and AI assistant for PostgreSQL, MySQL, MariaDB, Microsoft SQL Server, SQLite, CockroachDB, YugabyteDB, TiDB, ClickHouse, Redis and MongoDB. MIT licensed.
 
+## What's new in 0.9.1
+
+**Group related queries and tables in any theme.** Right-click or double-click a workspace tab, or double-tap it on a trackpad. Choose **New group** on the first tab, then **Move to group** on another. Groups return with the connection when tab restore is enabled.
+
+- Click a group name to open a new tab in it, rename it, ungroup its tabs, close the whole group or close everything outside it.
+- Duplicate a tab, close the tabs on either side, or choose **Close other tabs** to keep just the tab you clicked. Closing a background tab keeps the current tab selected.
+- Reopen the last set of closed tabs together with **Ctrl+Shift+T** (**⌘⇧T** on Mac). After closing everything, you can also click **Reopen closed tabs**.
+- Quarry asks once before closing tabs with unsaved SQL file edits, uncommitted row changes or running queries. Reopening tabs cannot recover discarded row changes.
+
 ## What's new in 0.9.0
 
 **Crayon brings the drawings from the Quarry website into the desktop app.** Choose **Preferences → General → Theme → Crayon** for textured paper, pencil outlines, hand lettering and animated strokes.

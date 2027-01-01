@@ -6785,7 +6785,7 @@ dependencies = [
 
 [[package]]
 name = "quarry-ai"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6800,7 +6800,7 @@ dependencies = [
 
 [[package]]
 name = "quarry-app"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -6820,7 +6820,7 @@ dependencies = [
 
 [[package]]
 name = "quarry-core"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "age",
  "anyhow",

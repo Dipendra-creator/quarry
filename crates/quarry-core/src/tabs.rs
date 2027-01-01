@@ -37,6 +37,15 @@ pub enum OpenTab {
     },
 }
 
+/// Group metadata shares the old tab object, so older sessions still load.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SavedTab {
+    #[serde(flatten)]
+    pub content: OpenTab,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct OpenTabs {
     /// Tables belong to it; another database has its own.
@@ -45,7 +54,7 @@ pub struct OpenTabs {
     #[serde(default)]
     pub active: usize,
     #[serde(default)]
-    pub tabs: Vec<OpenTab>,
+    pub tabs: Vec<SavedTab>,
 }
 
 /// An id is a UUID; a hand-written one must not lead out of the folder.
@@ -105,9 +114,14 @@ impl OpenTabs {
     /// only its own.
     pub fn on(mut self, database: &str) -> Self {
         if self.database != database {
-            let active = self.tabs.get(self.active).cloned();
-            self.tabs.retain(|t| matches!(t, OpenTab::Sql { .. }));
-            self.active = self.tabs.iter().position(|t| Some(t) == active.as_ref()).unwrap_or(0);
+            // Two identical SQL tabs may be in the same group. Track their positions.
+            let sql = |t: &SavedTab| matches!(t.content, OpenTab::Sql { .. });
+            self.active = if self.tabs.get(self.active).is_some_and(sql) {
+                self.tabs[..self.active].iter().filter(|t| sql(t)).count()
+            } else {
+                0
+            };
+            self.tabs.retain(sql);
         }
         self
     }
@@ -119,6 +133,14 @@ mod tests {
     use crate::schema::{ItemKind, TableRef};
 
     #[test]
+    fn ungrouped_sessions_keep_the_original_format() {
+        let json = serde_json::json!({"kind":"sql","title":"Report","sql":"SELECT 1","edited":false});
+        let t: SavedTab = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(t.group, None);
+        assert_eq!(serde_json::to_value(t).unwrap(), json);
+    }
+
+    #[test]
     fn come_back() {
         let dir = std::env::temp_dir().join(format!("quarry_tabs_{}", std::process::id()));
         let sql = |s: &str| OpenTab::Sql { title: "SQL Query".into(), sql: s.into(), saved_id: None, file: None, edited: false };
@@ -127,7 +149,8 @@ mod tests {
             filters: vec![],
             documents: false,
         };
-        let open = OpenTabs { database: "shop".into(), active: 2, tabs: vec![table, sql("select 1"), sql("select 'é'")] };
+        let group = |content| SavedTab { content, group: Some("Report".to_string()) };
+        let open = OpenTabs { database: "shop".into(), active: 2, tabs: vec![group(table), group(sql("select 'é'")), group(sql("select 'é'"))] };
         open.save_in(&dir, "../a b").unwrap();
         assert_eq!(OpenTabs::load_in(&dir, "../a b"), open);
         assert!(dir.join("tabs/___a_b.json").exists());

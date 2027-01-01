@@ -105,7 +105,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     shortcut!("new_query", "New SQL editor", "Open an SQL editor tab", "Workspace", WS, ["ctrl-e", "ctrl-t"]),
     shortcut!("open_file", "Open SQL file", "Open a .sql file in an editor tab", "Workspace", WS, ["ctrl-o"]),
     shortcut!("close_tab", "Close tab", "Close the current tab", "Workspace", WS, ["ctrl-w"]),
-    shortcut!("reopen_tab", "Reopen closed tab", "Open the tab that was closed last", "Workspace", WS, ["ctrl-shift-t"]),
+    shortcut!("reopen_tab", "Reopen closed tabs", "Restore the last tab or set of tabs you closed", "Workspace", WS, ["ctrl-shift-t"]),
     shortcut!("next_tab", "Next tab", "Go to the next tab", "Workspace", WS, ["ctrl-tab"]),
     shortcut!("prev_tab", "Previous tab", "Go to the previous tab", "Workspace", WS, ["ctrl-shift-tab"]),
     shortcut!("toggle_sidebar", "Toggle sidebar", "Show or hide the items sidebar", "Workspace", WS, ["ctrl-0"]),

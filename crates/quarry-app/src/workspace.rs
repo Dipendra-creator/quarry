@@ -12,7 +12,7 @@ use gpui_kit::component::{Sizable as _, TitleBar, h_flex, h_resizable, resizable
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use quarry_core::sqlfiles::SqlFile;
-use quarry_core::tabs::{OpenTab, OpenTabs};
+use quarry_core::tabs::{OpenTab, OpenTabs, SavedTab};
 use quarry_core::{Filter, Item, ItemKind, SafeMode, Session, TableRef};
 
 use crate::actions::*;
@@ -451,29 +451,30 @@ impl TabContent {
             TabContent::Query(_) | TabContent::Later(_) => None,
         }
     }
-}
 
-impl TabContent {
-    /// What it takes to open this tab again. An empty editor is not worth it.
-    fn saved(&self, cx: &App) -> Option<OpenTab> {
+    fn snapshot(&self, cx: &App) -> OpenTab {
         match self {
             TabContent::Data(d) => {
                 let d = d.read(cx);
-                Some(OpenTab::Rows { item: d.item.clone(), filters: d.filters(cx), documents: false })
+                OpenTab::Rows { item: d.item.clone(), filters: d.filters(cx), documents: false }
             }
-            TabContent::Documents(v) => Some(OpenTab::Rows { item: v.read(cx).item.clone(), filters: vec![], documents: true }),
+            TabContent::Documents(v) => OpenTab::Rows { item: v.read(cx).item.clone(), filters: vec![], documents: true },
             TabContent::Query(q) => {
                 let q = q.read(cx);
                 let sql = q.sql(cx);
-                (!sql.trim().is_empty()).then(|| OpenTab::Sql { title: q.title.clone(), sql, saved_id: q.saved_id.clone(), file: q.file.as_ref().map(|f| f.path.clone()), edited: q.file_differs(cx) })
+                OpenTab::Sql { title: q.title.clone(), sql, saved_id: q.saved_id.clone(), file: q.file.as_ref().map(|f| f.path.clone()), edited: q.file_differs(cx) }
             }
-            TabContent::Later(t) => Some(t.clone()),
+            TabContent::Later(t) => t.clone(),
         }
     }
 }
 
+mod tab_bar;
+
 struct Tab {
+    id: usize,
     content: TabContent,
+    group: Option<String>,
     /// A preview tab is replaced by the next single-clicked item.
     preview: bool,
 }
@@ -490,8 +491,9 @@ pub struct ConnWorkspace {
     /// Files that are being dragged over the window.
     dragged: Option<Vec<std::path::PathBuf>>,
     active_tab: Option<usize>,
-    /// Tabs that were closed, the newest last.
-    closed: Vec<OpenTab>,
+    tab_menu: Option<tab_bar::TabMenu>,
+    /// Each close action can be undone in one step.
+    closed: Vec<Vec<tab_bar::ClosedTab>>,
     /// The open tabs as they were last written to disk.
     kept: OpenTabs,
     show_sidebar: bool,
@@ -531,6 +533,7 @@ impl ConnWorkspace {
             tab_scroll: ScrollHandle::new(),
             active_tab: None,
             closed: vec![],
+            tab_menu: None,
             kept: OpenTabs::default(),
             show_sidebar: true,
             show_detail: AppState::get(cx).settings.show_row_detail,
@@ -547,8 +550,8 @@ impl ConnWorkspace {
     fn restore_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if AppState::get(cx).settings.restore_tabs {
             let open = OpenTabs::load(&self.session.config.id).on(&self.session.database());
-            self.query_counter = open.tabs.iter().filter(|t| matches!(t, OpenTab::Sql { saved_id: None, .. })).count();
-            self.tabs = open.tabs.iter().map(|t| Tab { content: TabContent::Later(t.clone()), preview: false }).collect();
+            self.query_counter = open.tabs.iter().filter(|t| matches!(t.content, OpenTab::Sql { saved_id: None, .. })).count();
+            self.tabs = open.tabs.iter().cloned().map(Tab::restore).collect();
             if !self.tabs.is_empty() {
                 self.activate(open.active.min(self.tabs.len() - 1), window, cx);
             }
@@ -572,22 +575,19 @@ impl ConnWorkspace {
         }
         let mut open = OpenTabs { database: self.session.database(), ..OpenTabs::default() };
         for (i, t) in self.tabs.iter().enumerate() {
-            if let Some(t) = t.content.saved(cx) {
-                if Some(i) == self.active_tab {
-                    open.active = open.tabs.len();
-                }
-                open.tabs.push(t);
+            let saved = t.snapshot(cx);
+            // A blank scratch editor is worth restoring if it belongs to a group.
+            if saved.group.is_none() && matches!(&saved.content, OpenTab::Sql { sql, file: None, saved_id: None, .. } if sql.trim().is_empty()) {
+                continue;
             }
+            if Some(i) == self.active_tab {
+                open.active = open.tabs.len();
+            }
+            open.tabs.push(saved);
         }
         if open != self.kept && open.save(&self.session.config.id).is_ok() {
             self.kept = open;
         }
-    }
-
-    fn reopen_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(t) = self.closed.pop() else { return };
-        self.tabs.push(Tab { content: TabContent::Later(t), preview: false });
-        self.activate(self.tabs.len() - 1, window, cx);
     }
 
     fn log(&mut self, sql: String, cx: &mut Context<Self>) {
@@ -677,7 +677,7 @@ impl ConnWorkspace {
         } else {
             TabContent::Data(self.make_data(item, filters, window, cx))
         };
-        let tab = Tab { content, preview: !new_tab };
+        let tab = Tab::new(content, !new_tab);
         let reuse = self.active_tab.filter(|i| {
             self.tabs.get(*i).is_some_and(|t| {
                 t.preview
@@ -773,7 +773,7 @@ impl ConnWorkspace {
             }
         }
         let editor = self.make_query(title, sql, saved_id, window, cx);
-        self.tabs.push(Tab { content: TabContent::Query(editor.clone()), preview: false });
+        self.tabs.push(Tab::new(TabContent::Query(editor.clone()), false));
         self.activate(self.tabs.len() - 1, window, cx);
         let h = editor.read(cx).editor_focus(cx);
         window.focus(&h, cx);
@@ -844,10 +844,11 @@ impl ConnWorkspace {
         self.active_tab = Some(i);
         self.tab_scroll.scroll_to_item(i);
         // Tabs that come back have no place before they are drawn once.
-        let scroll = self.tab_scroll.clone();
-        cx.on_next_frame(window, move |_, _, cx| {
-            scroll.scroll_to_item(i);
-            cx.notify();
+        cx.on_next_frame(window, |w, _, cx| {
+            if let Some(i) = w.active_tab {
+                w.tab_scroll.scroll_to_item(i);
+                cx.notify();
+            }
         });
         self.row_detail.update(cx, |r, cx| r.set_row(None, None, window, cx));
         match self.tabs.get(i).map(|t| &t.content) {
@@ -860,44 +861,6 @@ impl ConnWorkspace {
                 window.focus(&h, cx);
             }
             Some(TabContent::Later(_)) | None => {}
-        }
-        cx.notify();
-    }
-
-    fn close_tab(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let dirty = self.tabs.get(i).is_some_and(|t| t.content.has_changes(cx));
-        if let Some(TabContent::Query(q)) = self.tabs.get(i).map(|t| &t.content)
-            && q.read(cx).file_differs(cx)
-        {
-            let this = cx.entity().downgrade();
-            let says = format!("What you changed in {} is not in the file yet.", q.read(cx).title);
-            return prompt::confirm("File not saved", &says, "Close without saving", window, cx, move |window, cx| {
-                let _ = this.update(cx, |w, cx| w.remove_tab(i, window, cx));
-            });
-        }
-        if dirty {
-            let this = cx.entity().downgrade();
-            prompt::confirm("Unsaved changes", "This tab has uncommitted changes. Close it and discard them?", "Discard", window, cx, move |window, cx| {
-                let _ = this.update(cx, |w, cx| w.remove_tab(i, window, cx));
-            });
-        } else {
-            self.remove_tab(i, window, cx);
-        }
-    }
-
-    fn remove_tab(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if i >= self.tabs.len() {
-            return;
-        }
-        if let Some(t) = self.tabs.remove(i).content.saved(cx) {
-            self.closed.push(t);
-            if self.closed.len() > 30 {
-                self.closed.remove(0);
-            }
-        }
-        self.active_tab = if self.tabs.is_empty() { None } else { Some(i.min(self.tabs.len() - 1)) };
-        if let Some(a) = self.active_tab {
-            self.activate(a, window, cx);
         }
         cx.notify();
     }
@@ -1248,7 +1211,10 @@ impl ConnWorkspace {
             let _ = this.update_in(cx, |this, window, cx| match r {
                 Ok(()) => {
                     this.tabs.retain(|t| matches!(t.content, TabContent::Query(_) | TabContent::Later(OpenTab::Sql { .. })));
-                    this.closed.retain(|t| matches!(t, OpenTab::Sql { .. }));
+                    this.closed.retain_mut(|batch| {
+                        batch.retain(|t| matches!(t.saved.content, OpenTab::Sql { .. }));
+                        !batch.is_empty()
+                    });
                     this.active_tab = None;
                     if let Some(last) = this.tabs.len().checked_sub(1) {
                         this.activate(last, window, cx);
@@ -1363,7 +1329,7 @@ impl ConnWorkspace {
             entry("Open database", "database_list", IconName::Database, |w, window, cx| w.database_list(window, cx), cx),
             entry("Open SQL file...", "open_file", IconName::FolderOpen, |w, window, cx| w.open_file(window, cx), cx),
             entry("Saved changes and undo", "saved_changes", IconName::RotateCcwClock, |w, window, cx| w.saved_changes(window, cx), cx),
-            entry("Reopen closed tab", "reopen_tab", IconName::Undo2, |w, window, cx| w.reopen_tab(window, cx), cx),
+            entry(self.reopen_label(), "reopen_tab", IconName::Undo2, |w, window, cx| w.reopen_tab(window, cx), cx),
             entry("Stop what is running", "stop", IconName::Square, |w, window, cx| w.stop(window, cx), cx),
             entry("Dashboards", "", IconName::LayoutDashboard, |_, _, cx| crate::dashboards::open(cx), cx),
             entry("Tools...", "", IconName::Wrench, |_, _, cx| crate::tools::open_last(cx), cx),
@@ -1397,75 +1363,6 @@ impl ConnWorkspace {
             }
         }
         self.sidebar.update(cx, |s, cx| s.refresh_history(cx));
-    }
-
-    fn render_tab_bar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = cx.palette().clone();
-        h_flex()
-            .id("tab-bar")
-            .h(px(30.))
-            .px(px(2.))
-            .gap(px(2.))
-            .flex_shrink_0()
-            .bg(p.tab)
-            .surface(&p)
-            .border_b_1()
-            .border_color(p.separator)
-            .overflow_x_scroll()
-            .track_scroll(&self.tab_scroll)
-            .children(self.tabs.iter().enumerate().map(|(i, t)| {
-                let (title, dirty, tab_icon) = match &t.content {
-                    TabContent::Data(d) => {
-                        let d = d.read(cx);
-                        (d.title(), d.has_changes(cx), IconName::Table)
-                    }
-                    TabContent::Query(q) => (q.read(cx).title.clone(), q.read(cx).has_changes(cx) || q.read(cx).file_differs(cx), IconName::FileCode),
-                    TabContent::Documents(v) => (v.read(cx).title(), false, IconName::Braces),
-                    TabContent::Later(OpenTab::Sql { title, .. }) => (title.clone(), false, IconName::FileCode),
-                    TabContent::Later(OpenTab::Rows { item, documents, .. }) => (item.name().to_string(), false, if *documents { IconName::Braces } else { IconName::Table }),
-                };
-                let active = Some(i) == self.active_tab;
-                h_flex()
-                    .id(("tab", i))
-                    .group("tab")
-                    .h(px(26.))
-                    .min_w(px(110.))
-                    .max_w(px(220.))
-                    .flex_shrink_0()
-                    .pl(px(24.))
-                    .pr(px(4.))
-                    .gap(px(4.))
-                    .rounded(px(14.))
-                    .text_size(UI_TEXT)
-                    .text_color(p.text)
-                    .when(active, |d| d.bg(p.tab_selected).active_tab(&p))
-                    .hover(|s| s.bg(p.tab_selected))
-                    .child(icon(tab_icon, 11., p.secondary_text))
-                    .child(div().flex_1().truncate().when(t.preview, |d| d.italic()).child(if dirty { format!("{title} *") } else { title }))
-                    .child(
-                        div()
-                            .id(("close", i))
-                            .size(px(16.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(px(8.))
-                            .invisible()
-                            .group_hover("tab", |s| s.visible())
-                            .hover(|s| s.bg(p.capsule_hover))
-                            .child(icon(IconName::X, 10., p.text))
-                            .on_click(cx.listener(move |w, _, window, cx| {
-                                cx.stop_propagation();
-                                w.close_tab(i, window, cx)
-                            })),
-                    )
-                    .on_click(cx.listener(move |w, ev: &ClickEvent, window, cx| {
-                        if crate::widgets::is_double(ev) {
-                            w.tabs[i].preview = false;
-                        }
-                        w.activate(i, window, cx)
-                    }))
-            }))
     }
 
     fn render_console(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1552,6 +1449,12 @@ impl Render for ConnWorkspace {
                 cx,
             )
             .text_size(px(16.))
+            .when(!self.closed.is_empty(), |d| {
+                d.flex_col().gap(px(12.)).child(
+                    Button::new("reopen-tabs").small().outline().label(self.reopen_label())
+                        .on_click(cx.listener(|w, _, window, cx| w.reopen_tab(window, cx))),
+                )
+            })
             .into_any_element(),
         };
         let center = v_flex()
@@ -1561,6 +1464,7 @@ impl Render for ConnWorkspace {
             .bg(p.window)
             .surface(&p)
             .child(self.render_tab_bar(cx))
+            .children(self.tab_menu.as_ref().map(tab_bar::TabMenu::render))
             .children(self.render_transaction(cx))
             .child(div().flex_1().overflow_hidden().child(content))
             .when(self.show_console, |d| d.child(self.render_console(cx)));

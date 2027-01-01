@@ -387,3 +387,5 @@ fn switching_themes_keeps_pending_edits_and_restores_fonts(cx: &mut TestAppConte
     switch(&mut ui, Look::Quarry, Appearance::Light);
     ui.with(|w, _, cx| assert!(w.active_data().unwrap().read(cx).has_changes(cx)));
 }
+
+mod tabs;
