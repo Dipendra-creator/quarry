@@ -1,5 +1,15 @@
 Native database client, SQL editor and AI assistant for PostgreSQL, MySQL, MariaDB, Microsoft SQL Server, SQLite, CockroachDB, YugabyteDB, TiDB, ClickHouse, Redis and MongoDB. MIT licensed.
 
+## What's new in 0.9.0
+
+**Crayon brings the drawings from the Quarry website into the desktop app.** Choose **Preferences → General → Theme → Crayon** for textured paper, pencil outlines, hand lettering and animated strokes.
+
+- Use Crayon in light or dark mode, or let it follow your system. The animations respect Reduce Motion.
+- Switch themes with a query open or edits pending in the grid. Quarry remembers your choice the next time you open it.
+- Your current theme stays selected when you update. You can switch back to Quarry or Classic at any time.
+
+For contributors, each theme now has its own settings file. The [theme guide](https://github.com/Dipendra-creator/quarry/blob/v0.9.0/docs/THEMES.md) explains how to add one.
+
 ## What's new in 0.8.1
 
 **A teal app icon,** in the same colour as the app itself. Nothing else in the app has changed since 0.8.0.
